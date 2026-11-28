@@ -1080,6 +1080,50 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   completed quality gates in a v0.10 verification document, and requires owner approval before a
   Git tag or GitHub release is created.
 
+## ADR-054: Preserve valid forecast-evaluation evidence across epoch closure
+
+- **Status:** Approved
+- **Decision:** A forecast-evaluation epoch that has acquired valid in-epoch origin and holdout
+  pairs retains those pairs when it closes because a container is absent from a later sample,
+  `memory.current` becomes unavailable, or a timestamp ceases to increase. The evaluator emits
+  normal per-horizon result rows for an epoch that otherwise satisfies forecast eligibility; it
+  does not replace those rows with one `N/A` continuity row solely because the epoch later closes.
+- **Closure provenance:** `ForecastEvaluationRow` gains an optional stable
+  `closure_reason`, independent of `status` and `underlying_status`. It is absent for the normal
+  end of a session and records one of `container_not_observed_continuously`,
+  `historical_current_memory_unavailable`, or `non_increasing_timestamps` for an early closure.
+  `status` remains the outcome for one horizon. `underlying_status` remains exclusively the result
+  masked by `excluded_incomplete_session`.
+- **Nominal cadence diagnostic:** If no actual compatible holdout is observed for a horizon and no
+  positive integer multiple of the declared sampling interval falls within the configured holdout
+  tolerance, the row status is `horizon_not_aligned_with_nominal_interval`. This describes nominal
+  cadence, not an impossibility claim: an actual timestamp in the tolerance window remains a valid
+  holdout and takes precedence. A horizon shorter than the declared interval remains
+  `horizon_below_sampling_interval`.
+- **Time-to-limit range:** `forecast evidence` converts a shared duration estimate to signed
+  operational milliseconds only after checking representability. A duration above the signed
+  `std::chrono::milliseconds` range reports the existing stable
+  `time_to_limit_out_of_range` status. Available durations use the shared operational-duration
+  formatter; they are never multiplied into a narrower duration unit for presentation.
+- **Compatibility:** Evidence and trend-manifest schema versions remain `1`. This decision adds
+  public forecast-evaluation data and status values, corrects an erroneous forecast-evidence
+  estimate, and does not alter the forecast model, horizon durations, aggregation formulas, or
+  read-only behavior.
+- **Verification:** Tests must prove that valid pairs before each early closure remain in both
+  rows and aggregates; closure provenance remains visible; nominally unaligned 45-second and
+  four-minute intervals are distinguished from genuinely missing holdouts; an actual jittered
+  timestamp still wins over nominal alignment; and unrepresentable time-to-limit durations never
+  reach presentation arithmetic.
+- **Alternatives considered:** Discard an entire epoch after any continuity break; overload
+  `underlying_status` with closure provenance; infer absolute holdout impossibility from a declared
+  interval; or keep the unchecked duration conversion. These alternatives respectively discard
+  valid evidence, blur two independent meanings, ignore actual timestamps, or permit incorrect
+  user-facing estimates.
+- **Reason:** A later discontinuity cannot invalidate an origin and holdout pair that was already
+  valid within the same epoch. Forecast evaluation must preserve such evidence without presenting
+  nominal cadence as a claim about actual observed time. Time-to-limit output must fail closed when
+  its duration cannot be represented safely.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
