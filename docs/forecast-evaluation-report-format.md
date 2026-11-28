@@ -60,6 +60,7 @@ epoch or horizon status, including `horizon below sampling interval`.
 | `excluded incomplete session` | Source evidence lacks a completed session lifecycle. |
 | `insufficient observations` | Fewer than three observations exist in the epoch. |
 | `insufficient observation window` | Observations span less than ten seconds. |
+| `historical memory.current unavailable` | `memory.current` is unavailable after the epoch has begun. |
 | `horizon below sampling interval` | The requested sampling interval is longer than that horizon. |
 | `horizon not aligned with nominal interval` | No actual holdout was found and no positive nominal interval multiple falls within the horizon tolerance. |
 | `holdout observation unavailable` | No compatible same-epoch holdout exists. |
