@@ -3,6 +3,18 @@
 MemOptima fuzzes untrusted-input boundaries with opt-in Clang libFuzzer targets. Normal Debug and
 Release builds do not enable libFuzzer and remain unchanged.
 
+## Toolchain Requirements
+
+The fuzz preset requires a selected Clang toolchain whose standard library supports C++23
+`std::expected` and whose matching compiler-rt installation provides libFuzzer. On Debian or Ubuntu,
+use Clang 19 or newer together with the matching `libclang-rt-N-dev` package. An older Clang is only
+usable when paired with a standard library that provides C++23 `std::expected`, such as a suitable
+libc++ installation.
+
+CMake verifies the compiler, `std::expected`, and libFuzzer flags during configuration. Treat its
+configuration result as authoritative when a distribution packages Clang or its standard library
+differently.
+
 ## Strict JSON parser, evidence records, and terminal text
 
 Configure and build the fuzz preset:
@@ -20,6 +32,7 @@ Run the standard local smoke test for 60 seconds:
 ./build/fuzz/tests/fuzz/memoptima_strict_json_fuzz \
   -max_total_time=60 \
   -max_len=65536 \
+  -len_control=0 \
   -malloc_limit_mb=512 \
   -dict=tests/fuzz/json.dict \
   build/fuzz/corpus \
@@ -42,6 +55,7 @@ strict JSON validation and schema validation:
 ./build/fuzz/tests/fuzz/memoptima_evidence_record_fuzz \
   -max_total_time=60 \
   -max_len=65536 \
+  -len_control=0 \
   -malloc_limit_mb=512 \
   -dict=tests/fuzz/json.dict \
   build/fuzz/corpus \
@@ -61,6 +75,7 @@ The terminal-text target fuzzes `escape_terminal_text` directly:
 ./build/fuzz/tests/fuzz/memoptima_terminal_text_fuzz \
   -max_total_time=60 \
   -max_len=65536 \
+  -len_control=0 \
   -malloc_limit_mb=512 \
   build/fuzz/corpus \
   tests/fuzz/corpus/terminal_text

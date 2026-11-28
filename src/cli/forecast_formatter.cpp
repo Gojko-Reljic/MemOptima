@@ -63,9 +63,7 @@ std::string format_evidence_forecast(const forecast::EvidenceForecastSummary &su
         if (container.status == forecast::EvidenceForecastStatus::available &&
             container.estimated_time_to_memory_max.has_value())
             output << "; estimate: "
-                   << format_duration(static_cast<std::uint64_t>(
-                                          container.estimated_time_to_memory_max->count()) *
-                                      1000)
+                   << format_operational_duration(*container.estimated_time_to_memory_max)
                    << " to memory.max";
         output << '\n';
     }

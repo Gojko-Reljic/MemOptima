@@ -33,6 +33,8 @@ evidence without modifying the system automatically.
 - [0.6.0 Scope](docs/0.6.0-scope.md) defines conservative evidence-based forecasting.
 - [0.7.0 Scope](docs/0.7.0-scope.md) defines read-only cross-session memory trend analysis.
 - [0.10.0 Scope](docs/0.10.0-scope.md) defines rolling-origin evaluation of shared forecast accuracy.
+- [0.10.1 Scope](docs/0.10.1-scope.md) defines the approved correction to forecast-evaluation
+  epoch closure and time-to-limit presentation.
 - [0.9.0 Scope](docs/0.9.0-scope.md) defines terminal-safe rendering of artifact-derived paths and
   the public evidence-stream callback-finality contract.
 - [0.9.1 Scope](docs/0.9.1-scope.md) defines the terminal trust-boundary remediation and the
