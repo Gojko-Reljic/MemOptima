@@ -16,15 +16,16 @@
 namespace memoptima::cli {
 namespace {
 
+using forecast_evaluation::ForecastEvaluationClosureReason;
 using forecast_evaluation::ForecastEvaluationRow;
 using forecast_evaluation::ForecastEvaluationStatus;
 
-constexpr std::size_t kColumnCount = 9U;
+constexpr std::size_t kColumnCount = 10U;
 constexpr std::array<std::string_view, kColumnCount> kHeaders{
-    "CONTAINER ID", "CGROUP PATH", "EPOCH",  "HORIZON",          "ORIGINS",
-    "MAE",          "BIAS",        "STATUS", "UNDERLYING STATUS"};
-constexpr std::array<bool, kColumnCount> kRightAligned{false, false, true,  true, true,
-                                                       true,  true,  false, false};
+    "CONTAINER ID", "CGROUP PATH", "EPOCH",  "HORIZON",           "ORIGINS",
+    "MAE",          "BIAS",        "STATUS", "UNDERLYING STATUS", "CLOSURE REASON"};
+constexpr std::array<bool, kColumnCount> kRightAligned{false, false, true,  true,  true,
+                                                       true,  true,  false, false, false};
 constexpr std::array<std::string_view, 5U> kByteUnits{"B", "KiB", "MiB", "GiB", "TiB"};
 constexpr double kBytesPerUnit = 1024.0;
 using Row = std::array<std::string, kColumnCount>;
@@ -80,6 +81,19 @@ using Row = std::array<std::string, kColumnCount>;
     return "numeric result unavailable";
 }
 
+[[nodiscard]] std::string closure_reason_name(ForecastEvaluationClosureReason reason) {
+    using enum ForecastEvaluationClosureReason;
+    switch (reason) {
+    case container_not_observed_continuously:
+        return "container not observed continuously";
+    case historical_current_memory_unavailable:
+        return "historical memory.current unavailable";
+    case non_increasing_timestamps:
+        return "non-increasing timestamps";
+    }
+    return "non-increasing timestamps";
+}
+
 [[nodiscard]] Row format_row(const ForecastEvaluationRow &row) {
     return {escape_terminal_text(row.identity.container_id),
             escape_terminal_text(row.identity.cgroup_path),
@@ -89,7 +103,8 @@ using Row = std::array<std::string, kColumnCount>;
             format_optional_bytes(row.mean_absolute_error_bytes),
             format_optional_bytes(row.mean_signed_error_bytes, true),
             status_name(row.status),
-            row.underlying_status ? status_name(*row.underlying_status) : "N/A"};
+            row.underlying_status ? status_name(*row.underlying_status) : "N/A",
+            row.closure_reason ? closure_reason_name(*row.closure_reason) : "N/A"};
 }
 
 void append_row(std::ostringstream &output, const Row &row,

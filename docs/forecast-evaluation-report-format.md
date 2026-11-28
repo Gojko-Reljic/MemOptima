@@ -24,15 +24,16 @@ Rows sort by full container identity, epoch, and numeric horizon duration. An ep
 forecast receives one row with `HORIZON` set to `N/A`; otherwise it has one row per horizon.
 
 ```text
-CONTAINER ID  CGROUP PATH       EPOCH  HORIZON  ORIGINS  MAE         BIAS       STATUS                       UNDERLYING STATUS
-a1b2c3d4e5f6  /docker/example       1  1m 00s        12  1.25 MiB   +0.25 MiB  excluded incomplete session  evaluated
+CONTAINER ID  CGROUP PATH       EPOCH  HORIZON  ORIGINS  MAE         BIAS       STATUS                       UNDERLYING STATUS  CLOSURE REASON
+a1b2c3d4e5f6  /docker/example       1  1m 00s        12  1.25 MiB   +0.25 MiB  excluded incomplete session  evaluated          container not observed continuously
 ```
 
 Text columns are left-aligned and numeric columns are right-aligned. A width is never less than its
-header. Columns use two spaces, and `UNDERLYING STATUS` has no trailing padding. Byte values use
-IEC units and two decimals. `N/A` represents an unavailable value. `STATUS` is the primary final
+header. Columns use two spaces, and `CLOSURE REASON` has no trailing padding. Byte values use IEC
+units and two decimals. `N/A` represents an unavailable value. `STATUS` is the primary final
 disposition. `UNDERLYING STATUS` is `N/A` unless a primary exclusion masks the otherwise applicable
-stable status.
+stable status. `CLOSURE REASON` is `N/A` for a normal session-end closure and otherwise records why
+the epoch ended early.
 
 ## Horizon Aggregates
 
@@ -59,9 +60,6 @@ epoch or horizon status, including `horizon below sampling interval`.
 | `excluded incomplete session` | Source evidence lacks a completed session lifecycle. |
 | `insufficient observations` | Fewer than three observations exist in the epoch. |
 | `insufficient observation window` | Observations span less than ten seconds. |
-| `container not observed continuously` | The identity is absent between samples. |
-| `historical memory.current unavailable` | A required current-memory value is unavailable. |
-| `non-increasing timestamps` | Epoch timestamps are not strictly increasing. |
 | `horizon below sampling interval` | The requested sampling interval is longer than that horizon. |
 | `holdout observation unavailable` | No compatible same-epoch holdout exists. |
 | `insufficient origins` | Fewer than three origins have compatible holdouts. |
@@ -70,6 +68,18 @@ epoch or horizon status, including `horizon below sampling interval`.
 An incomplete source session assigns `excluded incomplete session` as the primary status to every
 row in that session and preserves the otherwise applicable status in `UNDERLYING STATUS`. Summary
 status counts use only the primary status.
+
+## Stable Closure Reasons
+
+| Closure reason | Meaning |
+|---|---|
+| `container not observed continuously` | The identity is absent from a later sample. |
+| `historical memory.current unavailable` | `memory.current` became unavailable after available observations. |
+| `non-increasing timestamps` | A later observation did not advance time. |
+
+An early closure does not discard origin and holdout pairs that were already valid inside the epoch.
+The rows retain their per-horizon outcomes and can contribute to aggregates. Closure provenance is
+separate from an incomplete-session exclusion and its underlying result.
 
 ## Empty Analysis and Exit Codes
 

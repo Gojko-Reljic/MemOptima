@@ -55,6 +55,12 @@ enum class ForecastEvaluationStatus {
     numeric_result_unavailable,
 };
 
+enum class ForecastEvaluationClosureReason {
+    container_not_observed_continuously,
+    historical_current_memory_unavailable,
+    non_increasing_timestamps,
+};
+
 struct ForecastEvaluationRow {
     ContainerIdentity identity;
     std::uint32_t epoch_index;
@@ -62,6 +68,7 @@ struct ForecastEvaluationRow {
     std::uint64_t origin_count;
     ForecastEvaluationStatus status;
     std::optional<ForecastEvaluationStatus> underlying_status;
+    std::optional<ForecastEvaluationClosureReason> closure_reason;
     std::optional<double> mean_absolute_error_bytes;
     std::optional<double> mean_persistence_absolute_error_bytes;
     std::optional<double> mean_signed_error_bytes;
@@ -152,10 +159,12 @@ class ForecastEvaluationAnalyzer {
     void update_holdouts(Epoch &epoch, std::uint64_t current_memory_bytes);
     void retain_origin_if_eligible(Epoch &epoch, std::uint64_t current_memory_bytes);
     void decimate_origins(Epoch &epoch);
-    void close_epoch(Epoch &&epoch, ForecastEvaluationStatus status);
+    void close_epoch(Epoch &&epoch,
+                     std::optional<ForecastEvaluationClosureReason> closure_reason = std::nullopt);
     void close_unavailable_epoch(const ContainerIdentity &identity, UnavailableEpoch &&epoch);
     void close_absent_epochs();
-    void append_epoch_rows(const Epoch &epoch, ForecastEvaluationStatus epoch_status);
+    void append_epoch_rows(const Epoch &epoch, ForecastEvaluationStatus epoch_status,
+                           std::optional<ForecastEvaluationClosureReason> closure_reason);
     void summarize(ForecastEvaluationReport &report) const;
     State state_{State::between_sessions};
     std::vector<ForecastEvaluationHorizon> horizons_;

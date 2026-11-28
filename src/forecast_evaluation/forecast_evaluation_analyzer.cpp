@@ -190,8 +190,9 @@ void ForecastEvaluationAnalyzer::retain_origin_if_eligible(Epoch &epoch,
     decimate_origins(epoch);
 }
 
-void ForecastEvaluationAnalyzer::append_epoch_rows(const Epoch &epoch,
-                                                   ForecastEvaluationStatus epoch_status) {
+void ForecastEvaluationAnalyzer::append_epoch_rows(
+    const Epoch &epoch, const ForecastEvaluationStatus epoch_status,
+    const std::optional<ForecastEvaluationClosureReason> closure_reason) {
     const auto row_limit = kMaximumResultEpochs * horizons_.size();
     if (rows_.size() >= row_limit) {
         throw std::length_error("The forecast evaluation result row limit was reached.");
@@ -203,6 +204,7 @@ void ForecastEvaluationAnalyzer::append_epoch_rows(const Epoch &epoch,
                          .origin_count = 0U,
                          .status = epoch_status,
                          .underlying_status = std::nullopt,
+                         .closure_reason = closure_reason,
                          .mean_absolute_error_bytes = std::nullopt,
                          .mean_persistence_absolute_error_bytes = std::nullopt,
                          .mean_signed_error_bytes = std::nullopt,
@@ -221,6 +223,7 @@ void ForecastEvaluationAnalyzer::append_epoch_rows(const Epoch &epoch,
                                   .origin_count = 0U,
                                   .status = ForecastEvaluationStatus::evaluated,
                                   .underlying_status = std::nullopt,
+                                  .closure_reason = closure_reason,
                                   .mean_absolute_error_bytes = std::nullopt,
                                   .mean_persistence_absolute_error_bytes = std::nullopt,
                                   .mean_signed_error_bytes = std::nullopt,
@@ -285,12 +288,19 @@ void ForecastEvaluationAnalyzer::append_epoch_rows(const Epoch &epoch,
     }
 }
 
-void ForecastEvaluationAnalyzer::close_epoch(Epoch &&epoch, ForecastEvaluationStatus status) {
+void ForecastEvaluationAnalyzer::close_epoch(
+    Epoch &&epoch, const std::optional<ForecastEvaluationClosureReason> closure_reason) {
     if (completed_epoch_count_ >= kMaximumResultEpochs) {
         throw std::length_error(
             "The forecast evaluation epoch limit of 4096 was reached; split the manifest.");
     }
-    append_epoch_rows(epoch, status);
+    const auto status = epoch.observation_count < kMinimumHistoryObservations
+                            ? ForecastEvaluationStatus::insufficient_observations
+                        : (!epoch.first_time || !epoch.latest_time ||
+                           elapsed(*epoch.first_time, *epoch.latest_time) < kMinimumHistoryWindow)
+                            ? ForecastEvaluationStatus::insufficient_observation_window
+                            : ForecastEvaluationStatus::evaluated;
+    append_epoch_rows(epoch, status, closure_reason);
     ++completed_epoch_count_;
 }
 
@@ -309,6 +319,7 @@ void ForecastEvaluationAnalyzer::close_unavailable_epoch(const ContainerIdentity
                      .origin_count = 0U,
                      .status = ForecastEvaluationStatus::historical_current_memory_unavailable,
                      .underlying_status = std::nullopt,
+                     .closure_reason = std::nullopt,
                      .mean_absolute_error_bytes = std::nullopt,
                      .mean_persistence_absolute_error_bytes = std::nullopt,
                      .mean_signed_error_bytes = std::nullopt,
@@ -347,7 +358,7 @@ ForecastEvaluationAnalyzer::observe(const Observation &observation) {
             }
             if (active != active_epochs_.end()) {
                 close_epoch(std::move(active->second),
-                            ForecastEvaluationStatus::historical_current_memory_unavailable);
+                            ForecastEvaluationClosureReason::historical_current_memory_unavailable);
                 active_epochs_.erase(active);
                 unavailable_epochs_.emplace(observation.identity,
                                             UnavailableEpoch{.pending_row_index = std::nullopt});
@@ -377,7 +388,8 @@ ForecastEvaluationAnalyzer::observe(const Observation &observation) {
         auto &epoch = active->second;
         epoch.observed_in_session = true;
         if (sample_time_ <= *epoch.latest_time) {
-            close_epoch(std::move(epoch), ForecastEvaluationStatus::non_increasing_timestamps);
+            close_epoch(std::move(epoch),
+                        ForecastEvaluationClosureReason::non_increasing_timestamps);
             active_epochs_.erase(active);
             start_epoch(observation);
             active_epochs_.find(observation.identity)->second.observed_in_session = true;
@@ -404,7 +416,7 @@ void ForecastEvaluationAnalyzer::close_absent_epochs() {
     for (const auto &identity : absent) {
         auto active = active_epochs_.find(identity);
         close_epoch(std::move(active->second),
-                    ForecastEvaluationStatus::container_not_observed_continuously);
+                    ForecastEvaluationClosureReason::container_not_observed_continuously);
         active_epochs_.erase(active);
     }
     absent.clear();
@@ -451,14 +463,7 @@ ForecastEvaluationAnalyzer::end_session(const SessionEnd &session) {
             if (session.incomplete) {
                 epoch.contains_incomplete_session = true;
             }
-            const auto status =
-                epoch.observation_count < kMinimumHistoryObservations
-                    ? ForecastEvaluationStatus::insufficient_observations
-                : (!epoch.first_time || !epoch.latest_time ||
-                   elapsed(*epoch.first_time, *epoch.latest_time) < kMinimumHistoryWindow)
-                    ? ForecastEvaluationStatus::insufficient_observation_window
-                    : ForecastEvaluationStatus::evaluated;
-            close_epoch(std::move(epoch), status);
+            close_epoch(std::move(epoch));
         }
         active_epochs_.clear();
         for (auto &[identity, epoch] : unavailable_epochs_) {
@@ -559,14 +564,7 @@ ForecastEvaluationAnalyzer::finish() {
     try {
         for (auto &[identity, epoch] : active_epochs_) {
             (void)identity;
-            const auto status =
-                epoch.observation_count < kMinimumHistoryObservations
-                    ? ForecastEvaluationStatus::insufficient_observations
-                : (!epoch.first_time || !epoch.latest_time ||
-                   elapsed(*epoch.first_time, *epoch.latest_time) < kMinimumHistoryWindow)
-                    ? ForecastEvaluationStatus::insufficient_observation_window
-                    : ForecastEvaluationStatus::evaluated;
-            close_epoch(std::move(epoch), status);
+            close_epoch(std::move(epoch));
         }
         active_epochs_.clear();
     } catch (const std::length_error &error) {

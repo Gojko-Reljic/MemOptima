@@ -21,6 +21,7 @@ TEST(ForecastEvaluationFormatter, FormatsHorizonAndAggregatedMetrics) {
          .origin_count = 3U,
          .status = forecast_evaluation::ForecastEvaluationStatus::evaluated,
          .underlying_status = std::nullopt,
+         .closure_reason = std::nullopt,
          .mean_absolute_error_bytes = 1024.0,
          .mean_persistence_absolute_error_bytes = 2048.0,
          .mean_signed_error_bytes = -0.0001,
@@ -48,6 +49,7 @@ TEST(ForecastEvaluationFormatter, DisplaysTheUnderlyingStatusOfAnExcludedRow) {
          .status = forecast_evaluation::ForecastEvaluationStatus::excluded_incomplete_session,
          .underlying_status =
              forecast_evaluation::ForecastEvaluationStatus::historical_current_memory_unavailable,
+         .closure_reason = std::nullopt,
          .mean_absolute_error_bytes = std::nullopt,
          .mean_persistence_absolute_error_bytes = std::nullopt,
          .mean_signed_error_bytes = std::nullopt,
@@ -56,6 +58,28 @@ TEST(ForecastEvaluationFormatter, DisplaysTheUnderlyingStatusOfAnExcludedRow) {
     const auto output = format_forecast_evaluation(report);
 
     EXPECT_NE(output.find("excluded incomplete session"), std::string::npos);
+    EXPECT_NE(output.find("historical memory.current unavailable"), std::string::npos);
+}
+
+TEST(ForecastEvaluationFormatter, DisplaysClosureReasonIndependentlyOfResultStatus) {
+    forecast_evaluation::ForecastEvaluationReport report{};
+    report.rows.push_back(
+        {.identity = {.container_id = "container", .cgroup_path = "/docker/example"},
+         .epoch_index = 1U,
+         .horizon = std::chrono::minutes{1},
+         .origin_count = 3U,
+         .status = forecast_evaluation::ForecastEvaluationStatus::evaluated,
+         .underlying_status = std::nullopt,
+         .closure_reason = forecast_evaluation::ForecastEvaluationClosureReason::
+             historical_current_memory_unavailable,
+         .mean_absolute_error_bytes = 1.0,
+         .mean_persistence_absolute_error_bytes = 1.0,
+         .mean_signed_error_bytes = 0.0,
+         .relative_mean_absolute_error = 0.0});
+
+    const auto output = format_forecast_evaluation(report);
+
+    EXPECT_NE(output.find("CLOSURE REASON"), std::string::npos);
     EXPECT_NE(output.find("historical memory.current unavailable"), std::string::npos);
 }
 } // namespace memoptima::cli

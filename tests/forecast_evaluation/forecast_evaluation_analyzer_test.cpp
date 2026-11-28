@@ -52,6 +52,78 @@ TEST(ForecastEvaluationAnalyzerTest, EvaluatesRollingOriginsAtTheConfiguredHoriz
     EXPECT_EQ(report->rows[0].status, ForecastEvaluationStatus::evaluated);
     EXPECT_EQ(report->rows[0].origin_count, 4U);
     EXPECT_DOUBLE_EQ(*report->rows[0].mean_absolute_error_bytes, 0.0);
+    EXPECT_FALSE(report->rows[0].closure_reason.has_value());
+}
+
+TEST(ForecastEvaluationAnalyzerTest, RetainsEvaluatedPairsWhenIdentityBecomesAbsent) {
+    ForecastEvaluationAnalyzer analyzer{{{.duration = 1min}}};
+    ASSERT_TRUE(analyzer.begin_session({.requested_interval_ms = 10'000U}).has_value());
+    const auto start = ForecastEvaluationTimePoint{};
+    for (std::uint64_t index{}; index < 12U; ++index)
+        sample(analyzer, start + 10s * index, 100U + 10U * index);
+    empty_sample(analyzer, start + 120s);
+    ASSERT_TRUE(analyzer.end_session({.incomplete = false}).has_value());
+    const auto report = analyzer.finish();
+    ASSERT_TRUE(report.has_value());
+    ASSERT_EQ(report->rows.size(), 1U);
+    EXPECT_EQ(report->rows.front().status, ForecastEvaluationStatus::evaluated);
+    EXPECT_EQ(report->rows.front().origin_count, 4U);
+    EXPECT_EQ(report->rows.front().closure_reason,
+              ForecastEvaluationClosureReason::container_not_observed_continuously);
+    ASSERT_EQ(report->summary.horizons.size(), 1U);
+    EXPECT_EQ(report->summary.horizons.front().contributing_epoch_count, 1U);
+}
+
+TEST(ForecastEvaluationAnalyzerTest, SeparatesIncompleteExclusionFromClosureReason) {
+    ForecastEvaluationAnalyzer analyzer{{{.duration = 1min}}};
+    ASSERT_TRUE(analyzer.begin_session({.requested_interval_ms = 10'000U}).has_value());
+    const auto start = ForecastEvaluationTimePoint{};
+    for (std::uint64_t index{}; index < 12U; ++index)
+        sample(analyzer, start + 10s * index, 100U + 10U * index);
+    empty_sample(analyzer, start + 120s);
+    ASSERT_TRUE(analyzer.end_session({.incomplete = true}).has_value());
+    const auto report = analyzer.finish();
+    ASSERT_TRUE(report.has_value());
+    ASSERT_EQ(report->rows.size(), 1U);
+    EXPECT_EQ(report->rows.front().status, ForecastEvaluationStatus::excluded_incomplete_session);
+    EXPECT_EQ(report->rows.front().underlying_status, ForecastEvaluationStatus::evaluated);
+    EXPECT_EQ(report->rows.front().closure_reason,
+              ForecastEvaluationClosureReason::container_not_observed_continuously);
+}
+
+TEST(ForecastEvaluationAnalyzerTest, RetainsEvaluatedPairsWhenCurrentMemoryBecomesUnavailable) {
+    ForecastEvaluationAnalyzer analyzer{{{.duration = 1min}}};
+    ASSERT_TRUE(analyzer.begin_session({.requested_interval_ms = 10'000U}).has_value());
+    const auto start = ForecastEvaluationTimePoint{};
+    for (std::uint64_t index{}; index < 12U; ++index)
+        sample(analyzer, start + 10s * index, 100U + 10U * index);
+    unavailable_sample(analyzer, start + 120s);
+    ASSERT_TRUE(analyzer.end_session({.incomplete = false}).has_value());
+    const auto report = analyzer.finish();
+    ASSERT_TRUE(report.has_value());
+    ASSERT_EQ(report->rows.size(), 1U);
+    EXPECT_EQ(report->rows[0].status, ForecastEvaluationStatus::evaluated);
+    EXPECT_EQ(report->rows[0].origin_count, 4U);
+    EXPECT_EQ(report->rows[0].closure_reason,
+              ForecastEvaluationClosureReason::historical_current_memory_unavailable);
+}
+
+TEST(ForecastEvaluationAnalyzerTest, RetainsEvaluatedPairsBeforeNonIncreasingTimestamp) {
+    ForecastEvaluationAnalyzer analyzer{{{.duration = 1min}}};
+    ASSERT_TRUE(analyzer.begin_session({.requested_interval_ms = 10'000U}).has_value());
+    const auto start = ForecastEvaluationTimePoint{};
+    for (std::uint64_t index{}; index < 12U; ++index)
+        sample(analyzer, start + 10s * index, 100U + 10U * index);
+    sample(analyzer, start + 110s, 220U);
+    ASSERT_TRUE(analyzer.end_session({.incomplete = false}).has_value());
+    const auto report = analyzer.finish();
+    ASSERT_TRUE(report.has_value());
+    ASSERT_EQ(report->rows.size(), 2U);
+    EXPECT_EQ(report->rows[0].status, ForecastEvaluationStatus::evaluated);
+    EXPECT_EQ(report->rows[0].origin_count, 4U);
+    EXPECT_EQ(report->rows[0].closure_reason,
+              ForecastEvaluationClosureReason::non_increasing_timestamps);
+    EXPECT_EQ(report->rows[1].status, ForecastEvaluationStatus::insufficient_observations);
 }
 
 TEST(ForecastEvaluationAnalyzerTest, ReportsHorizonBelowSamplingIntervalExplicitly) {
@@ -101,7 +173,9 @@ TEST(ForecastEvaluationAnalyzerTest, IncompleteSessionOverridesRowsClosedBeforeS
     ASSERT_EQ(report->rows.size(), 1U);
     EXPECT_EQ(report->rows.front().status, ForecastEvaluationStatus::excluded_incomplete_session);
     EXPECT_EQ(report->rows.front().underlying_status,
-              ForecastEvaluationStatus::container_not_observed_continuously);
+              ForecastEvaluationStatus::holdout_observation_unavailable);
+    EXPECT_EQ(report->rows.front().closure_reason,
+              ForecastEvaluationClosureReason::container_not_observed_continuously);
 }
 
 TEST(ForecastEvaluationAnalyzerTest, IncompleteSessionOverridesBelowIntervalStatus) {
