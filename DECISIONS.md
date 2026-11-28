@@ -1124,6 +1124,23 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   nominal cadence as a claim about actual observed time. Time-to-limit output must fail closed when
   its duration cannot be represented safely.
 
+## ADR-055: Release forecast-evaluation corrections as version 0.10.1
+
+- **Status:** Approved
+- **Decision:** MemOptima's next public release is version `0.10.1`. CMake remains the single
+  source of truth for the generated application version, `memoptima --version`, and the
+  application version written into new evidence artifacts. Evidence and trend-manifest schema
+  versions remain `1`.
+- **Reason:** The release corrects loss of valid forecast-evaluation evidence after early epoch
+  closure, distinguishes nominal horizon-cadence gaps from missing holdouts, bounds time-to-limit
+  presentation before signed-duration conversion, and hardens fuzz toolchain capability reporting.
+  These are backward-compatible correctness, safety, and developer-experience corrections rather
+  than a new feature set.
+- **Consequence:** Release preparation updates the CMake version, installs the v0.10.1 scope
+  document, verifies the exact application version in Debug and Release installations, records the
+  completed quality gates in a v0.10.1 verification document, and requires owner approval before a
+  Git tag or GitHub release is created.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
