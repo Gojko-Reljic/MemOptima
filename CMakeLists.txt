@@ -27,6 +27,16 @@ if(MEMOPTIMA_BUILD_FUZZERS)
 
     include(CheckCXXCompilerFlag)
     include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_FLAGS "-std=c++23")
+    check_cxx_source_compiles(
+        "#include <expected>
+         int main() { std::expected<int, int> value{1}; return *value; }"
+        MEMOPTIMA_FUZZER_STD_EXPECTED_SUPPORTED)
+    unset(CMAKE_REQUIRED_FLAGS)
+    if(NOT MEMOPTIMA_FUZZER_STD_EXPECTED_SUPPORTED)
+        message(FATAL_ERROR
+            "MEMOPTIMA_BUILD_FUZZERS requires C++23 std::expected from the selected Clang and standard library.")
+    endif()
     set(MEMOPTIMA_PREVIOUS_TRY_COMPILE_TARGET_TYPE "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
     set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
     check_cxx_compiler_flag("-fsanitize=fuzzer-no-link,address,undefined"
