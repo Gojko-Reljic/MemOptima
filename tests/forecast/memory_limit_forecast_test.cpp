@@ -4,6 +4,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 
 namespace memoptima::forecast {
 namespace {
@@ -77,6 +78,18 @@ TEST(MemoryLimitForecast, AccumulatesAStreamingSeriesWithoutRetainingObservation
     ASSERT_EQ(forecast.availability, MemoryLimitForecastAvailability::available);
     ASSERT_TRUE(forecast.estimated_time_to_memory_max.has_value());
     EXPECT_EQ(*forecast.estimated_time_to_memory_max, std::chrono::seconds{20});
+}
+
+TEST(MemoryLimitForecast, RejectsAValidUnsignedDurationThatExceedsOperationalChronoRange) {
+    constexpr std::uint64_t maximum = 8'000'000'000'000'000'000U;
+    const std::array observations{observation(0, 1'000U, maximum), observation(10, 7'000U, maximum),
+                                  observation(20, 13'000U, maximum)};
+
+    const MemoryLimitForecast forecast = forecast_memory_limit(observations);
+
+    EXPECT_EQ(forecast.availability, MemoryLimitForecastAvailability::time_to_limit_out_of_range);
+    EXPECT_EQ(forecast.growth_bytes_per_second, 600.0);
+    EXPECT_FALSE(forecast.estimated_time_to_memory_max.has_value());
 }
 
 } // namespace

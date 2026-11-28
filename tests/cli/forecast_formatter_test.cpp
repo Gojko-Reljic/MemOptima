@@ -30,9 +30,25 @@ TEST(ForecastFormatter, FormatsAvailableAndUnavailableContainerForecasts) {
     EXPECT_NE(output.find("CONTAINER ID"), std::string::npos);
     EXPECT_NE(output.find("aaaaaaaa"), std::string::npos);
     EXPECT_NE(output.find("42.500000 B/s"), std::string::npos);
-    EXPECT_NE(output.find("estimate: 10.00 s to memory.max"), std::string::npos);
+    EXPECT_NE(output.find("estimate: 10s to memory.max"), std::string::npos);
     EXPECT_NE(output.find("Not applicable: unlimited memory.max"), std::string::npos);
     EXPECT_NE(output.find("not an OOM event or memory leak"), std::string::npos);
+}
+
+TEST(ForecastFormatter, FormatsAnAvailableEstimateAsAnOperationalDuration) {
+    const forecast::EvidenceForecastSummary summary{
+        .artifact_path = "/tmp/long-duration.jsonl",
+        .incomplete = false,
+        .sample_count = 3,
+        .containers = {{.container_id = "long-duration",
+                        .observed_sample_count = 3,
+                        .status = forecast::EvidenceForecastStatus::available,
+                        .growth_bytes_per_second = 1.0,
+                        .estimated_time_to_memory_max = std::chrono::hours{76}}}};
+
+    const std::string output = format_evidence_forecast(summary);
+
+    EXPECT_NE(output.find("estimate: 3d 04h to memory.max"), std::string::npos);
 }
 
 TEST(ForecastFormatter, MarksIncompleteArtifactsWithoutChangingContainerStatus) {

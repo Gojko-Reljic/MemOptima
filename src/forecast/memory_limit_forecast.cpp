@@ -1,5 +1,7 @@
 #include <memoptima/forecast/memory_limit_forecast.hpp>
 
+#include <limits>
+
 namespace memoptima::forecast {
 namespace {
 
@@ -68,6 +70,11 @@ MemoryLimitForecast MemoryLimitForecastAccumulator::finish() const {
     if (duration.availability != MemoryCurrentDurationAvailability::available ||
         !duration.duration_ms) {
         return unavailable(MemoryLimitForecastAvailability::numeric_result_unavailable, growth);
+    }
+    constexpr auto kMaximumOperationalDurationMilliseconds =
+        static_cast<std::uint64_t>(std::numeric_limits<std::chrono::milliseconds::rep>::max());
+    if (*duration.duration_ms > kMaximumOperationalDurationMilliseconds) {
+        return unavailable(MemoryLimitForecastAvailability::time_to_limit_out_of_range, growth);
     }
 
     return {
