@@ -61,6 +61,7 @@ epoch or horizon status, including `horizon below sampling interval`.
 | `insufficient observations` | Fewer than three observations exist in the epoch. |
 | `insufficient observation window` | Observations span less than ten seconds. |
 | `horizon below sampling interval` | The requested sampling interval is longer than that horizon. |
+| `horizon not aligned with nominal interval` | No actual holdout was found and no positive nominal interval multiple falls within the horizon tolerance. |
 | `holdout observation unavailable` | No compatible same-epoch holdout exists. |
 | `insufficient origins` | Fewer than three origins have compatible holdouts. |
 | `numeric result unavailable` | A model projection cannot safely be represented. |
@@ -68,6 +69,10 @@ epoch or horizon status, including `horizon below sampling interval`.
 An incomplete source session assigns `excluded incomplete session` as the primary status to every
 row in that session and preserves the otherwise applicable status in `UNDERLYING STATUS`. Summary
 status counts use only the primary status.
+
+A nominal-interval result is not a claim that a compatible timestamp is impossible. Actual capture
+timestamps remain authoritative: an observed holdout within tolerance is evaluated even when it
+does not match the declared sampling cadence.
 
 ## Stable Closure Reasons
 

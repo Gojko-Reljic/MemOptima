@@ -82,4 +82,25 @@ TEST(ForecastEvaluationFormatter, DisplaysClosureReasonIndependentlyOfResultStat
     EXPECT_NE(output.find("CLOSURE REASON"), std::string::npos);
     EXPECT_NE(output.find("historical memory.current unavailable"), std::string::npos);
 }
+
+TEST(ForecastEvaluationFormatter, DisplaysNominalCadenceAlignmentStatus) {
+    forecast_evaluation::ForecastEvaluationReport report{};
+    report.rows.push_back(
+        {.identity = {.container_id = "container", .cgroup_path = "/docker/example"},
+         .epoch_index = 1U,
+         .horizon = std::chrono::minutes{1},
+         .origin_count = 0U,
+         .status = forecast_evaluation::ForecastEvaluationStatus::
+             horizon_not_aligned_with_nominal_interval,
+         .underlying_status = std::nullopt,
+         .closure_reason = std::nullopt,
+         .mean_absolute_error_bytes = std::nullopt,
+         .mean_persistence_absolute_error_bytes = std::nullopt,
+         .mean_signed_error_bytes = std::nullopt,
+         .relative_mean_absolute_error = std::nullopt});
+
+    const auto output = format_forecast_evaluation(report);
+
+    EXPECT_NE(output.find("horizon not aligned with nominal interval"), std::string::npos);
+}
 } // namespace memoptima::cli

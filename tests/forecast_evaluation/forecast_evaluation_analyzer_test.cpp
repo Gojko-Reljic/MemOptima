@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
 #include <limits>
 #include <string>
@@ -137,6 +138,49 @@ TEST(ForecastEvaluationAnalyzerTest, ReportsHorizonBelowSamplingIntervalExplicit
     ASSERT_TRUE(report.has_value());
     ASSERT_EQ(report->rows.size(), 1U);
     EXPECT_EQ(report->rows[0].status, ForecastEvaluationStatus::horizon_below_sampling_interval);
+}
+
+TEST(ForecastEvaluationAnalyzerTest, ReportsAOneMinuteHorizonUnalignedWithFortyFiveSecondCadence) {
+    ForecastEvaluationAnalyzer analyzer{{{.duration = 1min}}};
+    ASSERT_TRUE(analyzer.begin_session({.requested_interval_ms = 45'000U}).has_value());
+    const auto start = ForecastEvaluationTimePoint{};
+    for (std::uint64_t index{}; index < 6U; ++index)
+        sample(analyzer, start + 45s * index, 100U + index);
+    ASSERT_TRUE(analyzer.end_session({.incomplete = false}).has_value());
+    const auto report = analyzer.finish();
+    ASSERT_TRUE(report.has_value());
+    ASSERT_EQ(report->rows.size(), 1U);
+    EXPECT_EQ(report->rows.front().status,
+              ForecastEvaluationStatus::horizon_not_aligned_with_nominal_interval);
+}
+
+TEST(ForecastEvaluationAnalyzerTest, ReportsFiveMinuteHorizonUnalignedWithFourMinuteCadence) {
+    ForecastEvaluationAnalyzer analyzer{{{.duration = 5min}}};
+    ASSERT_TRUE(analyzer.begin_session({.requested_interval_ms = 240'000U}).has_value());
+    const auto start = ForecastEvaluationTimePoint{};
+    for (std::uint64_t index{}; index < 6U; ++index)
+        sample(analyzer, start + 4min * index, 100U + index);
+    ASSERT_TRUE(analyzer.end_session({.incomplete = false}).has_value());
+    const auto report = analyzer.finish();
+    ASSERT_TRUE(report.has_value());
+    ASSERT_EQ(report->rows.size(), 1U);
+    EXPECT_EQ(report->rows.front().status,
+              ForecastEvaluationStatus::horizon_not_aligned_with_nominal_interval);
+}
+
+TEST(ForecastEvaluationAnalyzerTest, EvaluatesActualHoldoutsDespiteNominalCadenceMisalignment) {
+    ForecastEvaluationAnalyzer analyzer{{{.duration = 1min}}};
+    ASSERT_TRUE(analyzer.begin_session({.requested_interval_ms = 45'000U}).has_value());
+    const auto start = ForecastEvaluationTimePoint{};
+    const std::array times{0s, 45s, 90s, 150s, 210s, 270s, 330s, 390s};
+    for (std::size_t index{}; index < times.size(); ++index)
+        sample(analyzer, start + times[index], 100U + 10U * index);
+    ASSERT_TRUE(analyzer.end_session({.incomplete = false}).has_value());
+    const auto report = analyzer.finish();
+    ASSERT_TRUE(report.has_value());
+    ASSERT_EQ(report->rows.size(), 1U);
+    EXPECT_EQ(report->rows.front().status, ForecastEvaluationStatus::evaluated);
+    EXPECT_GE(report->rows.front().origin_count, 3U);
 }
 
 TEST(ForecastEvaluationAnalyzerTest, DefaultsAnEmptyHorizonConfiguration) {

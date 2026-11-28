@@ -29,6 +29,19 @@ constexpr long double kMinimumSkillRatio = 1e-6L;
     return std::min(std::chrono::milliseconds{interval_ms / 2U}, horizon / 10);
 }
 
+[[nodiscard]] bool
+horizon_is_aligned_with_nominal_interval(const std::uint64_t interval_ms,
+                                         const std::chrono::milliseconds horizon) {
+    const auto horizon_ms = static_cast<std::uint64_t>(horizon.count());
+    if (horizon_ms < interval_ms) {
+        return false;
+    }
+    const auto tolerance =
+        static_cast<std::uint64_t>(holdout_tolerance(interval_ms, horizon).count());
+    const auto remainder = horizon_ms % interval_ms;
+    return remainder <= tolerance || (remainder != 0U && interval_ms - remainder <= tolerance);
+}
+
 [[nodiscard]] constexpr std::uint64_t maximum_duration_milliseconds() {
     return static_cast<std::uint64_t>(std::numeric_limits<std::chrono::milliseconds::rep>::max());
 }
@@ -266,9 +279,10 @@ void ForecastEvaluationAnalyzer::append_epoch_rows(
             ++row.origin_count;
         }
         if (row.origin_count == 0U) {
-            row.status = numeric_failure
-                             ? ForecastEvaluationStatus::numeric_result_unavailable
-                             : ForecastEvaluationStatus::holdout_observation_unavailable;
+            row.status = numeric_failure ? ForecastEvaluationStatus::numeric_result_unavailable
+                         : horizon_is_aligned_with_nominal_interval(session_interval_ms_, horizon)
+                             ? ForecastEvaluationStatus::holdout_observation_unavailable
+                             : ForecastEvaluationStatus::horizon_not_aligned_with_nominal_interval;
         } else if (row.origin_count < 3U) {
             row.status = ForecastEvaluationStatus::insufficient_origins;
         } else {

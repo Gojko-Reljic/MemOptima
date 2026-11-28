@@ -77,6 +77,8 @@ using Row = std::array<std::string, kColumnCount>;
         return "insufficient origins";
     case numeric_result_unavailable:
         return "numeric result unavailable";
+    case horizon_not_aligned_with_nominal_interval:
+        return "horizon not aligned with nominal interval";
     }
     return "numeric result unavailable";
 }

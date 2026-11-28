@@ -53,6 +53,7 @@ enum class ForecastEvaluationStatus {
     holdout_observation_unavailable,
     insufficient_origins,
     numeric_result_unavailable,
+    horizon_not_aligned_with_nominal_interval,
 };
 
 enum class ForecastEvaluationClosureReason {
