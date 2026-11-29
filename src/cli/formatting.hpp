@@ -24,6 +24,16 @@ inline constexpr std::string_view kCompleteEventIntervalsDescription{
     "INTERVALS: intervals in which all four counters were available. An individual counter can be "
     "based on more intervals when another counter was unavailable."};
 
+// Live cgroup counters and artifact-derived event lower bounds have different semantics.
+inline constexpr std::string_view kCumulativeEventCounterNote{kCumulativeEventCounterDescription};
+inline constexpr std::string_view kSessionEventLowerBoundNote{kEventObservationDescription};
+inline constexpr std::string_view kPsiAverageNote{
+    "Kernel-smoothed average, not a measurement of a specific interval."};
+inline constexpr std::string_view kPsiTotalNote{
+    "Cumulative stall time; a single observation does not provide interval pressure."};
+inline constexpr std::string_view kNonAtomicReadNote{
+    "Values are read separately and are not an atomic snapshot."};
+
 [[nodiscard]] std::string format_bytes(std::uint64_t bytes);
 [[nodiscard]] std::string format_percentage(double value, std::size_t decimal_places);
 [[nodiscard]] std::string format_duration(std::uint64_t microseconds);
