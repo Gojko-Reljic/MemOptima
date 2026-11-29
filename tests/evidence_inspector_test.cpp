@@ -1,15 +1,95 @@
 #include <memoptima/evidence_inspector.hpp>
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <optional>
+#include <string>
+#include <vector>
 
 #include <unistd.h>
 
 namespace memoptima {
 namespace {
+
+using Json = nlohmann::ordered_json;
+
+Json metric(const std::optional<std::uint64_t> value) {
+    return value.has_value() ? Json(std::to_string(*value)) : Json(nullptr);
+}
+
+Json container(std::string id, std::string cgroup_path, const std::optional<std::uint64_t> current,
+               const std::optional<std::uint64_t> high, const std::optional<std::uint64_t> maximum,
+               const std::optional<std::uint64_t> oom, const std::optional<std::uint64_t> oom_kill,
+               std::string risk = "low") {
+    return Json{{"container_id", std::move(id)},
+                {"cgroup_path", std::move(cgroup_path)},
+                {"memory",
+                 {{"current_bytes", metric(current)},
+                  {"high_bytes", "max"},
+                  {"max_bytes", "max"},
+                  {"events",
+                   {{"high", metric(high)},
+                    {"max", metric(maximum)},
+                    {"oom", metric(oom)},
+                    {"oom_kill", metric(oom_kill)}}},
+                  {"stat", {{"anonymous_bytes", "0"}, {"file_backed_bytes", "0"}}},
+                  {"swap_current_bytes", "0"},
+                  {"psi", {{"some", nullptr}, {"full", nullptr}}},
+                  {"unavailable_metrics", Json::array()}}},
+                {"assessment",
+                 {{"overall_risk", std::move(risk)},
+                  {"coverage", "complete"},
+                  {"findings", Json::array()},
+                  {"unavailable_evidence", Json::array()}}}};
+}
+
+Json sample(const std::uint32_t sequence, std::string captured_at, Json containers) {
+    return Json{{"record_type", "sample"},
+                {"schema_version", 1},
+                {"sample_sequence", sequence},
+                {"planned_offset_ms", "0"},
+                {"captured_at_utc", std::move(captured_at)},
+                {"schedule_delay_ms", "0"},
+                {"skipped_container_count", "0"},
+                {"discovery_warnings", Json::array()},
+                {"containers", std::move(containers)}};
+}
+
+std::filesystem::path write_artifact(const std::string_view name,
+                                     const std::vector<Json> &samples) {
+    const auto path =
+        std::filesystem::temp_directory_path() /
+        ("memoptima-inspect-" + std::string{name} + "-" + std::to_string(::getpid()) + ".jsonl");
+    std::ofstream output{path};
+    output << Json{{"record_type", "session_start"},
+                   {"schema_version", 1},
+                   {"application_version", "0.11.0"},
+                   {"started_at_utc", "2026-11-13T12:00:00.000Z"},
+                   {"requested_sample_count", samples.size()},
+                   {"requested_interval_ms", "100"},
+                   {"output_max_bytes", "536870912"},
+                   {"output_permissions_octal", "0600"},
+                   {"flush_after_each_record", true},
+                   {"host_identifiers_included", false}}
+                  .dump()
+           << '\n';
+    for (const auto &value : samples)
+        output << value.dump() << '\n';
+    output << Json{{"record_type", "session_end"},
+                   {"schema_version", 1},
+                   {"outcome", "completed"},
+                   {"completed_sample_count", samples.size()},
+                   {"ended_at_utc", "2026-11-13T12:10:00.000Z"},
+                   {"failure", nullptr}}
+                  .dump()
+           << '\n';
+    return path;
+}
 
 TEST(EvidenceInspector, SummarizesCompletedAndIncompleteArtifacts) {
     const auto path = std::filesystem::temp_directory_path() /
@@ -93,6 +173,178 @@ TEST(EvidenceInspector, RejectsCompletedSessionMissingRequestedSamples) {
 
     ASSERT_FALSE(inspected.has_value());
     EXPECT_NE(inspected.error().detail.find("must contain every requested sample"),
+              std::string::npos);
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceInspector, DerivesPerCounterLowerBoundsAndResetObservations) {
+    const std::string id(64, 'a');
+    const auto path = write_artifact(
+        "event-observations",
+        {sample(1, "2026-11-13T12:00:00.000Z",
+                Json::array({container(id, "/docker/a", 10, 0, 0, 0, 0, "critical")})),
+         sample(2, "2026-11-13T12:00:01.000Z",
+                Json::array({container(id, "/docker/a", 11, 1, 10, 0, 2)})),
+         sample(3, "2026-11-13T12:00:02.000Z",
+                Json::array({container(id, "/docker/a", 12, std::nullopt, 3, 0, 5)}))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_TRUE(inspected.has_value());
+    ASSERT_EQ(inspected->containers.size(), 1U);
+    const auto &summary = inspected->containers.front();
+    EXPECT_EQ(summary.container_id, id);
+    EXPECT_EQ(summary.cgroup_path, "/docker/a");
+    EXPECT_EQ(summary.samples_seen, 3U);
+    EXPECT_EQ(summary.first_seen_at_utc, "2026-11-13T12:00:00.000Z");
+    EXPECT_EQ(summary.last_seen_at_utc, "2026-11-13T12:00:02.000Z");
+    EXPECT_EQ(summary.unavailable_samples, 1U);
+    EXPECT_EQ(summary.oom_kills, (EvidenceInspectionEventCounterSummary{
+                                     .lower_bound = 5U, .compatible_interval_count = 2U}));
+    EXPECT_EQ(summary.oom_events, (EvidenceInspectionEventCounterSummary{
+                                      .lower_bound = 0U, .compatible_interval_count = 2U}));
+    EXPECT_EQ(summary.max_events, (EvidenceInspectionEventCounterSummary{
+                                      .lower_bound = 10U, .compatible_interval_count = 2U}));
+    EXPECT_EQ(summary.high_events, (EvidenceInspectionEventCounterSummary{
+                                       .lower_bound = 1U, .compatible_interval_count = 1U}));
+    EXPECT_EQ(summary.complete_event_interval_count, 1U);
+    EXPECT_EQ(summary.reset_observation_count, 1U);
+    EXPECT_TRUE(summary.oom_kills.has_interval_evidence());
+    EXPECT_EQ(summary.highest_risk, "critical");
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceInspector, TreatsAbsenceAndNonIncreasingTimeAsContinuityBreaks) {
+    const std::string id(64, 'b');
+    const auto path = write_artifact(
+        "continuity", {sample(1, "2026-11-13T12:00:00.000Z",
+                              Json::array({container(id, "/docker/b", 1, 0, 0, 0, 0)})),
+                       sample(2, "2026-11-13T12:00:01.000Z", Json::array()),
+                       sample(3, "2026-11-13T12:00:02.000Z",
+                              Json::array({container(id, "/docker/b", 1, 8, 8, 8, 8)}))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_TRUE(inspected.has_value());
+    ASSERT_EQ(inspected->containers.size(), 1U);
+    EXPECT_FALSE(inspected->containers.front().oom_kills.has_interval_evidence());
+    EXPECT_EQ(inspected->containers.front().complete_event_interval_count, 0U);
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceInspector, TreatsNonIncreasingCaptureTimeAsContinuityBreak) {
+    const std::string id(64, 'c');
+    const auto path = write_artifact(
+        "non-increasing-time", {sample(1, "2026-11-13T12:00:01.000Z",
+                                       Json::array({container(id, "/docker/c", 1, 0, 0, 0, 0)})),
+                                sample(2, "2026-11-13T12:00:01.000Z",
+                                       Json::array({container(id, "/docker/c", 1, 1, 1, 1, 1)}))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_TRUE(inspected.has_value());
+    ASSERT_EQ(inspected->containers.size(), 1U);
+    EXPECT_FALSE(inspected->containers.front().oom_kills.has_interval_evidence());
+    EXPECT_EQ(inspected->containers.front().reset_observation_count, 0U);
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceInspector, SeparatesIdentitiesByPathAndNormalizesContainerIds) {
+    const std::string lower(64, 'c');
+    std::string upper = lower;
+    std::ranges::transform(upper, upper.begin(), [](const unsigned char character) {
+        return static_cast<char>(std::toupper(character));
+    });
+    const auto path = write_artifact(
+        "identity", {sample(1, "2026-11-13T12:00:00.000Z",
+                            Json::array({container(upper, "/docker/one", 1, 0, 0, 0, 0),
+                                         container(lower, "/docker/two", 1, 0, 0, 0, 0)})),
+                     sample(2, "2026-11-13T12:00:01.000Z",
+                            Json::array({container(lower, "/docker/one", 1, 0, 0, 0, 3),
+                                         container(lower, "/docker/two", 1, 0, 0, 0, 5)}))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_TRUE(inspected.has_value());
+    ASSERT_EQ(inspected->containers.size(), 2U);
+    EXPECT_EQ(inspected->containers[0].container_id, lower);
+    EXPECT_EQ(inspected->containers[0].cgroup_path, "/docker/one");
+    EXPECT_EQ(inspected->containers[0].oom_kills.lower_bound, 3U);
+    EXPECT_EQ(inspected->containers[1].cgroup_path, "/docker/two");
+    EXPECT_EQ(inspected->containers[1].oom_kills.lower_bound, 5U);
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceInspector, PreservesUntrustedCgroupPathForLaterTerminalEscaping) {
+    const std::string id(64, 'd');
+    const std::string cgroup_path{"/docker/\x1b[2J"};
+    const auto path = write_artifact(
+        "untrusted-path", {sample(1, "2026-11-13T12:00:00.000Z",
+                                  Json::array({container(id, cgroup_path, 1, 0, 0, 0, 0)}))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_TRUE(inspected.has_value());
+    ASSERT_EQ(inspected->containers.size(), 1U);
+    EXPECT_EQ(inspected->containers.front().cgroup_path, cgroup_path);
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceInspector, RejectsDuplicateFullIdentityInOneSample) {
+    const std::string id(64, 'd');
+    const auto path = write_artifact(
+        "duplicate-identity", {sample(1, "2026-11-13T12:00:00.000Z",
+                                      Json::array({container(id, "/docker/d", 1, 0, 0, 0, 0),
+                                                   container(id, "/docker/d", 1, 0, 0, 0, 0)}))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_FALSE(inspected.has_value());
+    EXPECT_NE(inspected.error().detail.find("identity occurs more than once"), std::string::npos);
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceInspector, RejectsEventLowerBoundOverflow) {
+    const std::string id(64, 'e');
+    const auto maximum = std::numeric_limits<std::uint64_t>::max();
+    const auto path = write_artifact(
+        "event-overflow", {sample(1, "2026-11-13T12:00:00.000Z",
+                                  Json::array({container(id, "/docker/e", 1, 0, 0, 0, 0)})),
+                           sample(2, "2026-11-13T12:00:01.000Z",
+                                  Json::array({container(id, "/docker/e", 1, 0, 0, 0, maximum)})),
+                           sample(3, "2026-11-13T12:00:02.000Z",
+                                  Json::array({container(id, "/docker/e", 1, 0, 0, 0, 0)})),
+                           sample(4, "2026-11-13T12:00:03.000Z",
+                                  Json::array({container(id, "/docker/e", 1, 0, 0, 0, maximum)}))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_FALSE(inspected.has_value());
+    EXPECT_NE(inspected.error().detail.find("event lower bound cannot be aggregated safely"),
+              std::string::npos);
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceInspector, RejectsMoreThanMaximumDistinctIdentities) {
+    Json containers = Json::array();
+    for (std::uint32_t index{}; index < 4097U; ++index) {
+        std::string id(64, '0');
+        std::uint32_t encoded = index;
+        for (std::size_t position{}; position < 8U; ++position) {
+            constexpr std::string_view hexadecimal{"0123456789abcdef"};
+            id[63U - position] = hexadecimal[encoded & 0xFU];
+            encoded >>= 4U;
+        }
+        containers.push_back(
+            container(std::move(id), "/docker/" + std::to_string(index), 1, 0, 0, 0, 0));
+    }
+    const auto path = write_artifact(
+        "identity-limit", {sample(1, "2026-11-13T12:00:00.000Z", std::move(containers))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_FALSE(inspected.has_value());
+    EXPECT_NE(inspected.error().detail.find("more than 4096 distinct container identities"),
               std::string::npos);
     std::filesystem::remove(path);
 }
