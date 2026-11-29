@@ -1174,14 +1174,49 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 - **Legacy serialization:** Because schema v1 requires an `assessment` object, serialization uses
   a dedicated frozen legacy assessment derivation exclusively for that object. The object preserves
   one stable meaning across every v1 artifact and is never used by version 0.11 analysis. Live
-  assessment derives new semantics separately. `inspect evidence` presents any aggregation of the
-  embedded object as legacy assessment history, not current risk.
+  assessment derives new semantics separately. `inspect evidence` validates but does not display or
+  aggregate the embedded object.
 - **Public CLI contract:** Live `assess` must not render a nonzero lifetime event counter as
   `Critical now`; it separates current boundary observations from cumulative event history.
-  `inspect evidence` replaces present-tense `highest_risk` output with explicitly legacy embedded
-  assessment history. `containers` continues to display raw observations and must label event
-  counters as cumulative hierarchical values where relevant. Exact table layouts require owner
-  approval before implementation.
+  `inspect evidence` removes present-tense `highest_risk` output and instead reports neutral raw
+  evidence-session observations. `containers` continues to display raw observations and labels
+  event counters as cumulative hierarchical values where relevant. The approved exact contracts
+  appear below.
+- **Shared presentation text:** The CLI presentation layer owns one tested constant for cumulative
+  hierarchical event-counter meaning: `Cumulative since the container's cgroup was last created
+  (typically the last container start). Event time is unknown. Counts include descendant cgroups.`
+  All raw and assessment formatters reuse it. PSI labels likewise distinguish kernel-smoothed
+  averages from cumulative stall totals.
+- **Raw command contract:** `containers` retains its full container IDs and raw columns but changes
+  headers to `OOM KILLS*` and `PSI SOME AVG10**`, then prints ASCII explanatory footnotes whenever
+  it prints data rows. `container <FULL_ID>` retains raw detail and labels its events cumulative,
+  its PSI averages smoothed, and its PSI total cumulative stall time; it adds no interpretation.
+- **Assessment summary contract:** `assess containers` has the fixed columns `CONTAINER`,
+  `CURRENT`, `MEMORY.MAX`, `OF MAX`, `ABOVE HIGH`, `OOM KILLS*`, `OOM EVENTS*`, and
+  `EVIDENCE`. IDs begin with a collision-free 12-character prefix and rows sort by full ID.
+  `ABOVE HIGH` is yes only for an available current value at or above a finite high boundary, no
+  only for an available current value below that boundary, and N/A otherwise. Evidence is
+  complete, partial, or insufficient under the approved availability rules. The table has no
+  risk, critical, healthy, color, ranking, finding, or recommendation semantics.
+- **Assessment detail contract:** `assess container <FULL_ID>` has full escaped identity, escaped
+  cgroup path, and an observed-at UTC timestamp, then fixed `Current boundary observations`,
+  `Cumulative event history`, `Context`, and `Evidence availability` sections. Event order is
+  oom_kill, oom, max, high. Each interpretation is an approved fixed string selected by metric
+  state, not a free-form sentence. The output finishes with its fixed non-prediction,
+  non-diagnosis, and non-recommendation boundary statement.
+- **Inspection contract:** `inspect evidence` does not summarize embedded assessments. Its neutral
+  container table reports presence and unavailable samples. Its event-observation table reports
+  per-counter lower-bound sums, compatible intervals, and resets. A zero reports no observed
+  counter increments in compatible intervals, not absence of events. It explains that legacy
+  embedded assessments remain in the artifact but are not used or summarized. PSI interval
+  presentation is deferred.
+- **Public API and verification:** `EvidenceInspectionSummary` removes the legacy risk and
+  coverage aggregation fields and adds the neutral presence, unavailable-sample, event-delta, and
+  reset fields. Golden tests cover every fixed statement, zero/nonzero/unavailable counters,
+  reset and continuity cases, unique abbreviations, absent metrics, ASCII footnotes, escaped text,
+  and absence of forbidden assessment words. Release notes identify the changed human-readable
+  headers and output contracts.
+
 - **Alternatives considered:** Require `memory.events.local` in v0.11; infer leaf-cgroup status
   from Docker discovery; treat zero delta as proof of no event; calculate a signed negative delta
   after reset; silently map insufficient evidence to low risk; write newly interpreted values into
