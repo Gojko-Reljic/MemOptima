@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -110,6 +111,13 @@ TEST(Formatting, RendersOnlyHeadersForAnEmptyTable) {
     EXPECT_EQ(
         render_table({"ONE", "TWO"}, {TableColumnAlignment::left, TableColumnAlignment::right}, {}),
         "ONE  TWO\n");
+}
+
+TEST(Formatting, RejectsRowsWithTheWrongNumberOfCells) {
+    EXPECT_THROW(static_cast<void>(render_table(
+                     {"ONE", "TWO"}, {TableColumnAlignment::left, TableColumnAlignment::right},
+                     {{"value"}})),
+                 std::logic_error);
 }
 
 TEST(Formatting, KeepsRepeatedIdentifiersAtTheMinimumPrefixWidth) {

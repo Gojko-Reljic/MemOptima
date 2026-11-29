@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <array>
-#include <cassert>
 #include <format>
 #include <iomanip>
 #include <numeric>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
 
 namespace memoptima::cli {
@@ -197,9 +197,12 @@ std::string escape_terminal_text(std::string_view value) {
 std::string render_table(const std::vector<std::string> &headers,
                          const std::vector<TableColumnAlignment> &alignments,
                          const std::vector<std::vector<std::string>> &rows) {
-    assert(headers.size() == alignments.size());
-    for (const auto &row : rows)
-        assert(row.size() == headers.size());
+    if (headers.size() != alignments.size())
+        throw std::logic_error{"Table headers and alignments must have the same size."};
+    for (const auto &row : rows) {
+        if (row.size() != headers.size())
+            throw std::logic_error{"Every table row must have the same size as the headers."};
+    }
 
     std::vector<std::size_t> widths;
     widths.reserve(headers.size());
