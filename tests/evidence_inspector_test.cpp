@@ -210,7 +210,6 @@ TEST(EvidenceInspector, DerivesPerCounterLowerBoundsAndResetObservations) {
     EXPECT_EQ(summary.complete_event_interval_count, 1U);
     EXPECT_EQ(summary.reset_observation_count, 1U);
     EXPECT_TRUE(summary.oom_kills.has_interval_evidence());
-    EXPECT_EQ(summary.highest_risk, "critical");
     std::filesystem::remove(path);
 }
 

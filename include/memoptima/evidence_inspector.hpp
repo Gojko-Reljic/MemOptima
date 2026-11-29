@@ -37,12 +37,6 @@ struct EvidenceInspectionContainerSummary {
     EvidenceInspectionEventCounterSummary high_events; // memory.events.high
     std::uint32_t complete_event_interval_count{};
     std::uint32_t reset_observation_count{};
-
-    // Temporary compatibility fields until the inspect CLI moves to neutral observations.
-    std::string highest_risk;
-    std::uint32_t partial_coverage_samples;
-    std::string last_risk;
-    std::string last_coverage;
 };
 
 struct EvidenceInspectionSummary {

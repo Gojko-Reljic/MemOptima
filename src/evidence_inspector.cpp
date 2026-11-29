@@ -18,19 +18,6 @@ namespace {
 
 using Json = nlohmann::ordered_json;
 
-int risk_rank(const std::string &risk) {
-    if (risk == "critical") {
-        return 3;
-    }
-    if (risk == "high") {
-        return 2;
-    }
-    if (risk == "moderate") {
-        return 1;
-    }
-    return 0;
-}
-
 struct PreviousObservation {
     std::uint32_t sample_sequence;
     std::string captured_at_utc;
@@ -51,10 +38,6 @@ struct Aggregate {
     EvidenceInspectionEventCounterSummary high_events;
     std::uint32_t complete_event_interval_count{};
     std::uint32_t reset_observation_count{};
-    std::string highest_risk{"low"};
-    std::uint32_t partial_coverage_samples{};
-    std::string last_risk;
-    std::string last_coverage;
     std::optional<PreviousObservation> previous;
 };
 
@@ -167,8 +150,6 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
                 return std::unexpected(oom_kills.error());
             }
 
-            const auto risk = container.at("assessment").at("overall_risk").get<std::string>();
-            const auto coverage = container.at("assessment").at("coverage").get<std::string>();
             auto &aggregate = aggregate_position->second;
             if (aggregate.samples_seen == std::numeric_limits<std::uint32_t>::max()) {
                 return failure(record.line_number,
@@ -205,15 +186,6 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
                 }
             }
             aggregate.previous = current;
-
-            if (risk_rank(risk) > risk_rank(aggregate.highest_risk)) {
-                aggregate.highest_risk = risk;
-            }
-            if (coverage == "partial") {
-                ++aggregate.partial_coverage_samples;
-            }
-            aggregate.last_risk = risk;
-            aggregate.last_coverage = coverage;
         }
         return {};
     }
@@ -233,11 +205,7 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
                  .max_events = aggregate.max_events,
                  .high_events = aggregate.high_events,
                  .complete_event_interval_count = aggregate.complete_event_interval_count,
-                 .reset_observation_count = aggregate.reset_observation_count,
-                 .highest_risk = aggregate.highest_risk,
-                 .partial_coverage_samples = aggregate.partial_coverage_samples,
-                 .last_risk = aggregate.last_risk,
-                 .last_coverage = aggregate.last_coverage});
+                 .reset_observation_count = aggregate.reset_observation_count});
         }
         return std::move(summary_);
     }

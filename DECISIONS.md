@@ -1235,14 +1235,13 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   PSI interval presentation is deferred.
 - **Public API and verification:** `EvidenceInspectionSummary` removes the legacy risk and
   coverage aggregation fields and adds neutral presence, unavailable-sample, per-counter
-  interval-count, event-delta, complete-interval, and reset fields. During the implementation
-  transition, deprecated legacy fields may coexist only until the CLI consumer is moved in its
-  dedicated commit. Inspection retains only the previous observation and accumulators per
-  identity, not every observation, and rejects an artifact with more than 4,096 identities. It
-  detects every unsigned aggregation overflow and returns an error instead of wrapping. Golden
-  tests cover every fixed statement, zero/nonzero/unavailable counters, per-counter availability,
-  reset and continuity cases, unique abbreviations, absent metrics, ASCII footnotes, escaped text,
-  identity-limit and overflow errors, and absence of forbidden assessment words. Release notes
+  interval-count, event-delta, complete-interval, and reset fields. Inspection retains only the
+  previous observation and accumulators per identity, not every observation, and rejects an
+  artifact with more than 4,096 identities. It detects every unsigned aggregation overflow and
+  returns an error instead of wrapping. Golden tests cover every fixed statement,
+  zero/nonzero/unavailable counters, per-counter availability, reset and continuity cases, unique
+  abbreviations, absent metrics, ASCII footnotes, escaped text, identity-limit and overflow errors,
+  and absence of forbidden assessment words. Release notes
   identify the changed human-readable headers and output contracts. A future public
   `evidence::ContainerIdentity` type is deferred until another evidence-stream consumer needs
   typed event counters; the inspector does not depend on the higher-level trends identity type.

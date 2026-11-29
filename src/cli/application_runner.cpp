@@ -18,6 +18,7 @@
 
 #include "assessments_formatter.hpp"
 #include "containers_formatter.hpp"
+#include "evidence_inspection_formatter.hpp"
 #include "forecast_evaluation_formatter.hpp"
 #include "forecast_formatter.hpp"
 #include "formatting.hpp"
@@ -312,37 +313,12 @@ int run_inspect_evidence_command(std::string_view path_text) {
         report_runtime_error("unable to inspect evidence artifact", summary.error().detail);
         return kExitRuntimeError;
     }
-    std::cout << "Evidence artifact\n\n"
-              << "Path: " << escape_terminal_text(summary->artifact_path.string()) << '\n'
-              << "Schema version: " << summary->schema_version << '\n'
-              << "Application version: " << escape_terminal_text(summary->application_version)
-              << '\n'
-              << "Requested samples: " << summary->requested_sample_count << '\n'
-              << "Requested interval: " << summary->requested_interval_ms << " ms\n"
-              << "Completed samples: " << summary->completed_sample_count << '\n'
-              << "Completion: " << (summary->incomplete ? "Incomplete" : summary->terminal_outcome)
-              << '\n'
-              << "Discovery warnings: " << summary->discovery_warning_count << '\n'
-              << "Skipped containers: " << summary->skipped_container_count << "\n\n"
-              << "First capture: "
-              << (summary->first_capture_at_utc.empty() ? "None" : summary->first_capture_at_utc)
-              << '\n'
-              << "Last capture: "
-              << (summary->last_capture_at_utc.empty() ? "None" : summary->last_capture_at_utc)
-              << "\n\n"
-              << "Containers\n";
-    if (summary->containers.empty()) {
-        std::cout << "  None\n";
-    }
-    for (const auto &container : summary->containers) {
-        std::cout << "  " << escape_terminal_text(container.container_id)
-                  << "  samples=" << container.samples_seen
-                  << " highest_risk=" << container.highest_risk
-                  << " partial_samples=" << container.partial_coverage_samples
-                  << " last=" << container.last_risk << '/' << container.last_coverage << '\n';
-    }
-    if (summary->incomplete) {
-        std::cout << "\nWarning: Incomplete: terminal session_end record is missing.\n";
+    std::cout << format_evidence_inspection(*summary);
+    // A buffered stream can report a write failure only when it is flushed.
+    std::cout.flush();
+    if (!std::cout) {
+        std::cerr << "Error: unable to write evidence inspection report to standard output.\n";
+        return kExitRuntimeError;
     }
     return kExitSuccess;
 }

@@ -24,11 +24,7 @@ EvidenceInspectionContainerSummary make_container(std::string id, std::string pa
             .max_events = {.lower_bound = 120U, .compatible_interval_count = 2U},
             .high_events = {.lower_bound = 0U, .compatible_interval_count = 2U},
             .complete_event_interval_count = 2U,
-            .reset_observation_count = 0U,
-            .highest_risk = "critical",
-            .partial_coverage_samples = 0U,
-            .last_risk = "critical",
-            .last_coverage = "complete"};
+            .reset_observation_count = 0U};
 }
 
 EvidenceInspectionSummary make_summary(std::vector<EvidenceInspectionContainerSummary> containers) {
