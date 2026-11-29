@@ -49,6 +49,7 @@ add_executable(memoptima_terminal_text_corpus_tests
 )
 target_include_directories(memoptima_terminal_text_corpus_tests
     PRIVATE
+        "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/src"
 )
 target_link_libraries(memoptima_terminal_text_corpus_tests
@@ -129,11 +130,13 @@ if(MEMOPTIMA_BUILD_FUZZERS)
         terminal_text_invariants.cpp
     )
     target_include_directories(memoptima_terminal_text_fuzz PRIVATE
+        "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/src"
     )
     target_link_libraries(memoptima_terminal_text_fuzz
         PRIVATE
             memoptima_build_options
+            memoptima_core
     )
     target_compile_options(memoptima_terminal_text_fuzz PRIVATE
         -fsanitize=fuzzer-no-link,address,undefined
