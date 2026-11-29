@@ -143,5 +143,68 @@ TEST(ContainerObservationsFormatter, DoesNotIntroduceAssessmentLanguage) {
     }
 }
 
+TEST(ContainerObservationsFormatter, FormatsTheNeutralDetailedObservationReport) {
+    const std::string id(64U, '9');
+    const ContainerObservationSummary summary = summarize_docker_container_observation(
+        make_container(id, 3U * 1024U * 1024U, 2U * 1024U * 1024U, 4U * 1024U * 1024U, 3U, 2U));
+
+    const std::string output = format_container_observation_detail(summary, kScanObservationWindow);
+
+    EXPECT_NE(output.find("Container\n"), std::string::npos);
+    EXPECT_NE(output.find(id), std::string::npos);
+    EXPECT_NE(output.find(kScanObservationWindow), std::string::npos);
+    const std::size_t current_boundary = output.find("Current boundary observations");
+    const std::size_t event_history = output.find("Cumulative event history");
+    const std::size_t context = output.find("Context");
+    const std::size_t availability = output.find("Evidence availability");
+    ASSERT_NE(current_boundary, std::string::npos);
+    ASSERT_NE(event_history, std::string::npos);
+    ASSERT_NE(context, std::string::npos);
+    ASSERT_NE(availability, std::string::npos);
+    EXPECT_LT(current_boundary, event_history);
+    EXPECT_LT(event_history, context);
+    EXPECT_LT(context, availability);
+    EXPECT_NE(output.find("Above memory.high:   yes"), std::string::npos);
+    EXPECT_NE(output.find("oom_kill:"), std::string::npos);
+    EXPECT_NE(output.find("Memory reclaim at the limit failed"), std::string::npos);
+    EXPECT_NE(output.find("Usage reached memory.max and triggered reclaim"), std::string::npos);
+    EXPECT_NE(output.find("Processes were throttled or directed to reclaim memory"),
+              std::string::npos);
+    EXPECT_NE(
+        output.find("File-backed memory includes filesystem cache, tmpfs, and shared memory."),
+        std::string::npos);
+    EXPECT_NE(output.find("Status:              complete"), std::string::npos);
+    EXPECT_NE(output.find("This report describes observed values and cumulative counters."),
+              std::string::npos);
+
+    for (const std::string_view forbidden :
+         {"risk", "critical", "moderate", "severity", "healthy", "safe"}) {
+        EXPECT_EQ(output.find(forbidden), std::string::npos);
+    }
+}
+
+TEST(ContainerObservationsFormatter, EscapesUnavailableMetricDiagnosticsInTheDetailedReport) {
+    DockerContainerMemorySnapshot container =
+        make_container(std::string(64U, '7'), 0U, std::nullopt, std::nullopt, 0U, 0U);
+    container.memory.current_memory =
+        std::unexpected(CgroupMetricReadError{.code = CgroupMetricReadErrorCode::file_open_failed,
+                                              .source_name = "memory.current\x1B[31m",
+                                              .detail = "Unable to read metric\x1B[0m."});
+    container.memory.pressure.some =
+        std::unexpected(CgroupMetricReadError{.code = CgroupMetricReadErrorCode::file_open_failed,
+                                              .source_name = "memory.pressure",
+                                              .detail = "Unavailable\x1B[0m."});
+
+    const ContainerObservationSummary summary = summarize_docker_container_observation(container);
+    const std::string output = format_container_observation_detail(summary, kScanObservationWindow);
+
+    EXPECT_NE(output.find("Unavailable core metrics:"), std::string::npos);
+    EXPECT_NE(output.find("memory.current\\x1B[31m: Unable to read metric\\x1B[0m."),
+              std::string::npos);
+    EXPECT_NE(output.find("Unavailable context metrics:"), std::string::npos);
+    EXPECT_NE(output.find("memory.pressure: Unavailable\\x1B[0m."), std::string::npos);
+    EXPECT_EQ(output.find('\x1B'), std::string::npos);
+}
+
 } // namespace
 } // namespace memoptima::cli

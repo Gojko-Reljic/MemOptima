@@ -4,7 +4,6 @@
 #include <memoptima/analysis/memory_status.hpp>
 #include <memoptima/application_info.hpp>
 #include <memoptima/container_observation_summary.hpp>
-#include <memoptima/docker_container_assessment.hpp>
 #include <memoptima/evidence_inspector.hpp>
 #include <memoptima/forecast/evidence_forecast.hpp>
 #include <memoptima/forecast_evaluation/forecast_evaluation_service.hpp>
@@ -17,7 +16,6 @@
 #include <memoptima/trends/trend_analysis_service.hpp>
 #include <memoptima/trends/trend_manifest.hpp>
 
-#include "assessments_formatter.hpp"
 #include "container_observations_formatter.hpp"
 #include "containers_formatter.hpp"
 #include "evidence_inspection_formatter.hpp"
@@ -290,8 +288,8 @@ int run_assess_container_command(std::string_view container_id_text) {
         return kExitRuntimeError;
     }
     const auto scan_started_at = std::chrono::system_clock::now();
-    const DockerContainerAssessmentScanResult assessment_result =
-        assess_docker_container_scan_result(linux::scan_rootful_docker_containers(*environment));
+    const DockerContainerScanResult scan_result =
+        linux::scan_rootful_docker_containers(*environment);
     const auto scan_completed_at = std::chrono::system_clock::now();
     const auto scan_observation_window =
         format_scan_observation_window(scan_started_at, scan_completed_at);
@@ -300,18 +298,20 @@ int run_assess_container_command(std::string_view container_id_text) {
                              scan_observation_window.error().detail);
         return kExitRuntimeError;
     }
-    std::cerr << format_docker_container_scan_warnings(assessment_result.warnings);
+    const ContainerObservationScanResult observation_result =
+        summarize_docker_container_observations(scan_result);
+    std::cerr << format_docker_container_scan_warnings(observation_result.warnings);
     const auto container = std::ranges::find_if(
-        assessment_result.containers, [&container_id](const DockerContainerAssessment &item) {
+        observation_result.containers, [&container_id](const ContainerObservationSummary &item) {
             return item.container_id.value() == container_id->value();
         });
-    if (container == assessment_result.containers.end()) {
+    if (container == observation_result.containers.end()) {
         report_runtime_error("Docker container '" + escape_terminal_text(container_id->value()) +
                                  "' was not found in supported rootful Docker cgroup locations",
                              {});
         return kExitRuntimeError;
     }
-    std::cout << format_docker_container_assessment_detail(*container, *scan_observation_window);
+    std::cout << format_container_observation_detail(*container, *scan_observation_window);
     return kExitSuccess;
 }
 

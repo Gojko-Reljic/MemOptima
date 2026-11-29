@@ -1212,9 +1212,9 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   `memory.events` counters. PSI, swap, anonymous memory, and file-backed memory are contextual:
   unavailable contextual metrics are reported separately and never downgrade the status. The type
   contains no risk, severity, finding, recommendation, or historical-interval fields. It replaces
-  the live uses of `DockerContainerAssessment`; that obsolete public API is removed when the live
-  formatter is migrated. The frozen `CgroupMemoryAssessment` remains solely for schema-v1 embedded
-  assessment serialization and its direct legacy unit tests.
+  the live uses of `DockerContainerAssessment`; that obsolete public API has been removed. The
+  frozen `CgroupMemoryAssessment` remains solely for schema-v1 embedded assessment serialization
+  and its direct legacy unit tests.
 - **Raw command contract:** `containers` retains its full container IDs and raw columns but changes
   headers to `OOM KILLS*` and `PSI SOME AVG10**`, then prints ASCII explanatory footnotes whenever
   it prints data rows. `container <FULL_ID>` retains raw detail and labels its events cumulative,
@@ -1241,8 +1241,12 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 - **Assessment detail contract:** `assess container <FULL_ID>` has full escaped identity, escaped
   cgroup path, and the scan-time header defined above, then fixed `Current boundary observations`,
   `Cumulative event history`, `Context`, and `Evidence availability` sections. Event order is
-  oom_kill, oom, max, high. Each interpretation is an approved fixed string selected by metric
-  state, not a free-form sentence. The output finishes with its fixed non-prediction,
+  oom_kill, oom, max, high. It explains `oom_kill` as an OOM-killer action with either cgroup-limit
+  or host-wide-pressure context, `oom` as a failed reclaim/allocation path, `max` as a reclaim
+  trigger that can be normal at the limit, and `high` as throttling/direct reclaim. These are fixed
+  approved strings, not free-form conclusions. The Context section identifies file-backed memory
+  as including filesystem cache, tmpfs, and shared memory without making a reclaimability claim.
+  The output finishes with its fixed non-prediction,
   non-diagnosis, and non-recommendation boundary statement.
 - **Inspection contract:** `inspect evidence` does not summarize embedded assessments. Its neutral
   container table reports presence and unavailable samples. Its event-observation table reports

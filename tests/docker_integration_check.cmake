@@ -147,7 +147,8 @@ if(NOT assessment_result EQUAL 0)
     fail_after_cleanup("memoptima assess container failed: ${assessment_error}")
 endif()
 
-foreach(expected_text "Container" "${test_container_id}" "Observed" "Overall risk" "Coverage" "Findings")
+foreach(expected_text "Container" "${test_container_id}" "Observed" "Current boundary observations"
+        "Cumulative event history" "Context" "Evidence availability")
     string(FIND "${assessment_output}" "${expected_text}" expected_position)
     if(expected_position EQUAL -1)
         fail_after_cleanup(
