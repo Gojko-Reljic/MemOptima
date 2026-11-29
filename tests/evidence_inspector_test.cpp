@@ -213,6 +213,21 @@ TEST(EvidenceInspector, DerivesPerCounterLowerBoundsAndResetObservations) {
     std::filesystem::remove(path);
 }
 
+TEST(EvidenceInspector, DoesNotCountUnavailableContextMetricsAsUnavailableSamples) {
+    const std::string id(64, 'f');
+    const auto path =
+        write_artifact("context-unavailability",
+                       {sample(1, "2026-11-13T12:00:00.000Z",
+                               Json::array({container(id, "/docker/context", 10, 0, 0, 0, 0)}))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_TRUE(inspected.has_value());
+    ASSERT_EQ(inspected->containers.size(), 1U);
+    EXPECT_EQ(inspected->containers.front().unavailable_samples, 0U);
+    std::filesystem::remove(path);
+}
+
 TEST(EvidenceInspector, TreatsAbsenceAndNonIncreasingTimeAsContinuityBreaks) {
     const std::string id(64, 'b');
     const auto path = write_artifact(

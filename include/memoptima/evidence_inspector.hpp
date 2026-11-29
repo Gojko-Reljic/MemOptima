@@ -29,6 +29,7 @@ struct EvidenceInspectionContainerSummary {
     std::uint32_t samples_seen;
     std::string first_seen_at_utc;
     std::string last_seen_at_utc;
+    // Counts samples missing memory.current or one of the four event counters used by this report.
     std::uint32_t unavailable_samples;
 
     EvidenceInspectionEventCounterSummary oom_kills;   // memory.events.oom_kill

@@ -1230,7 +1230,10 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   `(container_id, cgroup_path)` ordering and identifier-prefix widths. `INTERVALS` is exclusively
   the complete-event interval count: intervals where all four counters were available. An
   individual counter may have evidence from more intervals when another counter was unavailable.
-  A zero reports no observed counter increments in compatible intervals, not absence of events. It
+  `UNAVAILABLE SAMPLES` is deliberately limited to absent `memory.current` or one of those four
+  event counters; unavailable limits, memory.stat, swap, and PSI are contextual schema-v1 data and
+  do not change this table's availability count. A zero reports no observed counter increments in
+  compatible intervals, not absence of events. It
   explains that legacy embedded assessments remain in the artifact but are not used or summarized.
   PSI interval presentation is deferred.
 - **Public API and verification:** `EvidenceInspectionSummary` removes the legacy risk and
