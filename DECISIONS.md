@@ -1242,14 +1242,24 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   identify the changed human-readable headers and output contracts. A future public
   `evidence::ContainerIdentity` type is deferred until another evidence-stream consumer needs
   typed event counters; the inspector does not depend on the higher-level trends identity type.
+  One `EvidenceInspectionEventCounterSummary` stores an unsigned lower-bound sum and a compatible
+  interval count. A zero interval count alone represents N/A; a nonzero count with a zero sum
+  represents no observed increase. The type therefore does not use an optional lower-bound value.
+  Its four named fields are `oom_kills` (`memory.events.oom_kill`), `oom_events`
+  (`memory.events.oom`), `max_events` (`memory.events.max`), and `high_events`
+  (`memory.events.high`), in operational-priority order. The summary also retains complete-event
+  interval and reset-observation counts. Equality is value-based to support whole-result tests.
 
 - **Alternatives considered:** Require `memory.events.local` in v0.11; infer leaf-cgroup status
   from Docker discovery; treat zero delta as proof of no event; calculate a signed negative delta
   after reset; silently map insufficient evidence to low risk; write newly interpreted values into
-  the existing schema-v1 assessment object; or add cache/refault fields without a schema version.
-  These alternatives respectively make all v1 event conclusions unavailable, overstate attribution,
-  overstate absence, invent invalid counter arithmetic, hide missing evidence, give one field two
-  meanings, or break the closed evidence contract.
+  the existing schema-v1 assessment object; add cache/refault fields without a schema version; use
+  an optional lower bound beside the interval count; duplicate four counter field pairs; or use an
+  enum-indexed counter array. These alternatives respectively make all v1 event conclusions
+  unavailable, overstate attribution, overstate absence, invent invalid counter arithmetic, hide
+  missing evidence, give one field two meanings, break the closed evidence contract, represent one
+  availability fact twice, duplicate counter semantics, or make `oom` and `oom_kill` easier to
+  exchange accidentally.
 - **Reason:** Intelligence features require evidence whose scope, time interval, attribution, and
   limits are explicit. Preserving a frozen legacy object maintains artifact compatibility while
   allowing future analysis to make conservative interval conclusions from raw retained data.
