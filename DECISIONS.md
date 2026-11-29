@@ -1152,15 +1152,30 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   hierarchical. A version 0.11 event statement therefore names the observed cgroup or its
   descendants; it does not claim that the event occurred in the Docker container's own leaf cgroup.
   Local attribution through `memory.events.local` is deferred to a future schema version.
-- **Compatible collection pair:** A pair requires two samples in one session with the same full
-  Docker ID and cgroup path, identity present in both samples, strictly increasing capture times,
-  and the required available metrics. Session boundaries, absence, identity changes, unavailable
-  metrics, and non-increasing time end continuity.
+- **Compatible collection pair:** An identity is the lower-case full Docker ID together with its
+  cgroup path. A pair requires that identity in two immediately consecutive `sample_sequence`
+  records in one session, strictly increasing capture times, and the metric required for the
+  particular conclusion. Session boundaries, an absent identity, identity changes, unavailable
+  metrics, and non-increasing time end continuity; pairs never span an absent sample. Each event
+  counter tracks its own compatible-pair count. The report also tracks complete intervals, where
+  all four event counters are available, as a separate stricter aggregate.
+- **Identity validation and presentation:** Within one sample, a repeated full identity is an
+  artifact error, but the same Docker ID with different cgroup paths is accepted as distinct
+  identities. This deliberately relaxes the former inspector-only repeated-ID rejection to match
+  trend analysis. Public inspection results retain both the normalized lower-case `container_id`
+  and untrusted `cgroup_path`, sort by that pair, and require terminal escaping at presentation.
+  The `inspect evidence` container table always has a `CGROUP PATH` column because an ID prefix
+  cannot distinguish same-ID identities. `forecast evidence` still groups by ID alone; aligning it
+  with this identity contract is recorded as required follow-up work before it consumes such
+  artifacts for a multi-identity conclusion.
 - **Counter delta contract:** For a compatible pair, a positive counter delta states **at least**
   that many events across the two collection passes; a reset followed by events cannot make that
   lower bound false. A
   zero delta states only that the difference provides no new event evidence. A negative delta is a
-  counter reset or continuity break and returns insufficient evidence. The first compatible sample
+  reset or continuity break for that counter and returns insufficient evidence for that counter;
+  it does not invalidate a positive lower-bound contribution from another available counter in the
+  same pair. A reset observation counts a pair with at least one decreasing available event
+  counter, independently of whether all four counters are available. The first compatible sample
   has no interval conclusion. Schema-v1 capture timestamps occur after collection passes rather
   than at individual event or PSI reads. Version 0.11 therefore retains PSI
   `total_microseconds` only as cumulative context and does not derive an interval stall share.
@@ -1215,11 +1230,18 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   embedded assessments remain in the artifact but are not used or summarized. PSI interval
   presentation is deferred.
 - **Public API and verification:** `EvidenceInspectionSummary` removes the legacy risk and
-  coverage aggregation fields and adds the neutral presence, unavailable-sample, event-delta, and
-  reset fields. Golden tests cover every fixed statement, zero/nonzero/unavailable counters,
+  coverage aggregation fields and adds neutral presence, unavailable-sample, per-counter
+  interval-count, event-delta, complete-interval, and reset fields. During the implementation
+  transition, deprecated legacy fields may coexist only until the CLI consumer is moved in its
+  dedicated commit. Inspection retains only the previous observation and accumulators per
+  identity, not every observation, and rejects an artifact with more than 4,096 identities. It
+  detects every unsigned aggregation overflow and returns an error instead of wrapping. Golden
+  tests cover every fixed statement, zero/nonzero/unavailable counters, per-counter availability,
   reset and continuity cases, unique abbreviations, absent metrics, ASCII footnotes, escaped text,
-  and absence of forbidden assessment words. Release notes identify the changed human-readable
-  headers and output contracts.
+  identity-limit and overflow errors, and absence of forbidden assessment words. Release notes
+  identify the changed human-readable headers and output contracts. A future public
+  `evidence::ContainerIdentity` type is deferred until another evidence-stream consumer needs
+  typed event counters; the inspector does not depend on the higher-level trends identity type.
 
 - **Alternatives considered:** Require `memory.events.local` in v0.11; infer leaf-cgroup status
   from Docker discovery; treat zero delta as proof of no event; calculate a signed negative delta
