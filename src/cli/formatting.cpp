@@ -147,6 +147,25 @@ std::string format_operational_duration(std::chrono::milliseconds duration) {
     return std::format("{}d {:02d}h", days, remaining_hours);
 }
 
+std::expected<std::string, UtcTimestampFormatError>
+format_scan_observation_window(const std::chrono::system_clock::time_point started_at,
+                               const std::chrono::system_clock::time_point completed_at) {
+    const auto started_at_text = format_utc_timestamp(started_at, UtcTimestampPrecision::seconds);
+    if (!started_at_text.has_value())
+        return std::unexpected(started_at_text.error());
+    const auto completed_at_text =
+        format_utc_timestamp(completed_at, UtcTimestampPrecision::seconds);
+    if (!completed_at_text.has_value())
+        return std::unexpected(completed_at_text.error());
+
+    if (*started_at_text == *completed_at_text) {
+        return std::format("Observed at:  {} (during a scan of all supported containers)",
+                           *started_at_text);
+    }
+    return std::format("Observed between:  {} and {} (during a scan of all supported containers)",
+                       *started_at_text, *completed_at_text);
+}
+
 std::string escape_terminal_text(std::string_view value) {
     std::string escaped;
     escaped.reserve(value.size());

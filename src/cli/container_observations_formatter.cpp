@@ -65,7 +65,9 @@ evidence_status_name(ContainerObservationEvidenceStatus status) noexcept {
 
 } // namespace
 
-std::string format_container_observation_scan_result(const ContainerObservationScanResult &result) {
+std::string
+format_container_observation_scan_result(const ContainerObservationScanResult &result,
+                                         const std::string_view scan_observation_window) {
     if (result.containers.empty())
         return "No supported rootful Docker containers found.\n";
 
@@ -99,7 +101,9 @@ std::string format_container_observation_scan_result(const ContainerObservationS
              std::string{evidence_status_name(container.evidence_status)}});
     }
 
-    std::string output{"Docker container observations\n\n"};
+    std::string output{"Docker container observations\n"};
+    output += scan_observation_window;
+    output += "\n\n";
     output += render_table({"CONTAINER", "CURRENT", "MEMORY.MAX", "OF MAX", "ABOVE HIGH",
                             "OOM KILLS*", "OOM EVENTS*", "EVIDENCE"},
                            {TableColumnAlignment::left, TableColumnAlignment::right,

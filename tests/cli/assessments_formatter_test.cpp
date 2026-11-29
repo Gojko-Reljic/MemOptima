@@ -9,6 +9,9 @@
 namespace memoptima::cli {
 namespace {
 
+constexpr std::string_view kScanObservationWindow{
+    "Observed at:  2026-11-29T10:15:02Z (during a scan of all supported containers)"};
+
 [[nodiscard]] DockerContainerAssessment
 make_assessment(std::string id, analysis::CgroupMemoryRiskLevel risk,
                 analysis::CgroupMemoryAssessmentCoverage coverage,
@@ -57,9 +60,11 @@ TEST(AssessmentsFormatter, FormatsDetailedFindingAndUnavailableEvidence) {
           .source_name = "memory.events",
           .detail = "Unable to open memory.events."}});
 
-    const std::string output = format_docker_container_assessment_detail(assessment);
+    const std::string output =
+        format_docker_container_assessment_detail(assessment, kScanObservationWindow);
 
     EXPECT_NE(output.find("Overall risk"), std::string::npos);
+    EXPECT_NE(output.find(kScanObservationWindow), std::string::npos);
     EXPECT_NE(output.find("Critical"), std::string::npos);
     EXPECT_NE(output.find("Coverage"), std::string::npos);
     EXPECT_NE(output.find("Partial"), std::string::npos);

@@ -1231,8 +1231,15 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   insufficient when current and both displayed OOM counters are unavailable; otherwise it is
   complete when every table metric is available and partial when one or more are unavailable. The table has no
   risk, critical, healthy, color, ranking, finding, or recommendation semantics.
+- **Assessment scan time contract:** The CLI records system-clock timestamps immediately before
+  and immediately after each live Docker scan. Assessment formatters receive that scan window,
+  not a per-container timestamp: a one-second window renders `Observed at`, while a window crossing
+  displayed UTC seconds renders `Observed between`. Both forms say they describe a scan of all
+  supported containers. This intentionally avoids implying an atomic per-container observation,
+  preserves the scanner's deterministic filesystem-only API, and does not change evidence schema
+  version 1.
 - **Assessment detail contract:** `assess container <FULL_ID>` has full escaped identity, escaped
-  cgroup path, and an observed-at UTC timestamp, then fixed `Current boundary observations`,
+  cgroup path, and the scan-time header defined above, then fixed `Current boundary observations`,
   `Cumulative event history`, `Context`, and `Evidence availability` sections. Event order is
   oom_kill, oom, max, high. Each interpretation is an approved fixed string selected by metric
   state, not a free-form sentence. The output finishes with its fixed non-prediction,

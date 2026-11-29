@@ -256,10 +256,21 @@ int run_assess_containers_command() {
                              environment.error().detail);
         return kExitRuntimeError;
     }
+    const auto scan_started_at = std::chrono::system_clock::now();
+    const DockerContainerScanResult scan_result =
+        linux::scan_rootful_docker_containers(*environment);
+    const auto scan_completed_at = std::chrono::system_clock::now();
+    const auto scan_observation_window =
+        format_scan_observation_window(scan_started_at, scan_completed_at);
+    if (!scan_observation_window.has_value()) {
+        report_runtime_error("unable to format Docker container scan time",
+                             scan_observation_window.error().detail);
+        return kExitRuntimeError;
+    }
     const ContainerObservationScanResult observation_result =
-        summarize_docker_container_observations(
-            linux::scan_rootful_docker_containers(*environment));
-    std::cout << format_container_observation_scan_result(observation_result);
+        summarize_docker_container_observations(scan_result);
+    std::cout << format_container_observation_scan_result(observation_result,
+                                                          *scan_observation_window);
     std::cerr << format_docker_container_scan_warnings(observation_result.warnings);
     return kExitSuccess;
 }
@@ -278,8 +289,17 @@ int run_assess_container_command(std::string_view container_id_text) {
                              environment.error().detail);
         return kExitRuntimeError;
     }
+    const auto scan_started_at = std::chrono::system_clock::now();
     const DockerContainerAssessmentScanResult assessment_result =
         assess_docker_container_scan_result(linux::scan_rootful_docker_containers(*environment));
+    const auto scan_completed_at = std::chrono::system_clock::now();
+    const auto scan_observation_window =
+        format_scan_observation_window(scan_started_at, scan_completed_at);
+    if (!scan_observation_window.has_value()) {
+        report_runtime_error("unable to format Docker container scan time",
+                             scan_observation_window.error().detail);
+        return kExitRuntimeError;
+    }
     std::cerr << format_docker_container_scan_warnings(assessment_result.warnings);
     const auto container = std::ranges::find_if(
         assessment_result.containers, [&container_id](const DockerContainerAssessment &item) {
@@ -291,7 +311,7 @@ int run_assess_container_command(std::string_view container_id_text) {
                              {});
         return kExitRuntimeError;
     }
-    std::cout << format_docker_container_assessment_detail(*container);
+    std::cout << format_docker_container_assessment_detail(*container, *scan_observation_window);
     return kExitSuccess;
 }
 

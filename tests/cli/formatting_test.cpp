@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -43,6 +44,28 @@ TEST(Formatting, FormatsOperationalDurationsAtUnitBoundaries) {
     EXPECT_EQ(format_operational_duration(23h + 59min + 59s + 999ms), "23h 59m");
     EXPECT_EQ(format_operational_duration(24h), "1d 00h");
     EXPECT_EQ(format_operational_duration(3 * 24h + 4h + 59min + 999ms), "3d 04h");
+}
+
+TEST(Formatting, FormatsOneScanTimestampWhenItHasSecondPrecision) {
+    using namespace std::chrono;
+    const sys_time<milliseconds> started_at{sys_days{2026y / November / 29} + 10h + 15min + 2s +
+                                            100ms};
+    const auto result = format_scan_observation_window(started_at, started_at + 800ms);
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, "Observed at:  2026-11-29T10:15:02Z (during a scan of all supported "
+                       "containers)");
+}
+
+TEST(Formatting, FormatsAWindowWhenTheScanCrossesASecondBoundary) {
+    using namespace std::chrono;
+    const sys_time<milliseconds> started_at{sys_days{2026y / November / 29} + 10h + 15min + 2s +
+                                            900ms};
+    const auto result = format_scan_observation_window(started_at, started_at + 200ms);
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, "Observed between:  2026-11-29T10:15:02Z and 2026-11-29T10:15:03Z "
+                       "(during a scan of all supported containers)");
 }
 
 TEST(Formatting, PreservesPrintableTerminalText) {

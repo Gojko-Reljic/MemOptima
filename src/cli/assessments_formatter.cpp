@@ -124,14 +124,17 @@ format_docker_container_assessment_scan_result(const DockerContainerAssessmentSc
     return output.str();
 }
 
-std::string format_docker_container_assessment_detail(const DockerContainerAssessment &container) {
+std::string
+format_docker_container_assessment_detail(const DockerContainerAssessment &container,
+                                          const std::string_view scan_observation_window) {
     const analysis::CgroupMemoryAssessment &assessment = container.assessment;
     std::ostringstream output;
     output << "Container\n"
            << "  ID:                  " << escape_terminal_text(container.container_id.value())
            << '\n'
            << "  Cgroup path:         " << escape_terminal_text(container.cgroup_path.string())
-           << "\n\n"
+           << '\n'
+           << "  " << scan_observation_window << "\n\n"
            << "Overall risk\n"
            << "  Level:               " << risk_level_name(assessment.overall_risk()) << "\n\n"
            << "Coverage\n"

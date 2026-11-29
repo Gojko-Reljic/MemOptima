@@ -12,6 +12,9 @@
 namespace memoptima::cli {
 namespace {
 
+constexpr std::string_view kScanObservationWindow{
+    "Observed at:  2026-11-29T10:15:02Z (during a scan of all supported containers)"};
+
 [[nodiscard]] CgroupMetricReadError unavailable(std::string source_name) {
     return {.code = CgroupMetricReadErrorCode::file_open_failed,
             .source_name = std::move(source_name),
@@ -59,9 +62,11 @@ TEST(ContainerObservationsFormatter, FormatsNeutralSummaryWithContextNotes) {
          make_container(first_id, 2U * 1024U * 1024U, 2U * 1024U * 1024U, 4U * 1024U * 1024U, 0U,
                         1U)});
 
-    const std::string output = format_container_observation_scan_result(result);
+    const std::string output =
+        format_container_observation_scan_result(result, kScanObservationWindow);
 
     EXPECT_NE(output.find("Docker container observations"), std::string::npos);
+    EXPECT_NE(output.find(kScanObservationWindow), std::string::npos);
     EXPECT_NE(output.find("CONTAINER"), std::string::npos);
     EXPECT_NE(output.find("MEMORY.MAX"), std::string::npos);
     EXPECT_NE(output.find("OOM KILLS*"), std::string::npos);
@@ -79,7 +84,8 @@ TEST(ContainerObservationsFormatter, RepresentsUnlimitedLimitsAndNoBoundaryWitho
     const ContainerObservationScanResult result =
         make_result({make_container(id, 1024U, std::nullopt, std::nullopt, 0U, 0U)});
 
-    const std::string output = format_container_observation_scan_result(result);
+    const std::string output =
+        format_container_observation_scan_result(result, kScanObservationWindow);
 
     EXPECT_NE(output.find("max"), std::string::npos);
     EXPECT_NE(output.find("N/A"), std::string::npos);
@@ -91,7 +97,8 @@ TEST(ContainerObservationsFormatter, DoesNotDivideByAZeroMaximum) {
     const ContainerObservationScanResult result =
         make_result({make_container(id, 0U, 0U, 0U, 0U, 0U)});
 
-    const std::string output = format_container_observation_scan_result(result);
+    const std::string output =
+        format_container_observation_scan_result(result, kScanObservationWindow);
 
     EXPECT_NE(output.find("N/A"), std::string::npos);
     EXPECT_EQ(output.find("nan"), std::string::npos);
@@ -110,7 +117,7 @@ TEST(ContainerObservationsFormatter, DisplaysPartialAndInsufficientEvidenceExpli
     insufficient.memory.events.oom_kill = std::unexpected(unavailable("memory.events"));
 
     const std::string output = format_container_observation_scan_result(
-        make_result({std::move(partial), std::move(insufficient)}));
+        make_result({std::move(partial), std::move(insufficient)}), kScanObservationWindow);
 
     EXPECT_NE(output.find("partial"), std::string::npos);
     EXPECT_NE(output.find("insufficient"), std::string::npos);
@@ -120,14 +127,15 @@ TEST(ContainerObservationsFormatter, UsesTheEstablishedEmptyMessageWithoutNotes)
     const ContainerObservationScanResult result{
         .containers = {}, .skipped_container_count = 0U, .warnings = {}};
 
-    EXPECT_EQ(format_container_observation_scan_result(result),
+    EXPECT_EQ(format_container_observation_scan_result(result, kScanObservationWindow),
               "No supported rootful Docker containers found.\n");
 }
 
 TEST(ContainerObservationsFormatter, DoesNotIntroduceAssessmentLanguage) {
     const std::string id(64U, 'c');
     const std::string output = format_container_observation_scan_result(
-        make_result({make_container(id, 0U, std::nullopt, std::nullopt, 0U, 0U)}));
+        make_result({make_container(id, 0U, std::nullopt, std::nullopt, 0U, 0U)}),
+        kScanObservationWindow);
 
     for (const std::string_view forbidden :
          {"risk", "critical", "moderate", "severity", "healthy", "safe", "leak", "predict"}) {

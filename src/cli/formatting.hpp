@@ -1,8 +1,11 @@
 #pragma once
 
+#include <memoptima/utc_timestamp.hpp>
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <string>
 #include <string_view>
@@ -38,6 +41,10 @@ inline constexpr std::string_view kNonAtomicReadNote{
 [[nodiscard]] std::string format_percentage(double value, std::size_t decimal_places);
 [[nodiscard]] std::string format_duration(std::uint64_t microseconds);
 [[nodiscard]] std::string format_operational_duration(std::chrono::milliseconds duration);
+// Describes the wall-clock interval that encloses one complete live Docker scan.
+[[nodiscard]] std::expected<std::string, UtcTimestampFormatError>
+format_scan_observation_window(std::chrono::system_clock::time_point started_at,
+                               std::chrono::system_clock::time_point completed_at);
 [[nodiscard]] std::string escape_terminal_text(std::string_view value);
 
 // Renders already escaped cells using byte widths. The caller handles an empty-result message.
