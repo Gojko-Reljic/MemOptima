@@ -12,6 +12,18 @@ namespace memoptima::cli {
 
 enum class TableColumnAlignment { left, right };
 
+inline constexpr std::string_view kCumulativeEventCounterDescription{
+    "Cumulative since the container's cgroup was last created (typically the last container "
+    "start). "
+    "Event time is unknown. Counts include descendant cgroups."};
+inline constexpr std::string_view kEventObservationDescription{
+    "Lower bounds are summed across compatible consecutive samples. Events before the first "
+    "observation are not included. A decrease contributes no count. Counts include descendant "
+    "cgroups."};
+inline constexpr std::string_view kCompleteEventIntervalsDescription{
+    "INTERVALS: intervals in which all four counters were available. An individual counter can be "
+    "based on more intervals when another counter was unavailable."};
+
 [[nodiscard]] std::string format_bytes(std::uint64_t bytes);
 [[nodiscard]] std::string format_percentage(double value, std::size_t decimal_places);
 [[nodiscard]] std::string format_duration(std::uint64_t microseconds);

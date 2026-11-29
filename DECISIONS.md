@@ -1225,10 +1225,14 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   non-diagnosis, and non-recommendation boundary statement.
 - **Inspection contract:** `inspect evidence` does not summarize embedded assessments. Its neutral
   container table reports presence and unavailable samples. Its event-observation table reports
-  per-counter lower-bound sums, compatible intervals, and resets. A zero reports no observed
-  counter increments in compatible intervals, not absence of events. It explains that legacy
-  embedded assessments remain in the artifact but are not used or summarized. PSI interval
-  presentation is deferred.
+  per-counter lower-bound sums, compatible intervals, and resets. Both tables begin with the same
+  abbreviated `CONTAINER` and full escaped `CGROUP PATH` columns and preserve the same
+  `(container_id, cgroup_path)` ordering and identifier-prefix widths. `INTERVALS` is exclusively
+  the complete-event interval count: intervals where all four counters were available. An
+  individual counter may have evidence from more intervals when another counter was unavailable.
+  A zero reports no observed counter increments in compatible intervals, not absence of events. It
+  explains that legacy embedded assessments remain in the artifact but are not used or summarized.
+  PSI interval presentation is deferred.
 - **Public API and verification:** `EvidenceInspectionSummary` removes the legacy risk and
   coverage aggregation fields and adds neutral presence, unavailable-sample, per-counter
   interval-count, event-delta, complete-interval, and reset fields. During the implementation
