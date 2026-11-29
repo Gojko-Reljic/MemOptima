@@ -7,6 +7,7 @@ add_executable(memoptima_core_tests
     cli/application_runner_test.cpp
     cgroup_memory_snapshot_test.cpp
     cli/assessments_formatter_test.cpp
+    cli/container_observations_formatter_test.cpp
     container_observation_summary_test.cpp
     docker_container_assessment_test.cpp
     docker_container_memory_snapshot_test.cpp

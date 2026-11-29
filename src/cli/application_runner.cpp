@@ -3,6 +3,7 @@
 #include <memoptima/analysis/memory_pressure.hpp>
 #include <memoptima/analysis/memory_status.hpp>
 #include <memoptima/application_info.hpp>
+#include <memoptima/container_observation_summary.hpp>
 #include <memoptima/docker_container_assessment.hpp>
 #include <memoptima/evidence_inspector.hpp>
 #include <memoptima/forecast/evidence_forecast.hpp>
@@ -17,6 +18,7 @@
 #include <memoptima/trends/trend_manifest.hpp>
 
 #include "assessments_formatter.hpp"
+#include "container_observations_formatter.hpp"
 #include "containers_formatter.hpp"
 #include "evidence_inspection_formatter.hpp"
 #include "forecast_evaluation_formatter.hpp"
@@ -254,10 +256,11 @@ int run_assess_containers_command() {
                              environment.error().detail);
         return kExitRuntimeError;
     }
-    const DockerContainerAssessmentScanResult assessment_result =
-        assess_docker_container_scan_result(linux::scan_rootful_docker_containers(*environment));
-    std::cout << format_docker_container_assessment_scan_result(assessment_result);
-    std::cerr << format_docker_container_scan_warnings(assessment_result.warnings);
+    const ContainerObservationScanResult observation_result =
+        summarize_docker_container_observations(
+            linux::scan_rootful_docker_containers(*environment));
+    std::cout << format_container_observation_scan_result(observation_result);
+    std::cerr << format_docker_container_scan_warnings(observation_result.warnings);
     return kExitSuccess;
 }
 

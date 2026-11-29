@@ -65,6 +65,7 @@ set_target_properties(memoptima_core PROPERTIES
 
 add_library(memoptima_cli_support STATIC
     cli/assessments_formatter.cpp
+    cli/container_observations_formatter.cpp
     cli/containers_formatter.cpp
     cli/evidence_inspection_formatter.cpp
     cli/forecast_evaluation_formatter.cpp
