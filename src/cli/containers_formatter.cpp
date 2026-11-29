@@ -108,8 +108,8 @@ std::string format_docker_container_scan_result(const DockerContainerScanResult 
            << std::left << std::setw(kContainerIdColumnWidth) << "CONTAINER ID"
            << std::setw(kCurrentMemoryColumnWidth) << "CURRENT" << std::setw(kMemoryHighColumnWidth)
            << "MEMORY.HIGH" << std::setw(kMemoryMaxColumnWidth) << "MEMORY.MAX"
-           << std::setw(kOomKillsColumnWidth) << "OOM KILLS"
-           << "PSI SOME AVG10\n";
+           << std::setw(kOomKillsColumnWidth) << "OOM KILLS*"
+           << "PSI SOME AVG10**\n";
 
     for (const DockerContainerMemorySnapshot &container : result.containers) {
         const CgroupMemorySnapshot &memory = container.memory;
@@ -121,6 +121,9 @@ std::string format_docker_container_scan_result(const DockerContainerScanResult 
                << std::setw(kOomKillsColumnWidth) << format_event_metric(memory.events.oom_kill)
                << format_psi_some_average_10(memory.pressure) << '\n';
     }
+    output << '\n'
+           << "* " << kCumulativeEventCounterNote << '\n'
+           << "** " << kPsiAverageNote << '\n';
     return output.str();
 }
 

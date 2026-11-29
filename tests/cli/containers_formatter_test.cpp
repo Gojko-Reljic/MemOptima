@@ -1,4 +1,5 @@
 #include "cli/containers_formatter.hpp"
+#include "cli/formatting.hpp"
 
 #include <gtest/gtest.h>
 
@@ -55,16 +56,17 @@ TEST(ContainersFormatter, FormatsTheContainerMemoryTable) {
         .warnings = {},
     };
 
-    const std::string output = format_docker_container_scan_result(result);
+    const std::string expected =
+        "Docker container memory\n\n"
+        "CONTAINER ID" +
+        std::string(54U, ' ') + "CURRENT" + std::string(7U, ' ') + "MEMORY.HIGH" +
+        std::string(3U, ' ') + "MEMORY.MAX" + std::string(4U, ' ') + "OOM KILLS*" +
+        std::string(2U, ' ') + "PSI SOME AVG10**\n" + id + std::string(2U, ' ') + "1.00 MiB" +
+        std::string(6U, ' ') + "max" + std::string(11U, ' ') + "2.00 MiB" + std::string(6U, ' ') +
+        "3" + std::string(11U, ' ') + "2.38%\n\n* " + std::string{kCumulativeEventCounterNote} +
+        "\n** " + std::string{kPsiAverageNote} + '\n';
 
-    EXPECT_NE(output.find("Docker container memory"), std::string::npos);
-    EXPECT_NE(output.find("CONTAINER ID"), std::string::npos);
-    EXPECT_NE(output.find(id), std::string::npos);
-    EXPECT_NE(output.find("1.00 MiB"), std::string::npos);
-    EXPECT_NE(output.find("max"), std::string::npos);
-    EXPECT_NE(output.find("2.00 MiB"), std::string::npos);
-    EXPECT_NE(output.find("3"), std::string::npos);
-    EXPECT_NE(output.find("2.38%"), std::string::npos);
+    EXPECT_EQ(format_docker_container_scan_result(result), expected);
 }
 
 TEST(ContainersFormatter, FormatsNoContainerMessage) {
