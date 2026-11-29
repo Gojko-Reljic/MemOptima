@@ -2,12 +2,10 @@
 
 #include "cli/formatting.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <format>
-#include <iomanip>
 #include <map>
 #include <sstream>
 #include <string_view>
@@ -20,15 +18,17 @@ using forecast_evaluation::ForecastEvaluationClosureReason;
 using forecast_evaluation::ForecastEvaluationRow;
 using forecast_evaluation::ForecastEvaluationStatus;
 
-constexpr std::size_t kColumnCount = 10U;
-constexpr std::array<std::string_view, kColumnCount> kHeaders{
-    "CONTAINER ID", "CGROUP PATH", "EPOCH",  "HORIZON",           "ORIGINS",
-    "MAE",          "BIAS",        "STATUS", "UNDERLYING STATUS", "CLOSURE REASON"};
-constexpr std::array<bool, kColumnCount> kRightAligned{false, false, true,  true,  true,
-                                                       true,  true,  false, false, false};
+const std::vector<std::string> kHeaders{"CONTAINER ID",      "CGROUP PATH",   "EPOCH", "HORIZON",
+                                        "ORIGINS",           "MAE",           "BIAS",  "STATUS",
+                                        "UNDERLYING STATUS", "CLOSURE REASON"};
+const std::vector<TableColumnAlignment> kAlignments{
+    TableColumnAlignment::left,  TableColumnAlignment::left,  TableColumnAlignment::right,
+    TableColumnAlignment::right, TableColumnAlignment::right, TableColumnAlignment::right,
+    TableColumnAlignment::right, TableColumnAlignment::left,  TableColumnAlignment::left,
+    TableColumnAlignment::left};
 constexpr std::array<std::string_view, 5U> kByteUnits{"B", "KiB", "MiB", "GiB", "TiB"};
 constexpr double kBytesPerUnit = 1024.0;
-using Row = std::array<std::string, kColumnCount>;
+using Row = std::vector<std::string>;
 
 [[nodiscard]] std::string format_double_bytes(double bytes, bool signed_value = false) {
     double display_value = bytes;
@@ -109,20 +109,8 @@ using Row = std::array<std::string, kColumnCount>;
             row.closure_reason ? closure_reason_name(*row.closure_reason) : "N/A"};
 }
 
-void append_row(std::ostringstream &output, const Row &row,
-                const std::array<std::size_t, kColumnCount> &widths) {
-    for (std::size_t index{}; index < kColumnCount; ++index) {
-        if (index + 1U == kColumnCount) {
-            output << row[index] << '\n';
-            return;
-        }
-        output << (kRightAligned[index] ? std::right : std::left)
-               << std::setw(static_cast<int>(widths[index])) << row[index] << "  ";
-    }
-}
-
-void append_summary(std::ostringstream &output,
-                    const forecast_evaluation::ForecastEvaluationSummary &summary) {
+std::string format_summary(const forecast_evaluation::ForecastEvaluationSummary &summary) {
+    std::ostringstream output;
     output << "Forecast evaluation\n\n"
            << "Evaluation rows:      " << summary.row_count << '\n'
            << "Evaluated epoch pairs:" << summary.evaluated_epoch_horizon_count << '\n';
@@ -155,6 +143,7 @@ void append_summary(std::ostringstream &output,
         }
     }
     output << '\n';
+    return std::move(output).str();
 }
 } // namespace
 
@@ -162,24 +151,10 @@ std::string
 format_forecast_evaluation(const forecast_evaluation::ForecastEvaluationReport &report) {
     if (report.rows.empty())
         return "No forecast evaluation epochs found in manifest.\n";
-    std::vector<Row> rows;
+    std::vector<std::vector<std::string>> rows;
     rows.reserve(report.rows.size());
     for (const auto &row : report.rows)
         rows.push_back(format_row(row));
-    std::array<std::size_t, kColumnCount> widths{};
-    for (std::size_t index{}; index < kColumnCount; ++index)
-        widths[index] = kHeaders[index].size();
-    for (const auto &row : rows)
-        for (std::size_t index{}; index < kColumnCount; ++index)
-            widths[index] = std::max(widths[index], row[index].size());
-    std::ostringstream output;
-    append_summary(output, report.summary);
-    Row header{};
-    for (std::size_t index{}; index < kColumnCount; ++index)
-        header[index] = kHeaders[index];
-    append_row(output, header, widths);
-    for (const auto &row : rows)
-        append_row(output, row, widths);
-    return std::move(output).str();
+    return format_summary(report.summary) + render_table(kHeaders, kAlignments, rows);
 }
 } // namespace memoptima::cli

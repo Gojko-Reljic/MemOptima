@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace memoptima::cli {
 namespace {
@@ -82,6 +83,55 @@ TEST(Formatting, EscapesEachInvalidUtf8ByteIndividually) {
     input.push_back(static_cast<char>(0xA1U));
 
     EXPECT_EQ(escape_terminal_text(input), "\\xC2A\\xE2(\\xA1");
+}
+
+TEST(Formatting, RendersAlignedTablesWithoutTrailingWhitespace) {
+    const std::vector<std::string> headers{"LEFT", "N", "LAST"};
+    const std::vector<TableColumnAlignment> alignments{
+        TableColumnAlignment::left, TableColumnAlignment::right, TableColumnAlignment::left};
+    const std::vector<std::vector<std::string>> rows{{"a", "1000", "x"}, {"long", "7", "value"}};
+
+    EXPECT_EQ(render_table(headers, alignments, rows),
+              "LEFT     N  LAST\na     1000  x\nlong     7  value\n");
+}
+
+TEST(Formatting, NeverPadsTheFinalTableColumn) {
+    const std::vector<std::string> headers{"L", "R"};
+    const std::vector<std::vector<std::string>> rows{{"x", "100"}};
+
+    EXPECT_EQ(
+        render_table(headers, {TableColumnAlignment::left, TableColumnAlignment::right}, rows),
+        "L  R\nx  100\n");
+    EXPECT_EQ(render_table(headers, {TableColumnAlignment::left, TableColumnAlignment::left}, rows),
+              "L  R\nx  100\n");
+}
+
+TEST(Formatting, RendersOnlyHeadersForAnEmptyTable) {
+    EXPECT_EQ(
+        render_table({"ONE", "TWO"}, {TableColumnAlignment::left, TableColumnAlignment::right}, {}),
+        "ONE  TWO\n");
+}
+
+TEST(Formatting, KeepsRepeatedIdentifiersAtTheMinimumPrefixWidth) {
+    const std::vector<std::string> identifiers{"aaaaaaaaaaaa1111", "aaaaaaaaaaaa1111",
+                                               "bbbbbbbbbbbb2222", "aaaaaaaaaaaa1111"};
+
+    EXPECT_EQ(unique_identifier_prefix_widths(identifiers),
+              (std::vector<std::size_t>{12U, 12U, 12U, 12U}));
+}
+
+TEST(Formatting, ExpandsIdentifierPrefixesOnlyPastTheSharedPrefix) {
+    const std::vector<std::string> identifiers{"aaaaaaaaaaaaaaaaaaaa1", "aaaaaaaaaaaaaaaaaaaa2",
+                                               "short"};
+
+    EXPECT_EQ(unique_identifier_prefix_widths(identifiers),
+              (std::vector<std::size_t>{21U, 21U, 5U}));
+}
+
+TEST(Formatting, UsesTheMinimumWidthForOneLongIdentifier) {
+    const std::vector<std::string> identifiers{"abcdefghijklmnop"};
+
+    EXPECT_EQ(unique_identifier_prefix_widths(identifiers), (std::vector<std::size_t>{12U}));
 }
 
 } // namespace

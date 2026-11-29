@@ -3,15 +3,28 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace memoptima::cli {
+
+enum class TableColumnAlignment { left, right };
 
 [[nodiscard]] std::string format_bytes(std::uint64_t bytes);
 [[nodiscard]] std::string format_percentage(double value, std::size_t decimal_places);
 [[nodiscard]] std::string format_duration(std::uint64_t microseconds);
 [[nodiscard]] std::string format_operational_duration(std::chrono::milliseconds duration);
 [[nodiscard]] std::string escape_terminal_text(std::string_view value);
+
+// Renders already escaped cells using byte widths. The caller handles an empty-result message.
+[[nodiscard]] std::string render_table(const std::vector<std::string> &headers,
+                                       const std::vector<TableColumnAlignment> &alignments,
+                                       const std::vector<std::vector<std::string>> &rows);
+
+[[nodiscard]] std::vector<std::size_t>
+unique_identifier_prefix_widths(std::span<const std::string> identifiers,
+                                std::size_t minimum_width = 12U);
 
 } // namespace memoptima::cli

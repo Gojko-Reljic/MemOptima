@@ -1,8 +1,13 @@
 #include "cli/formatting.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cassert>
 #include <format>
+#include <iomanip>
+#include <numeric>
 #include <optional>
+#include <sstream>
 #include <string_view>
 
 namespace memoptima::cli {
@@ -74,6 +79,14 @@ void append_byte_escape(std::string &output, unsigned char byte) {
     output += "\\x";
     output += kHexadecimalDigits[byte >> 4U];
     output += kHexadecimalDigits[byte & 0x0FU];
+}
+
+[[nodiscard]] std::size_t common_prefix_length(std::string_view left, std::string_view right) {
+    const auto maximum_length = std::min(left.size(), right.size());
+    std::size_t length{};
+    while (length < maximum_length && left[length] == right[length])
+        ++length;
+    return length;
 }
 
 } // namespace
@@ -179,6 +192,79 @@ std::string escape_terminal_text(std::string_view value) {
         }
     }
     return escaped;
+}
+
+std::string render_table(const std::vector<std::string> &headers,
+                         const std::vector<TableColumnAlignment> &alignments,
+                         const std::vector<std::vector<std::string>> &rows) {
+    assert(headers.size() == alignments.size());
+    for (const auto &row : rows)
+        assert(row.size() == headers.size());
+
+    std::vector<std::size_t> widths;
+    widths.reserve(headers.size());
+    for (const auto &header : headers)
+        widths.push_back(header.size());
+    for (const auto &row : rows)
+        for (std::size_t index{}; index < row.size(); ++index)
+            widths[index] = std::max(widths[index], row[index].size());
+
+    const auto append_row = [&headers, &alignments, &widths](std::ostringstream &output,
+                                                             const auto &row) {
+        for (std::size_t index{}; index < headers.size(); ++index) {
+            // The last cell never receives padding, preserving the no-trailing-whitespace contract.
+            if (index + 1U == headers.size()) {
+                output << row[index] << '\n';
+                return;
+            }
+            output << (alignments[index] == TableColumnAlignment::right ? std::right : std::left)
+                   << std::setw(static_cast<int>(widths[index])) << row[index] << "  ";
+        }
+    };
+
+    std::ostringstream output;
+    append_row(output, headers);
+    for (const auto &row : rows)
+        append_row(output, row);
+    return std::move(output).str();
+}
+
+std::vector<std::size_t> unique_identifier_prefix_widths(std::span<const std::string> identifiers,
+                                                         std::size_t minimum_width) {
+    std::vector<std::size_t> widths;
+    widths.reserve(identifiers.size());
+    for (const auto &identifier : identifiers)
+        widths.push_back(std::min(minimum_width, identifier.size()));
+
+    std::vector<std::size_t> order(identifiers.size());
+    std::iota(order.begin(), order.end(), 0U);
+    std::ranges::sort(order, [&identifiers](const std::size_t left, const std::size_t right) {
+        return identifiers[left] < identifiers[right];
+    });
+
+    for (std::size_t group_begin{}; group_begin < order.size();) {
+        std::size_t group_end = group_begin + 1U;
+        while (group_end < order.size() &&
+               identifiers[order[group_begin]] == identifiers[order[group_end]])
+            ++group_end;
+
+        std::size_t width = widths[order[group_begin]];
+        if (group_begin != 0U) {
+            width = std::max(width, common_prefix_length(identifiers[order[group_begin]],
+                                                         identifiers[order[group_begin - 1U]]) +
+                                        1U);
+        }
+        if (group_end < order.size()) {
+            width = std::max(width, common_prefix_length(identifiers[order[group_begin]],
+                                                         identifiers[order[group_end]]) +
+                                        1U);
+        }
+        width = std::min(width, identifiers[order[group_begin]].size());
+        for (std::size_t index{group_begin}; index < group_end; ++index)
+            widths[order[index]] = width;
+        group_begin = group_end;
+    }
+    return widths;
 }
 
 } // namespace memoptima::cli
