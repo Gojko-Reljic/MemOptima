@@ -1152,16 +1152,19 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   hierarchical. A version 0.11 event statement therefore names the observed cgroup or its
   descendants; it does not claim that the event occurred in the Docker container's own leaf cgroup.
   Local attribution through `memory.events.local` is deferred to a future schema version.
-- **Compatible interval:** An interval requires two samples in one session with the same full
+- **Compatible collection pair:** A pair requires two samples in one session with the same full
   Docker ID and cgroup path, identity present in both samples, strictly increasing capture times,
   and the required available metrics. Session boundaries, absence, identity changes, unavailable
   metrics, and non-increasing time end continuity.
 - **Counter delta contract:** For a compatible pair, a positive counter delta states **at least**
-  that many events in `(t1, t2]`; a reset followed by events cannot make that lower bound false. A
+  that many events across the two collection passes; a reset followed by events cannot make that
+  lower bound false. A
   zero delta states only that the difference provides no new event evidence. A negative delta is a
   counter reset or continuity break and returns insufficient evidence. The first compatible sample
-  has no interval conclusion. PSI `total_microseconds` uses the same policy; its positive delta
-  divided by elapsed time is the measured interval stall share. PSI averages remain context.
+  has no interval conclusion. Schema-v1 capture timestamps occur after collection passes rather
+  than at individual event or PSI reads. Version 0.11 therefore retains PSI
+  `total_microseconds` only as cumulative context and does not derive an interval stall share.
+  PSI averages remain context.
 - **Causality boundary:** `memory.events.high` is direct-reclaim/throttling evidence, `max` is an
   attempted hard-limit crossing, `oom` is an allocation path about to fail, and `oom_kill` is a
   kill by an OOM killer. None alone proves a present incident or a local `memory.max` cause. An
@@ -1195,8 +1198,9 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   `CURRENT`, `MEMORY.MAX`, `OF MAX`, `ABOVE HIGH`, `OOM KILLS*`, `OOM EVENTS*`, and
   `EVIDENCE`. IDs begin with a collision-free 12-character prefix and rows sort by full ID.
   `ABOVE HIGH` is yes only for an available current value at or above a finite high boundary, no
-  only for an available current value below that boundary, and N/A otherwise. Evidence is
-  complete, partial, or insufficient under the approved availability rules. The table has no
+  only for an available current value below a finite high boundary, and N/A otherwise. Evidence is
+  insufficient when current and both displayed OOM counters are unavailable; otherwise it is
+  complete when every table metric is available and partial when one or more are unavailable. The table has no
   risk, critical, healthy, color, ranking, finding, or recommendation semantics.
 - **Assessment detail contract:** `assess container <FULL_ID>` has full escaped identity, escaped
   cgroup path, and an observed-at UTC timestamp, then fixed `Current boundary observations`,
