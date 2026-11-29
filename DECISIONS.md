@@ -1141,6 +1141,63 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   completed quality gates in a v0.10.1 verification document, and requires owner approval before a
   Git tag or GitHub release is created.
 
+## ADR-056: Define schema-v1 assessment signal semantics before Intelligence work
+
+- **Status:** Approved
+- **Decision:** Version 0.11 retains evidence schema version `1` and separates current
+  observations, cumulative history, interval observations, context, and insufficient evidence.
+  Raw schema-v1 measurements are the only input to new assessment conclusions. Existing embedded
+  `assessment` objects are legacy point-in-time results and never evidence for new conclusions.
+- **Hierarchical event attribution:** Schema v1 records only `memory.events`, whose counters are
+  hierarchical. A version 0.11 event statement therefore names the observed cgroup or its
+  descendants; it does not claim that the event occurred in the Docker container's own leaf cgroup.
+  Local attribution through `memory.events.local` is deferred to a future schema version.
+- **Compatible interval:** An interval requires two samples in one session with the same full
+  Docker ID and cgroup path, identity present in both samples, strictly increasing capture times,
+  and the required available metrics. Session boundaries, absence, identity changes, unavailable
+  metrics, and non-increasing time end continuity.
+- **Counter delta contract:** For a compatible pair, a positive counter delta states **at least**
+  that many events in `(t1, t2]`; a reset followed by events cannot make that lower bound false. A
+  zero delta states only that the difference provides no new event evidence. A negative delta is a
+  counter reset or continuity break and returns insufficient evidence. The first compatible sample
+  has no interval conclusion. PSI `total_microseconds` uses the same policy; its positive delta
+  divided by elapsed time is the measured interval stall share. PSI averages remain context.
+- **Causality boundary:** `memory.events.high` is direct-reclaim/throttling evidence, `max` is an
+  attempted hard-limit crossing, `oom` is an allocation path about to fail, and `oom_kill` is a
+  kill by an OOM killer. None alone proves a present incident or a local `memory.max` cause. An
+  `oom_kill` increase without an `oom` increase may be presented only as possible host-wide-pressure
+  context, never as cause.
+- **Schema-v1 cache boundary:** `memory.stat.file`, `anon`, `memory.swap.current`, limits, and PSI
+  averages are contextual measurements. Schema v1 lacks the cache-list, dirty/writeback, and
+  workingset-refault evidence required for reclaimable-cache or cache-thrashing claims; those
+  claims are prohibited until a separately approved schema version provides the data.
+- **Legacy serialization:** Because schema v1 requires an `assessment` object, serialization uses
+  a dedicated frozen legacy assessment derivation exclusively for that object. The object preserves
+  one stable meaning across every v1 artifact and is never used by version 0.11 analysis. Live
+  assessment derives new semantics separately. `inspect evidence` presents any aggregation of the
+  embedded object as legacy assessment history, not current risk.
+- **Public CLI contract:** Live `assess` must not render a nonzero lifetime event counter as
+  `Critical now`; it separates current boundary observations from cumulative event history.
+  `inspect evidence` replaces present-tense `highest_risk` output with explicitly legacy embedded
+  assessment history. `containers` continues to display raw observations and must label event
+  counters as cumulative hierarchical values where relevant. Exact table layouts require owner
+  approval before implementation.
+- **Alternatives considered:** Require `memory.events.local` in v0.11; infer leaf-cgroup status
+  from Docker discovery; treat zero delta as proof of no event; calculate a signed negative delta
+  after reset; silently map insufficient evidence to low risk; write newly interpreted values into
+  the existing schema-v1 assessment object; or add cache/refault fields without a schema version.
+  These alternatives respectively make all v1 event conclusions unavailable, overstate attribution,
+  overstate absence, invent invalid counter arithmetic, hide missing evidence, give one field two
+  meanings, or break the closed evidence contract.
+- **Reason:** Intelligence features require evidence whose scope, time interval, attribution, and
+  limits are explicit. Preserving a frozen legacy object maintains artifact compatibility while
+  allowing future analysis to make conservative interval conclusions from raw retained data.
+- **Consequences:** The implementation requires a separate legacy serialization path, a new live
+  assessment model, changed `assess` and `inspect evidence` output contracts, documented stable
+  statuses, unit and integration coverage for every continuity and delta case, and owner approval
+  of the public presentation before coding. It does not implement schema v2, anomaly detection,
+  leak diagnosis, recommendations, or automatic action.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
