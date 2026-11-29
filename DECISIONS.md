@@ -1141,6 +1141,102 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   completed quality gates in a v0.10.1 verification document, and requires owner approval before a
   Git tag or GitHub release is created.
 
+## ADR-056: Define schema-v1 assessment signal semantics before Intelligence work
+
+- **Status:** Approved
+- **Decision:** Version 0.11 retains evidence schema version `1` and separates current
+  observations, cumulative history, interval observations, context, and insufficient evidence.
+  Raw schema-v1 measurements are the only input to new assessment conclusions. Existing embedded
+  `assessment` objects are legacy point-in-time results and never evidence for new conclusions.
+- **Hierarchical event attribution:** Schema v1 records only `memory.events`, whose counters are
+  hierarchical. A version 0.11 event statement therefore names the observed cgroup or its
+  descendants; it does not claim that the event occurred in the Docker container's own leaf cgroup.
+  Local attribution through `memory.events.local` is deferred to a future schema version.
+- **Compatible collection pair:** A pair requires two samples in one session with the same full
+  Docker ID and cgroup path, identity present in both samples, strictly increasing capture times,
+  and the required available metrics. Session boundaries, absence, identity changes, unavailable
+  metrics, and non-increasing time end continuity.
+- **Counter delta contract:** For a compatible pair, a positive counter delta states **at least**
+  that many events across the two collection passes; a reset followed by events cannot make that
+  lower bound false. A
+  zero delta states only that the difference provides no new event evidence. A negative delta is a
+  counter reset or continuity break and returns insufficient evidence. The first compatible sample
+  has no interval conclusion. Schema-v1 capture timestamps occur after collection passes rather
+  than at individual event or PSI reads. Version 0.11 therefore retains PSI
+  `total_microseconds` only as cumulative context and does not derive an interval stall share.
+  PSI averages remain context.
+- **Causality boundary:** `memory.events.high` is direct-reclaim/throttling evidence, `max` is an
+  attempted hard-limit crossing, `oom` is an allocation path about to fail, and `oom_kill` is a
+  kill by an OOM killer. None alone proves a present incident or a local `memory.max` cause. An
+  `oom_kill` increase without an `oom` increase may be presented only as possible host-wide-pressure
+  context, never as cause.
+- **Schema-v1 cache boundary:** `memory.stat.file`, `anon`, `memory.swap.current`, limits, and PSI
+  averages are contextual measurements. Schema v1 lacks the cache-list, dirty/writeback, and
+  workingset-refault evidence required for reclaimable-cache or cache-thrashing claims; those
+  claims are prohibited until a separately approved schema version provides the data.
+- **Legacy serialization:** Because schema v1 requires an `assessment` object, serialization uses
+  a dedicated frozen legacy assessment derivation exclusively for that object. The object preserves
+  one stable meaning across every v1 artifact and is never used by version 0.11 analysis. Live
+  assessment derives new semantics separately. `inspect evidence` validates but does not display or
+  aggregate the embedded object.
+- **Public CLI contract:** Live `assess` must not render a nonzero lifetime event counter as
+  `Critical now`; it separates current boundary observations from cumulative event history.
+  `inspect evidence` removes present-tense `highest_risk` output and instead reports neutral raw
+  evidence-session observations. `containers` continues to display raw observations and labels
+  event counters as cumulative hierarchical values where relevant. The approved exact contracts
+  appear below.
+- **Shared presentation text:** The CLI presentation layer owns one tested constant for cumulative
+  hierarchical event-counter meaning: `Cumulative since the container's cgroup was last created
+  (typically the last container start). Event time is unknown. Counts include descendant cgroups.`
+  All raw and assessment formatters reuse it. PSI labels likewise distinguish kernel-smoothed
+  averages from cumulative stall totals.
+- **Raw command contract:** `containers` retains its full container IDs and raw columns but changes
+  headers to `OOM KILLS*` and `PSI SOME AVG10**`, then prints ASCII explanatory footnotes whenever
+  it prints data rows. `container <FULL_ID>` retains raw detail and labels its events cumulative,
+  its PSI averages smoothed, and its PSI total cumulative stall time; it adds no interpretation.
+- **Assessment summary contract:** `assess containers` has the fixed columns `CONTAINER`,
+  `CURRENT`, `MEMORY.MAX`, `OF MAX`, `ABOVE HIGH`, `OOM KILLS*`, `OOM EVENTS*`, and
+  `EVIDENCE`. IDs begin with a collision-free 12-character prefix and rows sort by full ID.
+  `ABOVE HIGH` is yes only for an available current value at or above a finite high boundary, no
+  only for an available current value below a finite high boundary, and N/A otherwise. Evidence is
+  insufficient when current and both displayed OOM counters are unavailable; otherwise it is
+  complete when every table metric is available and partial when one or more are unavailable. The table has no
+  risk, critical, healthy, color, ranking, finding, or recommendation semantics.
+- **Assessment detail contract:** `assess container <FULL_ID>` has full escaped identity, escaped
+  cgroup path, and an observed-at UTC timestamp, then fixed `Current boundary observations`,
+  `Cumulative event history`, `Context`, and `Evidence availability` sections. Event order is
+  oom_kill, oom, max, high. Each interpretation is an approved fixed string selected by metric
+  state, not a free-form sentence. The output finishes with its fixed non-prediction,
+  non-diagnosis, and non-recommendation boundary statement.
+- **Inspection contract:** `inspect evidence` does not summarize embedded assessments. Its neutral
+  container table reports presence and unavailable samples. Its event-observation table reports
+  per-counter lower-bound sums, compatible intervals, and resets. A zero reports no observed
+  counter increments in compatible intervals, not absence of events. It explains that legacy
+  embedded assessments remain in the artifact but are not used or summarized. PSI interval
+  presentation is deferred.
+- **Public API and verification:** `EvidenceInspectionSummary` removes the legacy risk and
+  coverage aggregation fields and adds the neutral presence, unavailable-sample, event-delta, and
+  reset fields. Golden tests cover every fixed statement, zero/nonzero/unavailable counters,
+  reset and continuity cases, unique abbreviations, absent metrics, ASCII footnotes, escaped text,
+  and absence of forbidden assessment words. Release notes identify the changed human-readable
+  headers and output contracts.
+
+- **Alternatives considered:** Require `memory.events.local` in v0.11; infer leaf-cgroup status
+  from Docker discovery; treat zero delta as proof of no event; calculate a signed negative delta
+  after reset; silently map insufficient evidence to low risk; write newly interpreted values into
+  the existing schema-v1 assessment object; or add cache/refault fields without a schema version.
+  These alternatives respectively make all v1 event conclusions unavailable, overstate attribution,
+  overstate absence, invent invalid counter arithmetic, hide missing evidence, give one field two
+  meanings, or break the closed evidence contract.
+- **Reason:** Intelligence features require evidence whose scope, time interval, attribution, and
+  limits are explicit. Preserving a frozen legacy object maintains artifact compatibility while
+  allowing future analysis to make conservative interval conclusions from raw retained data.
+- **Consequences:** The implementation requires a separate legacy serialization path, a new live
+  assessment model, changed `assess` and `inspect evidence` output contracts, documented stable
+  statuses, unit and integration coverage for every continuity and delta case, and owner approval
+  of the public presentation before coding. It does not implement schema v2, anomaly detection,
+  leak diagnosis, recommendations, or automatic action.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
