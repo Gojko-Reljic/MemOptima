@@ -4,6 +4,7 @@ add_library(memoptima_core STATIC
     analysis/cgroup_memory_assessment.cpp
     analysis/memory_pressure.cpp
     analysis/memory_status.cpp
+    container_observation_summary.cpp
     docker_container_assessment.cpp
     docker_container_memory_snapshot.cpp
     evidence_artifact_reader.cpp

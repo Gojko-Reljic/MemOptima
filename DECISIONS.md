@@ -1205,6 +1205,16 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   (typically the last container start). Event time is unknown. Counts include descendant cgroups.`
   All raw and assessment formatters reuse it. PSI labels likewise distinguish kernel-smoothed
   averages from cumulative stall totals.
+- **Neutral live-observation API:** `ContainerObservationSummary` is the public core model for
+  live `assess` presentation. It retains the typed raw `CgroupMemorySnapshot`, identity, a
+  neutral `above_high` boundary state, and a `complete`, `partial`, or `insufficient` evidence
+  status. The status considers only current memory, high and maximum boundaries, and the four
+  `memory.events` counters. PSI, swap, anonymous memory, and file-backed memory are contextual:
+  unavailable contextual metrics are reported separately and never downgrade the status. The type
+  contains no risk, severity, finding, recommendation, or historical-interval fields. It replaces
+  the live uses of `DockerContainerAssessment`; that obsolete public API is removed when the live
+  formatter is migrated. The frozen `CgroupMemoryAssessment` remains solely for schema-v1 embedded
+  assessment serialization and its direct legacy unit tests.
 - **Raw command contract:** `containers` retains its full container IDs and raw columns but changes
   headers to `OOM KILLS*` and `PSI SOME AVG10**`, then prints ASCII explanatory footnotes whenever
   it prints data rows. `container <FULL_ID>` retains raw detail and labels its events cumulative,
