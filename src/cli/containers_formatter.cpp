@@ -154,6 +154,7 @@ std::string format_docker_container_detail(const DockerContainerMemorySnapshot &
            << "  High:                " << format_memory_limit(memory.limits.high) << '\n'
            << "  Max:                 " << format_memory_limit(memory.limits.maximum) << "\n\n"
            << "Events\n"
+           << "  " << kCumulativeEventCounterNote << '\n'
            << "  High:                " << format_event_metric(memory.events.high) << '\n'
            << "  Max:                 " << format_event_metric(memory.events.maximum) << '\n'
            << "  OOM:                 " << format_event_metric(memory.events.oom) << '\n'
@@ -165,6 +166,8 @@ std::string format_docker_container_detail(const DockerContainerMemorySnapshot &
            << "Swap\n"
            << "  Current:             " << format_byte_metric(memory.current_swap) << "\n\n"
            << "Memory pressure\n"
+           << "  " << kPsiAverageNote << '\n'
+           << "  " << kPsiTotalNote << '\n'
            << "  Some:                " << format_pressure_line(memory.pressure.some) << '\n'
            << "  Full:                " << format_pressure_line(memory.pressure.full) << '\n';
 

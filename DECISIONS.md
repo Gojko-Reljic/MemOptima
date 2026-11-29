@@ -1209,6 +1209,10 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   headers to `OOM KILLS*` and `PSI SOME AVG10**`, then prints ASCII explanatory footnotes whenever
   it prints data rows. `container <FULL_ID>` retains raw detail and labels its events cumulative,
   its PSI averages smoothed, and its PSI total cumulative stall time; it adds no interpretation.
+  It preserves the existing `Events` and `Memory pressure` section names and renders each note
+  immediately after its section heading, before any values. Raw event rows remain in kernel-file
+  order (high, max, oom, oom_kill); the later `assess container` report intentionally orders them
+  by operational relevance instead.
 - **Assessment summary contract:** `assess containers` has the fixed columns `CONTAINER`,
   `CURRENT`, `MEMORY.MAX`, `OF MAX`, `ABOVE HIGH`, `OOM KILLS*`, `OOM EVENTS*`, and
   `EVIDENCE`. IDs begin with a collision-free 12-character prefix and rows sort by full ID.
