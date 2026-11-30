@@ -4,9 +4,35 @@
 
 #include <algorithm>
 #include <ranges>
+#include <string>
 
 namespace memoptima {
 namespace {
+
+std::string sample_record(std::string discovery_warnings, std::string containers) {
+    return R"({"record_type":"sample","schema_version":1,"sample_sequence":1,"planned_offset_ms":"0","captured_at_utc":"2026-11-13T12:00:00.000Z","schedule_delay_ms":"0","skipped_container_count":"0","discovery_warnings":)" +
+           std::move(discovery_warnings) + R"(,"containers":)" + std::move(containers) + "}";
+}
+
+std::string valid_container(std::string cgroup_path, std::string unavailable_metrics = "[]",
+                            std::string findings = "[]") {
+    return R"({"container_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cgroup_path":")" +
+           std::move(cgroup_path) +
+           R"(","memory":{"current_bytes":"1","high_bytes":"max","max_bytes":"2","events":{"high":"0","max":"0","oom":"0","oom_kill":"0"},"stat":{"anonymous_bytes":"1","file_backed_bytes":"0"},"swap_current_bytes":"0","psi":{"some":null,"full":null},"unavailable_metrics":)" +
+           std::move(unavailable_metrics) +
+           R"(},"assessment":{"overall_risk":"low","coverage":"complete","findings":)" +
+           std::move(findings) + R"(,"unavailable_evidence":[]}})";
+}
+
+bool has_error_at(
+    const std::expected<ParsedEvidenceRecord, std::vector<EvidenceValidationError>> &result,
+    std::string_view path) {
+    return !result.has_value() && std::ranges::any_of(result.error(), [path](const auto &error) {
+        return error.json_path == path &&
+               error.code == EvidenceValidationErrorCode::invalid_value &&
+               error.detail == "Expected at most 4096 bytes.";
+    });
+}
 
 TEST(EvidenceRecordParser, ParsesSupportedRootRecords) {
     const auto parsed = parse_evidence_record(
@@ -190,6 +216,61 @@ TEST(EvidenceRecordParser, EnforcesTrustBoundaryScalarConstraints) {
         std::ranges::any_of(invalid_container_id.error(), [](const EvidenceValidationError &error) {
             return error.json_path == "$.containers[0].container_id";
         }));
+}
+
+TEST(EvidenceRecordParser, BoundsUntrustedFreeTextAtFourKiB) {
+    const std::string at_limit(4096U, 'x');
+    const std::string over_limit(4097U, 'x');
+
+    const auto valid_container_path =
+        parse_evidence_record(sample_record("[]", "[" + valid_container(at_limit) + "]"), 1);
+    const auto invalid_container_path =
+        parse_evidence_record(sample_record("[]", "[" + valid_container(over_limit) + "]"), 2);
+    const auto valid_warning_path = parse_evidence_record(
+        sample_record(
+            R"([{"code":"warning","cgroup_path":")" + at_limit + R"(","detail":"detail"}])", "[]"),
+        3);
+    const auto invalid_warning_path =
+        parse_evidence_record(sample_record(R"([{"code":"warning","cgroup_path":")" + over_limit +
+                                                R"(","detail":"detail"}])",
+                                            "[]"),
+                              4);
+    const auto invalid_warning_detail = parse_evidence_record(
+        sample_record(R"([{"code":"warning","cgroup_path":"/docker/example","detail":")" +
+                          over_limit + R"("}])",
+                      "[]"),
+        5);
+    const auto invalid_diagnostic = parse_evidence_record(
+        sample_record("[]", "[" +
+                                valid_container("/docker/example",
+                                                R"([{"code":"read_failed","source":")" +
+                                                    over_limit + R"(","detail":"detail"}])") +
+                                "]"),
+        6);
+    const auto invalid_recommendation = parse_evidence_record(
+        sample_record(
+            "[]", "[" +
+                      valid_container(
+                          "/docker/example", "[]",
+                          R"([{"code":"finding","risk":"low","evidence":[],"recommendation":")" +
+                              over_limit + R"("}])") +
+                      "]"),
+        7);
+    const auto invalid_failure = parse_evidence_record(
+        R"({"record_type":"session_end","schema_version":1,"outcome":"failed","completed_sample_count":0,"ended_at_utc":"2026-11-13T12:00:00.000Z","failure":{"code":"output_write_failed","detail":")" +
+            over_limit + R"("}})",
+        8);
+
+    EXPECT_TRUE(valid_container_path.has_value());
+    EXPECT_TRUE(valid_warning_path.has_value());
+    EXPECT_TRUE(has_error_at(invalid_container_path, "$.containers[0].cgroup_path"));
+    EXPECT_TRUE(has_error_at(invalid_warning_path, "$.discovery_warnings[0].cgroup_path"));
+    EXPECT_TRUE(has_error_at(invalid_warning_detail, "$.discovery_warnings[0].detail"));
+    EXPECT_TRUE(
+        has_error_at(invalid_diagnostic, "$.containers[0].memory.unavailable_metrics[0].source"));
+    EXPECT_TRUE(has_error_at(invalid_recommendation,
+                             "$.containers[0].assessment.findings[0].recommendation"));
+    EXPECT_TRUE(has_error_at(invalid_failure, "$.failure.detail"));
 }
 
 TEST(EvidenceRecordParser, RejectsMalformedWarningsAndFindingEvidence) {

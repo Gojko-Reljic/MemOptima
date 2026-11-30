@@ -170,6 +170,13 @@ add_test(
 )
 
 add_test(
+    NAME MemOptimaCli.EvidenceTextBounds
+    COMMAND "${CMAKE_COMMAND}"
+        "-DMEMOPTIMA_EXECUTABLE=$<TARGET_FILE:memoptima>"
+        -P "${PROJECT_SOURCE_DIR}/tests/evidence_text_bounds_command_test.cmake"
+)
+
+add_test(
     NAME MemOptimaInstall
     COMMAND "${CMAKE_COMMAND}"
         "-DMEMOPTIMA_BUILD_DIRECTORY=${PROJECT_BINARY_DIR}"

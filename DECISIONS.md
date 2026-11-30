@@ -1300,6 +1300,35 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   of the public presentation before coding. It does not implement schema v2, anomaly detection,
   leak diagnosis, recommendations, or automatic action.
 
+## ADR-057: Bound untrusted schema-v1 free text before analysis and presentation
+
+- **Status:** Accepted
+- **Decision:** Evidence schema version `1` continues to use the existing validation error code
+  `invalid_value`, but evidence readers reject every free-text value longer than 4,096 bytes.
+  The bounded fields are container and discovery-warning `cgroup_path`, discovery-warning
+  `detail`, unavailable-metric and unavailable-evidence `source` and `detail`, legacy finding
+  `recommendation`, and terminal failure `detail`. The existing 64-byte printable-ASCII rule for
+  `application_version` remains stricter and unchanged. The bound is applied in
+  `parse_evidence_record`, before evidence inspection, trend analysis, or forecast evaluation
+  retains or formats the text.
+- **Reason:** These three consumers render a full escaped cgroup path in dynamically sized
+  tables. Without a trust-boundary limit, one artifact-controlled path can expand every padded
+  table row; terminal escaping can expand malformed UTF-8 bytes fourfold. The writer produces a
+  cgroup mount path plus at most two directory names of at most 255 bytes each, far below 4,096
+  bytes. The limit therefore preserves all writer-produced schema-v1 artifacts while bounding a
+  deliberately malformed input.
+- **Consequences:** Artifacts containing an affected field longer than 4,096 bytes are rejected
+  without a schema-version change. With 4,096 identities and maximally escaped paths, the bounded
+  worst-case rendered path contribution remains substantial: about 128 MiB across the two
+  `inspect evidence` tables, 64 MiB for `trends analyze`, and 256 MiB for `forecast evaluate`.
+  This is an intentional finite bound, not a claim of constant-memory rendering. A future shared
+  table renderer may stream rows directly to standard output, but that is outside version 0.11.
+- **Alternatives considered:** Truncate paths only in formatters (rejected because it breaks the
+  full-identity output contract and can hide identity distinctions); leave all values unbounded
+  (rejected because a known local-artifact denial-of-service path remains); or call the bound
+  `PATH_MAX` (rejected because Linux `PATH_MAX` includes a terminating NUL and is not a universal
+  kernel path-depth limit).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

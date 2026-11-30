@@ -19,6 +19,9 @@ namespace {
 
 using Json = nlohmann::ordered_json;
 
+// Bounds untrusted text retained by readers and later rendered by CLI formatters.
+constexpr std::size_t kMaximumFreeTextBytes = 4096U;
+
 void add_error(std::vector<EvidenceValidationError> &errors, std::uint64_t line, std::string path,
                EvidenceValidationErrorCode code, std::string detail) {
     errors.push_back({line, std::move(path), code, std::move(detail)});
@@ -50,6 +53,21 @@ bool string_field(const Json &value, std::string_view key, std::uint64_t line,
     if (!value.at(key).is_string()) {
         add_error(errors, line, "$." + std::string{key}, EvidenceValidationErrorCode::wrong_type,
                   "Expected a string.");
+        return false;
+    }
+    return true;
+}
+
+bool bounded_free_text_field(const Json &value, std::string_view key, std::string_view path,
+                             std::uint64_t line, std::vector<EvidenceValidationError> &errors) {
+    if (!value.at(key).is_string()) {
+        add_error(errors, line, std::string{path}, EvidenceValidationErrorCode::wrong_type,
+                  "Expected a string.");
+        return false;
+    }
+    if (value.at(key).get_ref<const std::string &>().size() > kMaximumFreeTextBytes) {
+        add_error(errors, line, std::string{path}, EvidenceValidationErrorCode::invalid_value,
+                  "Expected at most 4096 bytes.");
         return false;
     }
     return true;
@@ -133,6 +151,10 @@ void diagnostic(const Json &value, std::string path, std::uint64_t line,
         if (value.contains(key) && !value.at(key).is_string())
             add_error(errors, line, path + "." + key, EvidenceValidationErrorCode::wrong_type,
                       "Expected a string.");
+    for (const auto key : {"source", "detail"})
+        if (value.contains(key) && value.at(key).is_string())
+            bounded_free_text_field(value, key, detail::append_json_member(path, key), line,
+                                    errors);
 }
 
 void timestamp(const Json &value, std::string_view key, std::uint64_t line,
@@ -190,6 +212,10 @@ void warning(const Json &value, std::string path, std::uint64_t line,
         if (value.contains(key) && !value.at(key).is_string())
             add_error(errors, line, path + "." + key, EvidenceValidationErrorCode::wrong_type,
                       "Expected a string.");
+    for (const auto key : {"cgroup_path", "detail"})
+        if (value.contains(key) && value.at(key).is_string())
+            bounded_free_text_field(value, key, detail::append_json_member(path, key), line,
+                                    errors);
 }
 
 [[nodiscard]] std::unexpected<std::vector<EvidenceValidationError>>
@@ -323,6 +349,9 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
                     if (failure.contains(key) && !failure.at(key).is_string())
                         add_error(errors, line_number, "$.failure." + std::string{key},
                                   EvidenceValidationErrorCode::wrong_type, "Expected a string.");
+                if (failure.contains("detail") && failure.at("detail").is_string())
+                    bounded_free_text_field(failure, "detail", "$.failure.detail", line_number,
+                                            errors);
                 if (failure.contains("code") && failure.at("code").is_string() &&
                     failure.at("code") != "output_size_limit_reached" &&
                     failure.at("code") != "output_write_failed" &&
@@ -369,6 +398,10 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
                     if (container.contains(key) && !container.at(key).is_string())
                         add_error(errors, line_number, path + "." + std::string{key},
                                   EvidenceValidationErrorCode::wrong_type, "Expected a string.");
+                if (container.contains("cgroup_path") && container.at("cgroup_path").is_string())
+                    bounded_free_text_field(container, "cgroup_path",
+                                            detail::append_json_member(path, "cgroup_path"),
+                                            line_number, errors);
                 if (container.contains("container_id") &&
                     container.at("container_id").is_string() &&
                     !detail::is_docker_container_id_syntax(
@@ -522,6 +555,12 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
                                     add_error(errors, line_number, finding_path + "." + key,
                                               EvidenceValidationErrorCode::wrong_type,
                                               "Expected a string.");
+                            if (finding.contains("recommendation") &&
+                                finding.at("recommendation").is_string())
+                                bounded_free_text_field(
+                                    finding, "recommendation",
+                                    detail::append_json_member(finding_path, "recommendation"),
+                                    line_number, errors);
                             if (finding.contains("risk") && finding.at("risk").is_string() &&
                                 finding.at("risk") != "low" && finding.at("risk") != "moderate" &&
                                 finding.at("risk") != "high" && finding.at("risk") != "critical")
