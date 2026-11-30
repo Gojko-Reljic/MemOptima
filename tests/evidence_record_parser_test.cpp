@@ -164,9 +164,13 @@ TEST(EvidenceRecordParser, RejectsInvalidTimestampsOverflowAndFailureObjects) {
     const auto invalid_end = parse_evidence_record(
         R"({"record_type":"session_end","schema_version":1,"outcome":"failed","completed_sample_count":0,"ended_at_utc":"2026-11-13T12:00:00.000Z","failure":{"code":"unknown","detail":1,"extra":true}})",
         17);
+    const auto overflowing_terminal_count = parse_evidence_record(
+        R"({"record_type":"session_end","schema_version":1,"outcome":"completed","completed_sample_count":4294967296,"ended_at_utc":"2026-11-13T12:00:00.000Z","failure":null})",
+        18);
 
     ASSERT_FALSE(invalid_start.has_value());
     ASSERT_FALSE(invalid_end.has_value());
+    ASSERT_FALSE(overflowing_terminal_count.has_value());
     EXPECT_TRUE(
         std::ranges::any_of(invalid_start.error(), [](const EvidenceValidationError &error) {
             return error.json_path == "$.started_at_utc";
@@ -181,10 +185,13 @@ TEST(EvidenceRecordParser, RejectsInvalidTimestampsOverflowAndFailureObjects) {
     EXPECT_TRUE(std::ranges::any_of(invalid_end.error(), [](const EvidenceValidationError &error) {
         return error.json_path == "$.failure.code";
     }));
+    EXPECT_EQ(overflowing_terminal_count.error().front().json_path, "$.completed_sample_count");
+    EXPECT_EQ(overflowing_terminal_count.error().front().code,
+              EvidenceValidationErrorCode::invalid_value);
 
     const auto invalid_calendar = parse_evidence_record(
         R"({"record_type":"session_start","schema_version":1,"application_version":"0.5.0","started_at_utc":"2026-02-30T12:00:00.000Z","requested_sample_count":1,"requested_interval_ms":"100","output_max_bytes":"536870912","output_permissions_octal":"0600","flush_after_each_record":true,"host_identifiers_included":false})",
-        18);
+        19);
     ASSERT_FALSE(invalid_calendar.has_value());
     EXPECT_EQ(invalid_calendar.error().front().json_path, "$.started_at_utc");
 }

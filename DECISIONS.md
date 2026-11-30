@@ -1300,7 +1300,7 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   of the public presentation before coding. It does not implement schema v2, anomaly detection,
   leak diagnosis, recommendations, or automatic action.
 
-## ADR-057: Bound untrusted schema-v1 free text before analysis and presentation
+## ADR-057: Bound untrusted schema-v1 values before analysis and presentation
 
 - **Status:** Accepted
 - **Decision:** Evidence schema version `1` continues to use the existing validation error code
@@ -1308,15 +1308,17 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   The bounded fields are container and discovery-warning `cgroup_path`, discovery-warning
   `detail`, unavailable-metric and unavailable-evidence `source` and `detail`, legacy finding
   `recommendation`, and terminal failure `detail`. The existing 64-byte printable-ASCII rule for
-  `application_version` remains stricter and unchanged. The bound is applied in
-  `parse_evidence_record`, before evidence inspection, trend analysis, or forecast evaluation
-  retains or formats the text.
+  `application_version` remains stricter and unchanged. `session_end.completed_sample_count` must
+  also fit an unsigned 32-bit JSON number before shared traversal converts it to `uint32_t`. These
+  bounds are applied in `parse_evidence_record`, before evidence inspection, trend analysis, or
+  forecast evaluation retains, converts, or formats the values.
 - **Reason:** These three consumers render a full escaped cgroup path in dynamically sized
   tables. Without a trust-boundary limit, one artifact-controlled path can expand every padded
   table row; terminal escaping can expand malformed UTF-8 bytes fourfold. The writer produces a
   cgroup mount path plus at most two directory names of at most 255 bytes each, far below 4,096
-  bytes. The limit therefore preserves all writer-produced schema-v1 artifacts while bounding a
-  deliberately malformed input.
+  bytes. The sampler likewise writes `completed_sample_count` from a `uint32_t`; validating that
+  range prevents an artifact-controlled narrowing conversion. The limits therefore preserve all
+  writer-produced schema-v1 artifacts while bounding deliberately malformed input.
 - **Consequences:** Artifacts containing an affected field longer than 4,096 bytes are rejected
   without a schema-version change. With 4,096 identities and maximally escaped paths, the bounded
   worst-case rendered path contribution remains substantial: about 128 MiB across the two

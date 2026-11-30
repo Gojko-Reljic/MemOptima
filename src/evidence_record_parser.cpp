@@ -101,6 +101,17 @@ bool positive_uint32_field(const Json &value, std::string_view key, std::uint64_
     return false;
 }
 
+bool uint32_field(const Json &value, std::string_view key, std::uint64_t line,
+                  std::vector<EvidenceValidationError> &errors) {
+    const auto &number = value.at(key);
+    if (number.is_number_unsigned() && number <= std::numeric_limits<std::uint32_t>::max())
+        return true;
+
+    add_error(errors, line, "$." + std::string{key}, EvidenceValidationErrorCode::invalid_value,
+              "Expected an unsigned 32-bit JSON number.");
+    return false;
+}
+
 bool decimal_string(const Json &value, std::string_view key, std::uint64_t line,
                     std::vector<EvidenceValidationError> &errors) {
     if (!string_field(value, key, line, errors))
@@ -326,10 +337,8 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
             string_field(value, "outcome", line_number, errors);
         if (value.contains("ended_at_utc"))
             timestamp(value, "ended_at_utc", line_number, errors);
-        if (value.contains("completed_sample_count") &&
-            !value.at("completed_sample_count").is_number_unsigned())
-            add_error(errors, line_number, "$.completed_sample_count",
-                      EvidenceValidationErrorCode::wrong_type, "Expected an unsigned JSON number.");
+        if (value.contains("completed_sample_count"))
+            uint32_field(value, "completed_sample_count", line_number, errors);
         if (value.contains("outcome") && value.at("outcome").is_string()) {
             const auto outcome = value.at("outcome").get<std::string>();
             const bool failed = outcome == "failed";
