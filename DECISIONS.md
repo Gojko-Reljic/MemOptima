@@ -1329,6 +1329,30 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   `PATH_MAX` (rejected because Linux `PATH_MAX` includes a terminating NUL and is not a universal
   kernel path-depth limit).
 
+## ADR-058: Use independent review and CodeQL as durable pull-request gates
+
+- **Status:** Accepted
+- **Decision:** Every pull request requires owner approval, an independent review, green quality
+  checks, and an applicable CodeQL code-scanning result before merge. CodeQL analyzes C and C++
+  through an explicit Release CMake build on pull requests and pushes to `main`. Automated review
+  services such as CodeRabbit remain useful supplementary evidence and should be requested when
+  available, but service quotas or temporary unavailability do not block a pull request that has
+  completed the required independent review and automated quality/security checks. The pull
+  request records any unavailable automated review service.
+- **Reason:** A mandatory dependency on a quota-limited external review service can stop security
+  fixes and release preparation without improving the underlying evidence. Independent review
+  preserves human judgment, existing quality checks preserve build and runtime validation, and
+  CodeQL adds repeatable C/C++ security analysis that is not tied to an AI-review quota.
+- **Consequences:** Pull requests continue to receive CodeRabbit review whenever its service is
+  available. When it is unavailable, the author documents this in the pull request and follows
+  the remaining required gates. CodeQL alerts require review before merge but do not replace the
+  project's C++23 correctness, architecture, or test review.
+- **Alternatives considered:** Keep CodeRabbit as the only mandatory automated review gate
+  (rejected because its free-service quota blocks otherwise verified changes); replace it with a
+  different quota-limited AI reviewer (rejected because it recreates the same operational risk);
+  or remove independent review entirely (rejected because static analysis cannot assess project
+  semantics and architecture).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

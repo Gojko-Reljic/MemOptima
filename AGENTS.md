@@ -39,4 +39,9 @@
 ## Review
 
 - Every GitHub pull request requires an independent review and owner approval before merging.
-- CodeRabbit review is mandatory for every GitHub pull request before owner approval and merging.
+- Every GitHub pull request requires green quality checks and an applicable CodeQL code-scanning
+  result before owner approval and merging.
+- Automated review services, including CodeRabbit, should be requested when available, but they
+  are supplementary evidence and must not be the sole or mandatory merge gate. If an automated
+  service is unavailable or quota-limited, the pull request records that fact and proceeds only
+  after the required independent review, quality checks, and CodeQL result are complete.
