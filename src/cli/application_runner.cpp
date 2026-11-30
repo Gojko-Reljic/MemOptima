@@ -3,7 +3,7 @@
 #include <memoptima/analysis/memory_pressure.hpp>
 #include <memoptima/analysis/memory_status.hpp>
 #include <memoptima/application_info.hpp>
-#include <memoptima/docker_container_assessment.hpp>
+#include <memoptima/container_observation_summary.hpp>
 #include <memoptima/evidence_inspector.hpp>
 #include <memoptima/forecast/evidence_forecast.hpp>
 #include <memoptima/forecast_evaluation/forecast_evaluation_service.hpp>
@@ -16,8 +16,9 @@
 #include <memoptima/trends/trend_analysis_service.hpp>
 #include <memoptima/trends/trend_manifest.hpp>
 
-#include "assessments_formatter.hpp"
+#include "container_observations_formatter.hpp"
 #include "containers_formatter.hpp"
+#include "evidence_inspection_formatter.hpp"
 #include "forecast_evaluation_formatter.hpp"
 #include "forecast_formatter.hpp"
 #include "formatting.hpp"
@@ -253,10 +254,22 @@ int run_assess_containers_command() {
                              environment.error().detail);
         return kExitRuntimeError;
     }
-    const DockerContainerAssessmentScanResult assessment_result =
-        assess_docker_container_scan_result(linux::scan_rootful_docker_containers(*environment));
-    std::cout << format_docker_container_assessment_scan_result(assessment_result);
-    std::cerr << format_docker_container_scan_warnings(assessment_result.warnings);
+    const auto scan_started_at = std::chrono::system_clock::now();
+    const DockerContainerScanResult scan_result =
+        linux::scan_rootful_docker_containers(*environment);
+    const auto scan_completed_at = std::chrono::system_clock::now();
+    const auto scan_observation_window =
+        format_scan_observation_window(scan_started_at, scan_completed_at);
+    if (!scan_observation_window.has_value()) {
+        report_runtime_error("unable to format Docker container scan time",
+                             scan_observation_window.error().detail);
+        return kExitRuntimeError;
+    }
+    const ContainerObservationScanResult observation_result =
+        summarize_docker_container_observations(scan_result);
+    std::cout << format_container_observation_scan_result(observation_result,
+                                                          *scan_observation_window);
+    std::cerr << format_docker_container_scan_warnings(observation_result.warnings);
     return kExitSuccess;
 }
 
@@ -274,20 +287,31 @@ int run_assess_container_command(std::string_view container_id_text) {
                              environment.error().detail);
         return kExitRuntimeError;
     }
-    const DockerContainerAssessmentScanResult assessment_result =
-        assess_docker_container_scan_result(linux::scan_rootful_docker_containers(*environment));
-    std::cerr << format_docker_container_scan_warnings(assessment_result.warnings);
+    const auto scan_started_at = std::chrono::system_clock::now();
+    const DockerContainerScanResult scan_result =
+        linux::scan_rootful_docker_containers(*environment);
+    const auto scan_completed_at = std::chrono::system_clock::now();
+    const auto scan_observation_window =
+        format_scan_observation_window(scan_started_at, scan_completed_at);
+    if (!scan_observation_window.has_value()) {
+        report_runtime_error("unable to format Docker container scan time",
+                             scan_observation_window.error().detail);
+        return kExitRuntimeError;
+    }
+    const ContainerObservationScanResult observation_result =
+        summarize_docker_container_observations(scan_result);
+    std::cerr << format_docker_container_scan_warnings(observation_result.warnings);
     const auto container = std::ranges::find_if(
-        assessment_result.containers, [&container_id](const DockerContainerAssessment &item) {
+        observation_result.containers, [&container_id](const ContainerObservationSummary &item) {
             return item.container_id.value() == container_id->value();
         });
-    if (container == assessment_result.containers.end()) {
+    if (container == observation_result.containers.end()) {
         report_runtime_error("Docker container '" + escape_terminal_text(container_id->value()) +
                                  "' was not found in supported rootful Docker cgroup locations",
                              {});
         return kExitRuntimeError;
     }
-    std::cout << format_docker_container_assessment_detail(*container);
+    std::cout << format_container_observation_detail(*container, *scan_observation_window);
     return kExitSuccess;
 }
 
@@ -312,37 +336,12 @@ int run_inspect_evidence_command(std::string_view path_text) {
         report_runtime_error("unable to inspect evidence artifact", summary.error().detail);
         return kExitRuntimeError;
     }
-    std::cout << "Evidence artifact\n\n"
-              << "Path: " << escape_terminal_text(summary->artifact_path.string()) << '\n'
-              << "Schema version: " << summary->schema_version << '\n'
-              << "Application version: " << escape_terminal_text(summary->application_version)
-              << '\n'
-              << "Requested samples: " << summary->requested_sample_count << '\n'
-              << "Requested interval: " << summary->requested_interval_ms << " ms\n"
-              << "Completed samples: " << summary->completed_sample_count << '\n'
-              << "Completion: " << (summary->incomplete ? "Incomplete" : summary->terminal_outcome)
-              << '\n'
-              << "Discovery warnings: " << summary->discovery_warning_count << '\n'
-              << "Skipped containers: " << summary->skipped_container_count << "\n\n"
-              << "First capture: "
-              << (summary->first_capture_at_utc.empty() ? "None" : summary->first_capture_at_utc)
-              << '\n'
-              << "Last capture: "
-              << (summary->last_capture_at_utc.empty() ? "None" : summary->last_capture_at_utc)
-              << "\n\n"
-              << "Containers\n";
-    if (summary->containers.empty()) {
-        std::cout << "  None\n";
-    }
-    for (const auto &container : summary->containers) {
-        std::cout << "  " << escape_terminal_text(container.container_id)
-                  << "  samples=" << container.samples_seen
-                  << " highest_risk=" << container.highest_risk
-                  << " partial_samples=" << container.partial_coverage_samples
-                  << " last=" << container.last_risk << '/' << container.last_coverage << '\n';
-    }
-    if (summary->incomplete) {
-        std::cout << "\nWarning: Incomplete: terminal session_end record is missing.\n";
+    std::cout << format_evidence_inspection(*summary);
+    // A buffered stream can report a write failure only when it is flushed.
+    std::cout.flush();
+    if (!std::cout) {
+        std::cerr << "Error: unable to write evidence inspection report to standard output.\n";
+        return kExitRuntimeError;
     }
     return kExitSuccess;
 }

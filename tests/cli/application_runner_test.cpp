@@ -126,5 +126,41 @@ TEST_F(ApplicationRunnerTest, ReportsADeferredStandardOutputFailureForTrendAnaly
               "Error: unable to write trend analysis table to standard output.\n");
 }
 
+TEST_F(ApplicationRunnerTest, ReportsAStandardOutputFailureForEvidenceInspection) {
+    const auto manifest = write_empty_trend_manifest();
+    const auto artifact = manifest.parent_path() / "evidence.jsonl";
+    RejectingOutputBuffer rejecting_output;
+    std::ostringstream standard_error;
+    const ScopedStandardStreamBuffers redirected{&rejecting_output, standard_error.rdbuf()};
+
+    std::array<std::string, 4U> argument_storage{"memoptima", "inspect", "evidence",
+                                                 artifact.string()};
+    std::array<char *, 4U> arguments{};
+    for (std::size_t index{}; index < arguments.size(); ++index)
+        arguments[index] = argument_storage[index].data();
+
+    EXPECT_EQ(run_application(static_cast<int>(arguments.size()), arguments.data()), 1);
+    EXPECT_EQ(standard_error.str(),
+              "Error: unable to write evidence inspection report to standard output.\n");
+}
+
+TEST_F(ApplicationRunnerTest, ReportsADeferredStandardOutputFailureForEvidenceInspection) {
+    const auto manifest = write_empty_trend_manifest();
+    const auto artifact = manifest.parent_path() / "evidence.jsonl";
+    DeferredFailureOutputBuffer deferred_failure_output;
+    std::ostringstream standard_error;
+    const ScopedStandardStreamBuffers redirected{&deferred_failure_output, standard_error.rdbuf()};
+
+    std::array<std::string, 4U> argument_storage{"memoptima", "inspect", "evidence",
+                                                 artifact.string()};
+    std::array<char *, 4U> arguments{};
+    for (std::size_t index{}; index < arguments.size(); ++index)
+        arguments[index] = argument_storage[index].data();
+
+    EXPECT_EQ(run_application(static_cast<int>(arguments.size()), arguments.data()), 1);
+    EXPECT_EQ(standard_error.str(),
+              "Error: unable to write evidence inspection report to standard output.\n");
+}
+
 } // namespace
 } // namespace memoptima::cli

@@ -1152,15 +1152,30 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   hierarchical. A version 0.11 event statement therefore names the observed cgroup or its
   descendants; it does not claim that the event occurred in the Docker container's own leaf cgroup.
   Local attribution through `memory.events.local` is deferred to a future schema version.
-- **Compatible collection pair:** A pair requires two samples in one session with the same full
-  Docker ID and cgroup path, identity present in both samples, strictly increasing capture times,
-  and the required available metrics. Session boundaries, absence, identity changes, unavailable
-  metrics, and non-increasing time end continuity.
+- **Compatible collection pair:** An identity is the lower-case full Docker ID together with its
+  cgroup path. A pair requires that identity in two immediately consecutive `sample_sequence`
+  records in one session, strictly increasing capture times, and the metric required for the
+  particular conclusion. Session boundaries, an absent identity, identity changes, unavailable
+  metrics, and non-increasing time end continuity; pairs never span an absent sample. Each event
+  counter tracks its own compatible-pair count. The report also tracks complete intervals, where
+  all four event counters are available, as a separate stricter aggregate.
+- **Identity validation and presentation:** Within one sample, a repeated full identity is an
+  artifact error, but the same Docker ID with different cgroup paths is accepted as distinct
+  identities. This deliberately relaxes the former inspector-only repeated-ID rejection to match
+  trend analysis. Public inspection results retain both the normalized lower-case `container_id`
+  and untrusted `cgroup_path`, sort by that pair, and require terminal escaping at presentation.
+  The `inspect evidence` container table always has a `CGROUP PATH` column because an ID prefix
+  cannot distinguish same-ID identities. `forecast evidence` still groups by ID alone; aligning it
+  with this identity contract is recorded as required follow-up work before it consumes such
+  artifacts for a multi-identity conclusion.
 - **Counter delta contract:** For a compatible pair, a positive counter delta states **at least**
   that many events across the two collection passes; a reset followed by events cannot make that
   lower bound false. A
   zero delta states only that the difference provides no new event evidence. A negative delta is a
-  counter reset or continuity break and returns insufficient evidence. The first compatible sample
+  reset or continuity break for that counter and returns insufficient evidence for that counter;
+  it does not invalidate a positive lower-bound contribution from another available counter in the
+  same pair. A reset observation counts a pair with at least one decreasing available event
+  counter, independently of whether all four counters are available. The first compatible sample
   has no interval conclusion. Schema-v1 capture timestamps occur after collection passes rather
   than at individual event or PSI reads. Version 0.11 therefore retains PSI
   `total_microseconds` only as cumulative context and does not derive an interval stall share.
@@ -1190,10 +1205,24 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   (typically the last container start). Event time is unknown. Counts include descendant cgroups.`
   All raw and assessment formatters reuse it. PSI labels likewise distinguish kernel-smoothed
   averages from cumulative stall totals.
+- **Neutral live-observation API:** `ContainerObservationSummary` is the public core model for
+  live `assess` presentation. It retains the typed raw `CgroupMemorySnapshot`, identity, a
+  neutral `above_high` boundary state, and a `complete`, `partial`, or `insufficient` evidence
+  status. The status considers only current memory, high and maximum boundaries, and the four
+  `memory.events` counters. PSI, swap, anonymous memory, and file-backed memory are contextual:
+  unavailable contextual metrics are reported separately and never downgrade the status. The type
+  contains no risk, severity, finding, recommendation, or historical-interval fields. It replaces
+  the live uses of `DockerContainerAssessment`; that obsolete public API has been removed. The
+  frozen `CgroupMemoryAssessment` remains solely for schema-v1 embedded assessment serialization
+  and its direct legacy unit tests.
 - **Raw command contract:** `containers` retains its full container IDs and raw columns but changes
   headers to `OOM KILLS*` and `PSI SOME AVG10**`, then prints ASCII explanatory footnotes whenever
   it prints data rows. `container <FULL_ID>` retains raw detail and labels its events cumulative,
   its PSI averages smoothed, and its PSI total cumulative stall time; it adds no interpretation.
+  It preserves the existing `Events` and `Memory pressure` section names and renders each note
+  immediately after its section heading, before any values. Raw event rows remain in kernel-file
+  order (high, max, oom, oom_kill); the later `assess container` report intentionally orders them
+  by operational relevance instead.
 - **Assessment summary contract:** `assess containers` has the fixed columns `CONTAINER`,
   `CURRENT`, `MEMORY.MAX`, `OF MAX`, `ABOVE HIGH`, `OOM KILLS*`, `OOM EVENTS*`, and
   `EVIDENCE`. IDs begin with a collision-free 12-character prefix and rows sort by full ID.
@@ -1202,32 +1231,66 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   insufficient when current and both displayed OOM counters are unavailable; otherwise it is
   complete when every table metric is available and partial when one or more are unavailable. The table has no
   risk, critical, healthy, color, ranking, finding, or recommendation semantics.
+- **Assessment scan time contract:** The CLI records system-clock timestamps immediately before
+  and immediately after each live Docker scan. Assessment formatters receive that scan window,
+  not a per-container timestamp: a one-second window renders `Observed at`, while a window crossing
+  displayed UTC seconds renders `Observed between`. Both forms say they describe a scan of all
+  supported containers. This intentionally avoids implying an atomic per-container observation,
+  preserves the scanner's deterministic filesystem-only API, and does not change evidence schema
+  version 1.
 - **Assessment detail contract:** `assess container <FULL_ID>` has full escaped identity, escaped
-  cgroup path, and an observed-at UTC timestamp, then fixed `Current boundary observations`,
+  cgroup path, and the scan-time header defined above, then fixed `Current boundary observations`,
   `Cumulative event history`, `Context`, and `Evidence availability` sections. Event order is
-  oom_kill, oom, max, high. Each interpretation is an approved fixed string selected by metric
-  state, not a free-form sentence. The output finishes with its fixed non-prediction,
+  oom_kill, oom, max, high. It explains `oom_kill` as an OOM-killer action with either cgroup-limit
+  or host-wide-pressure context, `oom` as a failed reclaim/allocation path, `max` as a reclaim
+  trigger that can be normal at the limit, and `high` as throttling/direct reclaim. These are fixed
+  approved strings, not free-form conclusions. The Context section identifies file-backed memory
+  as including filesystem cache, tmpfs, and shared memory without making a reclaimability claim.
+  The output finishes with its fixed non-prediction,
   non-diagnosis, and non-recommendation boundary statement.
 - **Inspection contract:** `inspect evidence` does not summarize embedded assessments. Its neutral
   container table reports presence and unavailable samples. Its event-observation table reports
-  per-counter lower-bound sums, compatible intervals, and resets. A zero reports no observed
-  counter increments in compatible intervals, not absence of events. It explains that legacy
-  embedded assessments remain in the artifact but are not used or summarized. PSI interval
-  presentation is deferred.
+  per-counter lower-bound sums, compatible intervals, and resets. Both tables begin with the same
+  abbreviated `CONTAINER` and full escaped `CGROUP PATH` columns and preserve the same
+  `(container_id, cgroup_path)` ordering and identifier-prefix widths. `INTERVALS` is exclusively
+  the complete-event interval count: intervals where all four counters were available. An
+  individual counter may have evidence from more intervals when another counter was unavailable.
+  `UNAVAILABLE SAMPLES` is deliberately limited to absent `memory.current` or one of those four
+  event counters; unavailable limits, memory.stat, swap, and PSI are contextual schema-v1 data and
+  do not change this table's availability count. A zero reports no observed counter increments in
+  compatible intervals, not absence of events. It
+  explains that legacy embedded assessments remain in the artifact but are not used or summarized.
+  PSI interval presentation is deferred.
 - **Public API and verification:** `EvidenceInspectionSummary` removes the legacy risk and
-  coverage aggregation fields and adds the neutral presence, unavailable-sample, event-delta, and
-  reset fields. Golden tests cover every fixed statement, zero/nonzero/unavailable counters,
-  reset and continuity cases, unique abbreviations, absent metrics, ASCII footnotes, escaped text,
-  and absence of forbidden assessment words. Release notes identify the changed human-readable
-  headers and output contracts.
+  coverage aggregation fields and adds neutral presence, unavailable-sample, per-counter
+  interval-count, event-delta, complete-interval, and reset fields. Inspection retains only the
+  previous observation and accumulators per identity, not every observation, and rejects an
+  artifact with more than 4,096 identities. It detects every unsigned aggregation overflow and
+  returns an error instead of wrapping. Golden tests cover every fixed statement,
+  zero/nonzero/unavailable counters, per-counter availability, reset and continuity cases, unique
+  abbreviations, absent metrics, ASCII footnotes, escaped text, identity-limit and overflow errors,
+  and absence of forbidden assessment words. Release notes
+  identify the changed human-readable headers and output contracts. A future public
+  `evidence::ContainerIdentity` type is deferred until another evidence-stream consumer needs
+  typed event counters; the inspector does not depend on the higher-level trends identity type.
+  One `EvidenceInspectionEventCounterSummary` stores an unsigned lower-bound sum and a compatible
+  interval count. A zero interval count alone represents N/A; a nonzero count with a zero sum
+  represents no observed increase. The type therefore does not use an optional lower-bound value.
+  Its four named fields are `oom_kills` (`memory.events.oom_kill`), `oom_events`
+  (`memory.events.oom`), `max_events` (`memory.events.max`), and `high_events`
+  (`memory.events.high`), in operational-priority order. The summary also retains complete-event
+  interval and reset-observation counts. Equality is value-based to support whole-result tests.
 
 - **Alternatives considered:** Require `memory.events.local` in v0.11; infer leaf-cgroup status
   from Docker discovery; treat zero delta as proof of no event; calculate a signed negative delta
   after reset; silently map insufficient evidence to low risk; write newly interpreted values into
-  the existing schema-v1 assessment object; or add cache/refault fields without a schema version.
-  These alternatives respectively make all v1 event conclusions unavailable, overstate attribution,
-  overstate absence, invent invalid counter arithmetic, hide missing evidence, give one field two
-  meanings, or break the closed evidence contract.
+  the existing schema-v1 assessment object; add cache/refault fields without a schema version; use
+  an optional lower bound beside the interval count; duplicate four counter field pairs; or use an
+  enum-indexed counter array. These alternatives respectively make all v1 event conclusions
+  unavailable, overstate attribution, overstate absence, invent invalid counter arithmetic, hide
+  missing evidence, give one field two meanings, break the closed evidence contract, represent one
+  availability fact twice, duplicate counter semantics, or make `oom` and `oom_kill` easier to
+  exchange accidentally.
 - **Reason:** Intelligence features require evidence whose scope, time interval, attribution, and
   limits are explicit. Preserving a frozen legacy object maintains artifact compatibility while
   allowing future analysis to make conservative interval conclusions from raw retained data.
@@ -1236,6 +1299,35 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   statuses, unit and integration coverage for every continuity and delta case, and owner approval
   of the public presentation before coding. It does not implement schema v2, anomaly detection,
   leak diagnosis, recommendations, or automatic action.
+
+## ADR-057: Bound untrusted schema-v1 free text before analysis and presentation
+
+- **Status:** Accepted
+- **Decision:** Evidence schema version `1` continues to use the existing validation error code
+  `invalid_value`, but evidence readers reject every free-text value longer than 4,096 bytes.
+  The bounded fields are container and discovery-warning `cgroup_path`, discovery-warning
+  `detail`, unavailable-metric and unavailable-evidence `source` and `detail`, legacy finding
+  `recommendation`, and terminal failure `detail`. The existing 64-byte printable-ASCII rule for
+  `application_version` remains stricter and unchanged. The bound is applied in
+  `parse_evidence_record`, before evidence inspection, trend analysis, or forecast evaluation
+  retains or formats the text.
+- **Reason:** These three consumers render a full escaped cgroup path in dynamically sized
+  tables. Without a trust-boundary limit, one artifact-controlled path can expand every padded
+  table row; terminal escaping can expand malformed UTF-8 bytes fourfold. The writer produces a
+  cgroup mount path plus at most two directory names of at most 255 bytes each, far below 4,096
+  bytes. The limit therefore preserves all writer-produced schema-v1 artifacts while bounding a
+  deliberately malformed input.
+- **Consequences:** Artifacts containing an affected field longer than 4,096 bytes are rejected
+  without a schema-version change. With 4,096 identities and maximally escaped paths, the bounded
+  worst-case rendered path contribution remains substantial: about 128 MiB across the two
+  `inspect evidence` tables, 64 MiB for `trends analyze`, and 256 MiB for `forecast evaluate`.
+  This is an intentional finite bound, not a claim of constant-memory rendering. A future shared
+  table renderer may stream rows directly to standard output, but that is outside version 0.11.
+- **Alternatives considered:** Truncate paths only in formatters (rejected because it breaks the
+  full-identity output contract and can hide identity distinctions); leave all values unbounded
+  (rejected because a known local-artifact denial-of-service path remains); or call the bound
+  `PATH_MAX` (rejected because Linux `PATH_MAX` includes a terminating NUL and is not a universal
+  kernel path-depth limit).
 
 ## Pending decisions
 

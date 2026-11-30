@@ -108,8 +108,8 @@ std::string format_docker_container_scan_result(const DockerContainerScanResult 
            << std::left << std::setw(kContainerIdColumnWidth) << "CONTAINER ID"
            << std::setw(kCurrentMemoryColumnWidth) << "CURRENT" << std::setw(kMemoryHighColumnWidth)
            << "MEMORY.HIGH" << std::setw(kMemoryMaxColumnWidth) << "MEMORY.MAX"
-           << std::setw(kOomKillsColumnWidth) << "OOM KILLS"
-           << "PSI SOME AVG10\n";
+           << std::setw(kOomKillsColumnWidth) << "OOM KILLS*"
+           << "PSI SOME AVG10**\n";
 
     for (const DockerContainerMemorySnapshot &container : result.containers) {
         const CgroupMemorySnapshot &memory = container.memory;
@@ -121,6 +121,9 @@ std::string format_docker_container_scan_result(const DockerContainerScanResult 
                << std::setw(kOomKillsColumnWidth) << format_event_metric(memory.events.oom_kill)
                << format_psi_some_average_10(memory.pressure) << '\n';
     }
+    output << '\n'
+           << "* " << kCumulativeEventCounterNote << '\n'
+           << "** " << kPsiAverageNote << '\n';
     return output.str();
 }
 
@@ -151,6 +154,7 @@ std::string format_docker_container_detail(const DockerContainerMemorySnapshot &
            << "  High:                " << format_memory_limit(memory.limits.high) << '\n'
            << "  Max:                 " << format_memory_limit(memory.limits.maximum) << "\n\n"
            << "Events\n"
+           << "  " << kCumulativeEventCounterNote << '\n'
            << "  High:                " << format_event_metric(memory.events.high) << '\n'
            << "  Max:                 " << format_event_metric(memory.events.maximum) << '\n'
            << "  OOM:                 " << format_event_metric(memory.events.oom) << '\n'
@@ -162,6 +166,8 @@ std::string format_docker_container_detail(const DockerContainerMemorySnapshot &
            << "Swap\n"
            << "  Current:             " << format_byte_metric(memory.current_swap) << "\n\n"
            << "Memory pressure\n"
+           << "  " << kPsiAverageNote << '\n'
+           << "  " << kPsiTotalNote << '\n'
            << "  Some:                " << format_pressure_line(memory.pressure.some) << '\n'
            << "  Full:                " << format_pressure_line(memory.pressure.full) << '\n';
 

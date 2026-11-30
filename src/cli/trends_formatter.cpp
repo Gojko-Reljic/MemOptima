@@ -2,60 +2,26 @@
 
 #include "cli/formatting.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <format>
-#include <iomanip>
 #include <limits>
-#include <sstream>
 #include <string_view>
 #include <vector>
 
 namespace memoptima::cli {
 namespace {
 
-constexpr std::size_t kColumnCount = 9U;
-constexpr std::array<std::string_view, kColumnCount> kHeaders{
-    "CONTAINER ID", "CGROUP PATH", "EPOCH",         "SAMPLES", "WINDOW",
-    "QUALITY",      "RATE",        "TIME TO LIMIT", "STATUS"};
-constexpr std::array<bool, kColumnCount> kRightAligned{false, false, true, true, true,
-                                                       false, true,  true, false};
+const std::vector<std::string> kHeaders{"CONTAINER ID", "CGROUP PATH",   "EPOCH",
+                                        "SAMPLES",      "WINDOW",        "QUALITY",
+                                        "RATE",         "TIME TO LIMIT", "STATUS"};
+const std::vector<TableColumnAlignment> kAlignments{
+    TableColumnAlignment::left,  TableColumnAlignment::left,  TableColumnAlignment::right,
+    TableColumnAlignment::right, TableColumnAlignment::right, TableColumnAlignment::left,
+    TableColumnAlignment::right, TableColumnAlignment::right, TableColumnAlignment::left};
 constexpr std::array<std::string_view, 5U> kRateUnits{"B", "KiB", "MiB", "GiB", "TiB"};
 constexpr double kBytesPerUnit = 1024.0;
-
-using Row = std::array<std::string, kColumnCount>;
-
-[[nodiscard]] std::size_t common_prefix_length(std::string_view left, std::string_view right) {
-    const auto maximum_length = std::min(left.size(), right.size());
-    std::size_t length{};
-    while (length < maximum_length && left[length] == right[length])
-        ++length;
-    return length;
-}
-
-[[nodiscard]] std::vector<std::size_t>
-container_identifier_widths(const std::vector<trends::TrendEpochResult> &epochs) {
-    std::vector<std::size_t> widths;
-    widths.reserve(epochs.size());
-
-    for (const auto &epoch : epochs) {
-        const auto &identifier = epoch.identity.container_id;
-        std::size_t width = std::min<std::size_t>(12U, identifier.size());
-
-        // One character beyond every shared prefix keeps each displayed ID unambiguous.
-        for (const auto &other_epoch : epochs) {
-            const auto &other_identifier = other_epoch.identity.container_id;
-            if (identifier == other_identifier)
-                continue;
-
-            width = std::max(width, common_prefix_length(identifier, other_identifier) + 1U);
-        }
-        widths.push_back(std::min(width, identifier.size()));
-    }
-    return widths;
-}
 
 [[nodiscard]] std::string format_rate(const trends::TrendCurrentMemoryResult &current_memory) {
     if (!current_memory.growth_bytes_per_second.has_value())
@@ -132,30 +98,19 @@ format_time_to_limit(const trends::TrendTimeToLimitResult &time_to_limit) {
                : "N/A";
 }
 
-void append_row(std::ostringstream &output, const Row &row,
-                const std::array<std::size_t, kColumnCount> &widths) {
-    for (std::size_t index{}; index < kColumnCount; ++index) {
-        if (index + 1U == kColumnCount) {
-            // The final column has no right padding, preserving the no-trailing-whitespace
-            // contract.
-            output << row[index] << '\n';
-            return;
-        }
-
-        output << (kRightAligned[index] ? std::right : std::left)
-               << std::setw(static_cast<int>(widths[index])) << row[index];
-        output << "  ";
-    }
-}
-
 } // namespace
 
 std::string format_trend_analysis(const trends::TrendAnalysis &analysis) {
     if (analysis.epochs.empty())
         return "No container observation epochs found in manifest.\n";
 
-    const auto identifier_widths = container_identifier_widths(analysis.epochs);
-    std::vector<Row> rows;
+    std::vector<std::string> identifiers;
+    identifiers.reserve(analysis.epochs.size());
+    for (const auto &epoch : analysis.epochs)
+        identifiers.push_back(epoch.identity.container_id);
+    const auto identifier_widths = unique_identifier_prefix_widths(identifiers);
+
+    std::vector<std::vector<std::string>> rows;
     rows.reserve(analysis.epochs.size());
 
     for (std::size_t index{}; index < analysis.epochs.size(); ++index) {
@@ -169,22 +124,7 @@ std::string format_trend_analysis(const trends::TrendAnalysis &analysis) {
              format_status(epoch)});
     }
 
-    std::array<std::size_t, kColumnCount> widths{};
-    for (std::size_t index{}; index < kColumnCount; ++index)
-        widths[index] = kHeaders[index].size();
-    for (const auto &row : rows) {
-        for (std::size_t index{}; index < kColumnCount; ++index)
-            widths[index] = std::max(widths[index], row[index].size());
-    }
-
-    std::ostringstream output;
-    Row header{};
-    for (std::size_t index{}; index < kColumnCount; ++index)
-        header[index] = kHeaders[index];
-    append_row(output, header, widths);
-    for (const auto &row : rows)
-        append_row(output, row, widths);
-    return std::move(output).str();
+    return render_table(kHeaders, kAlignments, rows);
 }
 
 } // namespace memoptima::cli

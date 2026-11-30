@@ -6,8 +6,8 @@ add_executable(memoptima_core_tests
     analysis/memory_status_test.cpp
     cli/application_runner_test.cpp
     cgroup_memory_snapshot_test.cpp
-    cli/assessments_formatter_test.cpp
-    docker_container_assessment_test.cpp
+    cli/container_observations_formatter_test.cpp
+    container_observation_summary_test.cpp
     docker_container_memory_snapshot_test.cpp
     evidence_artifact_stream_test.cpp
     evidence_input_reader_test.cpp
@@ -20,6 +20,7 @@ add_executable(memoptima_core_tests
     forecast_evaluation/forecast_evaluation_service_test.cpp
     forecast/memory_limit_forecast_test.cpp
     cli/containers_formatter_test.cpp
+    cli/evidence_inspection_formatter_test.cpp
     cli/forecast_evaluation_formatter_test.cpp
     cli/forecast_formatter_test.cpp
     cli/formatting_test.cpp
@@ -166,6 +167,13 @@ add_test(
     COMMAND "${CMAKE_COMMAND}"
         "-DMEMOPTIMA_EXECUTABLE=$<TARGET_FILE:memoptima>"
         -P "${PROJECT_SOURCE_DIR}/tests/terminal_escape_command_test.cmake"
+)
+
+add_test(
+    NAME MemOptimaCli.EvidenceTextBounds
+    COMMAND "${CMAKE_COMMAND}"
+        "-DMEMOPTIMA_EXECUTABLE=$<TARGET_FILE:memoptima>"
+        -P "${PROJECT_SOURCE_DIR}/tests/evidence_text_bounds_command_test.cmake"
 )
 
 add_test(

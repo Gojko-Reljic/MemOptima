@@ -22,6 +22,13 @@ diagnostics use stable bracketed codes, including `duplicate_key` and `nesting_t
 Validation diagnostics include a physical line number and JSON path. Paths can contain untrusted
 member names, so every terminal consumer must escape them before display.
 
+Every schema-v1 free-text value accepted by a reader is at most 4,096 bytes. This includes
+container and discovery-warning `cgroup_path`, warning details, unavailable-metric and unavailable-
+evidence sources and details, legacy finding recommendations, and terminal failure details. The
+existing `application_version` rule remains stricter: one through 64 printable ASCII bytes.
+Readers reject an overlong value as `invalid_value`; schema version remains `1` because the writer
+has always produced values well below this defensive input bound.
+
 ## Record lifecycle
 
 A normally completed artifact has this order:

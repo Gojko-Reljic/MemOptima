@@ -1,9 +1,11 @@
 #include "cli/containers_formatter.hpp"
+#include "cli/formatting.hpp"
 
 #include <gtest/gtest.h>
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -55,16 +57,17 @@ TEST(ContainersFormatter, FormatsTheContainerMemoryTable) {
         .warnings = {},
     };
 
-    const std::string output = format_docker_container_scan_result(result);
+    const std::string expected =
+        "Docker container memory\n\n"
+        "CONTAINER ID" +
+        std::string(54U, ' ') + "CURRENT" + std::string(7U, ' ') + "MEMORY.HIGH" +
+        std::string(3U, ' ') + "MEMORY.MAX" + std::string(4U, ' ') + "OOM KILLS*" +
+        std::string(2U, ' ') + "PSI SOME AVG10**\n" + id + std::string(2U, ' ') + "1.00 MiB" +
+        std::string(6U, ' ') + "max" + std::string(11U, ' ') + "2.00 MiB" + std::string(6U, ' ') +
+        "3" + std::string(11U, ' ') + "2.38%\n\n* " + std::string{kCumulativeEventCounterNote} +
+        "\n** " + std::string{kPsiAverageNote} + '\n';
 
-    EXPECT_NE(output.find("Docker container memory"), std::string::npos);
-    EXPECT_NE(output.find("CONTAINER ID"), std::string::npos);
-    EXPECT_NE(output.find(id), std::string::npos);
-    EXPECT_NE(output.find("1.00 MiB"), std::string::npos);
-    EXPECT_NE(output.find("max"), std::string::npos);
-    EXPECT_NE(output.find("2.00 MiB"), std::string::npos);
-    EXPECT_NE(output.find("3"), std::string::npos);
-    EXPECT_NE(output.find("2.38%"), std::string::npos);
+    EXPECT_EQ(format_docker_container_scan_result(result), expected);
 }
 
 TEST(ContainersFormatter, FormatsNoContainerMessage) {
@@ -97,15 +100,87 @@ TEST(ContainersFormatter, FormatsACompleteContainerDetailReport) {
     const DockerContainerMemorySnapshot container =
         make_container(id, 1024ULL * 1024ULL, std::nullopt, 2ULL * 1024ULL * 1024ULL, 3, 2.375);
 
+    const std::string expected =
+        "Container\n"
+        "  ID:                  " +
+        id +
+        "\n"
+        "  Cgroup path:         /sys/fs/cgroup/docker/" +
+        id +
+        "\n\n"
+        "Memory\n"
+        "  Current:             1.00 MiB\n"
+        "  High:                max\n"
+        "  Max:                 2.00 MiB\n\n"
+        "Events\n  " +
+        std::string{kCumulativeEventCounterNote} +
+        "\n"
+        "  High:                0\n"
+        "  Max:                 0\n"
+        "  OOM:                 0\n"
+        "  OOM kills:           3\n\n"
+        "Composition\n"
+        "  Anonymous:           0 B\n"
+        "  File-backed:         0 B\n\n"
+        "Swap\n"
+        "  Current:             0 B\n\n"
+        "Memory pressure\n  " +
+        std::string{kPsiAverageNote} + "\n  " + std::string{kPsiTotalNote} +
+        "\n"
+        "  Some:                avg10=2.38%, avg60=0.00%, avg300=0.00%, total=0 µs\n"
+        "  Full:                avg10=0.00%, avg60=0.00%, avg300=0.00%, total=0 µs\n";
+
+    EXPECT_EQ(format_docker_container_detail(container), expected);
+}
+
+TEST(ContainersFormatter, KeepsEventAndPressureNotesWhenMetricsAreUnavailable) {
+    const std::string id(64, 'd');
+    const auto parsed_id = DockerContainerId::parse(id);
+    ASSERT_TRUE(parsed_id.has_value());
+    const CgroupMetricReadError error{.code = CgroupMetricReadErrorCode::file_open_failed,
+                                      .source_name = "memory.events",
+                                      .detail = "Unable to open metric."};
+    DockerContainerMemorySnapshot container =
+        make_container(id, 0, std::nullopt, std::nullopt, 0, 0.0);
+    container.memory.events = {.high = std::unexpected(error),
+                               .maximum = std::unexpected(error),
+                               .oom = std::unexpected(error),
+                               .oom_kill = std::unexpected(error)};
+    container.memory.pressure = {.some = std::unexpected(error), .full = std::unexpected(error)};
+
     const std::string output = format_docker_container_detail(container);
 
-    EXPECT_NE(output.find("Container"), std::string::npos);
-    EXPECT_NE(output.find("Memory\n"), std::string::npos);
-    EXPECT_NE(output.find("Events"), std::string::npos);
-    EXPECT_NE(output.find("Composition"), std::string::npos);
-    EXPECT_NE(output.find("Swap"), std::string::npos);
-    EXPECT_NE(output.find("Memory pressure"), std::string::npos);
-    EXPECT_NE(output.find("total=0 µs"), std::string::npos);
+    EXPECT_NE(output.find(std::string{kCumulativeEventCounterNote}), std::string::npos);
+    EXPECT_NE(output.find(std::string{kPsiAverageNote}), std::string::npos);
+    EXPECT_NE(output.find(std::string{kPsiTotalNote}), std::string::npos);
+    EXPECT_NE(output.find("  OOM kills:           N/A"), std::string::npos);
+    EXPECT_NE(output.find("  Some:                N/A"), std::string::npos);
+    EXPECT_NE(output.find("Unavailable data"), std::string::npos);
+}
+
+TEST(ContainersFormatter, EscapesControlCharactersInTheDetailPath) {
+    const std::string id(64, 'e');
+    DockerContainerMemorySnapshot container =
+        make_container(id, 0, std::nullopt, std::nullopt, 0, 0.0);
+    container.cgroup_path = "/sys/fs/cgroup/docker/control\x1B[31m";
+
+    const std::string output = format_docker_container_detail(container);
+
+    EXPECT_NE(output.find("control\\x1B[31m"), std::string::npos);
+    EXPECT_EQ(output.find('\x1B'), std::string::npos);
+}
+
+TEST(ContainersFormatter, DoesNotAddAssessmentLanguageToTheRawDetail) {
+    const std::string id(64, 'f');
+    const DockerContainerMemorySnapshot container =
+        make_container(id, 0, std::nullopt, std::nullopt, 0, 0.0);
+
+    const std::string output = format_docker_container_detail(container);
+
+    for (const std::string_view forbidden :
+         {"risk", "critical", "moderate", "severity", "healthy", "safe", "leak", "predict"}) {
+        EXPECT_EQ(output.find(forbidden), std::string::npos);
+    }
 }
 
 TEST(ContainersFormatter, DeduplicatesUnavailableDataCauses) {

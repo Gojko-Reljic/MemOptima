@@ -4,7 +4,7 @@ add_library(memoptima_core STATIC
     analysis/cgroup_memory_assessment.cpp
     analysis/memory_pressure.cpp
     analysis/memory_status.cpp
-    docker_container_assessment.cpp
+    container_observation_summary.cpp
     docker_container_memory_snapshot.cpp
     evidence_artifact_reader.cpp
     evidence_artifact_stream.cpp
@@ -63,8 +63,9 @@ set_target_properties(memoptima_core PROPERTIES
 )
 
 add_library(memoptima_cli_support STATIC
-    cli/assessments_formatter.cpp
+    cli/container_observations_formatter.cpp
     cli/containers_formatter.cpp
+    cli/evidence_inspection_formatter.cpp
     cli/forecast_evaluation_formatter.cpp
     cli/forecast_formatter.cpp
     cli/formatting.cpp
