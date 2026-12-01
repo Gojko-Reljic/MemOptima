@@ -1405,6 +1405,34 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   discoverable); or make the first baseline a required green check (rejected because existing
   findings need explicit classification before they can be meaningfully enforced).
 
+## ADR-061: Prevent new clang-tidy findings while the historical baseline is reduced
+
+- **Status:** Accepted
+- **Decision:** The full Clang 22 baseline remains informational while existing findings are
+  classified and reduced. A separate required `Clang-Tidy changed lines` job analyzes changed
+  `.cpp` and `.hpp` lines from the merge-base diff (`origin/main...HEAD`) with LLVM 22's
+  `clang-tidy-diff.py`, the pull request head checkout, the same `clang-debug` compilation database, and
+  `-warnings-as-errors='*'`. The checkout fetches complete history so the merge base is available.
+  The project profile enables `clang-analyzer-*`, `bugprone-*`, `cert-*`, `performance-*`, and
+  `concurrency-*`; it disables `performance-enum-size`. `tests/.clang-tidy` inherits the project
+  profile and disables only `bugprone-unchecked-optional-access` because GoogleTest assertion
+  macros terminate the test path in a way the analyzer does not model.
+- **Reason:** A non-blocking historical baseline must not allow new warnings to accumulate before
+  cleanup completes. Changed-line analysis prevents that regression without a fragile file and
+  message baseline. `performance-enum-size` has no material production benefit for MemOptima's
+  non-array enum uses, while changing numerous public enum underlying types would add broad API
+  churn. The test-only optional suppression preserves other bug-prone checks in tests.
+- **Consequences:** A pull request that adds a clang-tidy finding on an edited C++ line fails the
+  required job immediately. The informational full job still exposes pre-existing findings and
+  findings outside the diff. Production optional accesses must be audited individually; a source
+  suppression requires a nearby comment naming the invariant that the analyzer cannot prove.
+  Once the production baseline is empty, the full job can become required without exceptions.
+- **Alternatives considered:** Delay all enforcement until the baseline is empty (rejected because
+  new findings could accumulate); maintain a file of historic diagnostic messages (rejected because
+  it is fragile under edits and tool-version changes); disable all test analysis (rejected because
+  other checks remain valuable); or change every enum underlying type (rejected because the
+  negligible memory saving does not justify broad public API churn).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
