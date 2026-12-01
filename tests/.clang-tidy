@@ -1,0 +1,5 @@
+---
+InheritParentConfig: true
+# ASSERT_* terminates a GoogleTest test on failure, but clang-tidy does not model that control flow.
+Checks: '-bugprone-unchecked-optional-access'
+...
