@@ -91,7 +91,8 @@ The terminal record has `outcome`, `completed_sample_count`, `ended_at_utc`, and
 | `failed` | object | The artifact could not complete after creation. |
 
 Failure codes are `output_size_limit_reached`, `output_write_failed`, and `output_flush_failed`.
-If an I/O problem prevents the terminal record itself, its absence marks the artifact incomplete.
+`completed_sample_count` is an unsigned 32-bit JSON number. If an I/O problem prevents the
+terminal record itself, its absence marks the artifact incomplete.
 
 ## Privacy and durability
 
