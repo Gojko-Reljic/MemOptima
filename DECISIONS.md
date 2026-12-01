@@ -1380,6 +1380,31 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   (rejected because a tag can change without review); or pin actions without an update mechanism
   (rejected because known action updates could remain unreviewed indefinitely).
 
+## ADR-060: Establish an actionable clang-tidy baseline before enforcing it
+
+- **Status:** Accepted
+- **Decision:** MemOptima provides an opt-in `memoptima_clang_tidy_check` CMake target and a
+  matching `clang-tidy` preset. Its initial profile enables only `clang-analyzer-*`,
+  `bugprone-*`, `cert-*`, `performance-*`, and `concurrency-*`. The corresponding Clang 22 CI
+  job is informational while the initial baseline is measured and each actionable finding is
+  resolved or deliberately scoped out in a later approved decision. It does not use
+  `readability-*`, `modernize-*`, or the full `cppcoreguidelines-*` profile.
+- **Reason:** The selected checks focus on correctness, unsafe behavior, performance, and
+  concurrency rather than broad stylistic rewrites. A separate target avoids silently adding
+  static analysis to every local compilation and makes the exact CI invocation reproducible.
+  Establishing the baseline before making the job merge-blocking prevents historical findings
+  from being ignored behind a permanently failing check.
+- **Consequences:** Developers can run `cmake --preset clang-tidy` followed by
+  `cmake --build --preset clang-tidy --target memoptima_clang_tidy_check`. The next quality step
+  is to classify and address the baseline output; only then may an approved decision turn the CI
+  job into a required gate. Each newly reported warning must receive a concrete fix, justified
+  suppression, or a documented configuration decision.
+- **Alternatives considered:** Enable all clang-tidy checks immediately (rejected because large
+  style-focused output obscures production findings); run clang-tidy as part of every compiler
+  invocation (rejected because it increases ordinary build cost and makes the tool less
+  discoverable); or make the first baseline a required green check (rejected because existing
+  findings need explicit classification before they can be meaningfully enforced).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

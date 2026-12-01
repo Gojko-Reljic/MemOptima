@@ -9,7 +9,7 @@
 
 namespace memoptima::trends {
 
-inline constexpr std::size_t kTrendManifestMaximumBytes = 1024U * 1024U;
+inline constexpr std::size_t kTrendManifestMaximumBytes = std::size_t{1024U} * 1024U;
 inline constexpr std::size_t kTrendManifestMaximumArtifacts = 128U;
 
 struct TrendManifest {

@@ -173,7 +173,7 @@ int run_monitor_command(CommandArguments arguments) {
     };
     run_monitor(dependencies, std::cout, std::cerr);
     // Restore the process-wide SIGINT behavior after the monitor exits.
-    std::signal(SIGINT, previous_signal_handler);
+    static_cast<void>(std::signal(SIGINT, previous_signal_handler));
     return kExitSuccess;
 }
 
@@ -529,7 +529,7 @@ int run_sample_containers_command(CommandArguments arguments) {
     };
     const auto result = sampling::run_sampling_session(configuration, dependencies);
     // Restore the process-wide SIGINT behavior after the bounded session exits.
-    std::signal(SIGINT, previous_signal_handler);
+    static_cast<void>(std::signal(SIGINT, previous_signal_handler));
     if (!result.has_value()) {
         report_runtime_error("Docker container sampling failed", result.error().detail);
         return kExitRuntimeError;

@@ -13,6 +13,8 @@ find_program(MEMOPTIMA_DOCKER_EXECUTABLE NAMES docker)
 option(MEMOPTIMA_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer." OFF)
 option(MEMOPTIMA_ENABLE_GLIBCXX_ASSERTIONS
     "Enable libstdc++ runtime assertions for Debug and CI builds." OFF)
+option(MEMOPTIMA_ENABLE_CLANG_TIDY
+    "Enable the opt-in clang-tidy static-analysis target." OFF)
 option(MEMOPTIMA_BUILD_FUZZERS "Build opt-in Clang libFuzzer targets." OFF)
 
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -141,6 +143,25 @@ if(BUILD_TESTING)
         COMMENT "Formatting C++ sources with clang-format"
         VERBATIM
     )
+
+    if(MEMOPTIMA_ENABLE_CLANG_TIDY)
+        find_program(MEMOPTIMA_CLANG_TIDY_EXECUTABLE NAMES clang-tidy REQUIRED)
+
+        # Analyze translation units rather than headers directly. Included project headers are still
+        # checked in their compiling context, while standalone header diagnostics stay meaningful.
+        file(GLOB_RECURSE MEMOPTIMA_CLANG_TIDY_SOURCES CONFIGURE_DEPENDS
+            "${PROJECT_SOURCE_DIR}/src/*.cpp"
+            "${PROJECT_SOURCE_DIR}/tests/*.cpp"
+        )
+
+        add_custom_target(memoptima_clang_tidy_check
+            COMMAND "${MEMOPTIMA_CLANG_TIDY_EXECUTABLE}"
+                -p "${PROJECT_BINARY_DIR}"
+                ${MEMOPTIMA_CLANG_TIDY_SOURCES}
+            COMMENT "Running clang-tidy static analysis"
+            VERBATIM
+        )
+    endif()
 endif()
 
 # GNUInstallDirs keeps the executable and documentation in standard, prefix-configurable locations.

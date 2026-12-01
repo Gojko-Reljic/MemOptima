@@ -38,6 +38,15 @@
       }
     },
     {
+      "name": "clang-tidy",
+      "displayName": "Clang-Tidy",
+      "description": "Clang Debug analysis build with the opt-in clang-tidy target.",
+      "inherits": "clang-debug",
+      "cacheVariables": {
+        "MEMOPTIMA_ENABLE_CLANG_TIDY": "ON"
+      }
+    },
+    {
       "name": "release",
       "displayName": "Release",
       "description": "Optimized release build with tests.",
@@ -73,6 +82,10 @@
     {
       "name": "clang-debug",
       "configurePreset": "clang-debug"
+    },
+    {
+      "name": "clang-tidy",
+      "configurePreset": "clang-tidy"
     },
     {
       "name": "fuzz",
