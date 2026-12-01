@@ -5,7 +5,8 @@ Checks: >
   bugprone-*,
   cert-*,
   performance-*,
-  concurrency-*
+  concurrency-*,
+  -performance-enum-size
 WarningsAsErrors: ''
 HeaderFilterRegex: '.*/(include|src)/memoptima/.*'
 FormatStyle: file
