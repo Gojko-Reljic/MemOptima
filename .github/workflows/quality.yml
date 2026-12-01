@@ -139,7 +139,7 @@ jobs:
               -p1 \
               -path "${{ github.workspace }}/build/clang-tidy" \
               -clang-tidy-binary /usr/bin/clang-tidy-22 \
-              -iregex '.*\\.(cpp|hpp)$' \
+              -iregex '.*\.(cpp|hpp)$' \
               -warnings-as-errors='*'
 
   release:
