@@ -11,6 +11,8 @@ set(MEMOPTIMA_DOCKER_TEST_IMAGE "alpine:3.24.4" CACHE STRING
 find_program(MEMOPTIMA_DOCKER_EXECUTABLE NAMES docker)
 
 option(MEMOPTIMA_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer." OFF)
+option(MEMOPTIMA_ENABLE_GLIBCXX_ASSERTIONS
+    "Enable libstdc++ runtime assertions for Debug and CI builds." OFF)
 option(MEMOPTIMA_BUILD_FUZZERS "Build opt-in Clang libFuzzer targets." OFF)
 
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -66,6 +68,12 @@ target_compile_options(memoptima_build_options INTERFACE
     -Wpedantic
     -Werror
 )
+
+# libstdc++ assertions catch invalid standard-library preconditions that sanitizers can miss,
+# such as indexing within a vector's allocated capacity but beyond its logical size.
+if(MEMOPTIMA_ENABLE_GLIBCXX_ASSERTIONS)
+    target_compile_definitions(memoptima_build_options INTERFACE _GLIBCXX_ASSERTIONS)
+endif()
 
 # Sanitizers are opt-in so Release builds remain suitable for normal distribution and Valgrind.
 if(MEMOPTIMA_ENABLE_SANITIZERS)

@@ -1355,6 +1355,31 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   or remove independent review entirely (rejected because static analysis cannot assess project
   semantics and architecture).
 
+## ADR-059: Build the quality baseline with independent compilers and reproducible action updates
+
+- **Status:** Accepted
+- **Decision:** Quality CI keeps the existing GCC Debug sanitizer and Release/Valgrind jobs and
+  adds a separate Clang 22 Debug sanitizer job. Debug presets enable libstdc++ runtime assertions
+  through `_GLIBCXX_ASSERTIONS`; Release builds do not enable them. The reusable `clang-debug`
+  CMake configure, build, and test presets make the CI configuration available locally. GitHub
+  Actions are pinned to reviewed commit SHAs, and Dependabot opens weekly pull requests for
+  GitHub Actions updates so pinning does not prevent routine security maintenance.
+- **Reason:** GCC and Clang diagnose different C++ problems and can expose standard-library
+  compatibility issues before a release or fuzzing run. libstdc++ assertions detect invalid
+  standard-library preconditions that address sanitizers may not detect. Commit-SHA action pins
+  prevent an action tag from changing the CI supply chain unexpectedly, while Dependabot keeps
+  those reviewed pins current.
+- **Consequences:** A pull request must pass both GCC and Clang Debug sanitizer checks in addition
+  to the existing Release, format, and CodeQL checks. Developers can reproduce the Clang check
+  with `cmake --preset clang-debug`, `cmake --build --preset clang-debug`, and
+  `ctest --preset clang-debug`. Dependabot update pull requests receive the same required review
+  and quality gates as source changes.
+- **Alternatives considered:** Build only with GCC (rejected because compiler diversity catches
+  different failures); enable `_GLIBCXX_ASSERTIONS` in release binaries (rejected because it is a
+  development and CI diagnostic rather than a distribution policy); keep moving action tags
+  (rejected because a tag can change without review); or pin actions without an update mechanism
+  (rejected because known action updates could remain unreviewed indefinitely).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

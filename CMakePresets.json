@@ -24,7 +24,17 @@
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "MEMOPTIMA_ENABLE_SANITIZERS": "ON"
+        "MEMOPTIMA_ENABLE_SANITIZERS": "ON",
+        "MEMOPTIMA_ENABLE_GLIBCXX_ASSERTIONS": "ON"
+      }
+    },
+    {
+      "name": "clang-debug",
+      "displayName": "Clang Debug",
+      "description": "Clang Debug build with sanitizers, libstdc++ assertions, and tests.",
+      "inherits": "debug",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++"
       }
     },
     {
@@ -61,6 +71,10 @@
       "configurePreset": "release"
     },
     {
+      "name": "clang-debug",
+      "configurePreset": "clang-debug"
+    },
+    {
       "name": "fuzz",
       "configurePreset": "fuzz"
     }
@@ -76,6 +90,13 @@
     {
       "name": "release",
       "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "clang-debug",
+      "configurePreset": "clang-debug",
       "output": {
         "outputOnFailure": true
       }
