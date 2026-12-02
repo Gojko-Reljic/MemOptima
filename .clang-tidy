@@ -8,6 +8,6 @@ Checks: >
   concurrency-*,
   -performance-enum-size
 WarningsAsErrors: ''
-HeaderFilterRegex: '.*/(include|src)/memoptima/.*'
+HeaderFilterRegex: '.*/(include/memoptima|src)/.*'
 FormatStyle: file
 ...
