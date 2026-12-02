@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 
@@ -64,23 +65,24 @@ class MemoryCurrentForecast {
                          std::uint64_t target_memory_bytes) const;
 
   private:
+    struct FittedModel {
+        double growth_bytes_per_second;
+        long double memory_baseline_bytes;
+        long double intercept_offset_bytes;
+        long double latest_offset_seconds;
+        long double time_variance_sum;
+        long double time_memory_covariance_sum;
+    };
+
     friend MemoryCurrentForecast
     fit_memory_current_forecast(std::span<const MemoryCurrentObservation> observations);
     friend class MemoryCurrentForecastAccumulator;
 
-    MemoryCurrentForecast(MemoryCurrentForecastAvailability availability,
-                          std::optional<double> growth_bytes_per_second,
-                          long double memory_baseline_bytes, long double intercept_offset_bytes,
-                          long double latest_offset_seconds, long double time_variance_sum,
-                          long double time_memory_covariance_sum);
+    explicit MemoryCurrentForecast(FittedModel model);
+    explicit MemoryCurrentForecast(MemoryCurrentForecastAvailability unavailable_reason);
 
-    MemoryCurrentForecastAvailability availability_;
-    std::optional<double> growth_bytes_per_second_;
-    long double memory_baseline_bytes_{};
-    long double intercept_offset_bytes_{};
-    long double latest_offset_seconds_{};
-    long double time_variance_sum_{};
-    long double time_memory_covariance_sum_{};
+    // Holds either a complete fitted model or a reason that fitting could not produce one.
+    std::expected<FittedModel, MemoryCurrentForecastAvailability> model_;
 };
 
 class MemoryCurrentForecastAccumulator {
@@ -90,15 +92,20 @@ class MemoryCurrentForecastAccumulator {
     [[nodiscard]] MemoryCurrentForecast finish() const;
 
   private:
-    std::size_t observation_count_{};
-    std::optional<MemoryCurrentForecastAvailability> invalid_series_reason_;
-    std::optional<MemoryCurrentForecastTimePoint> first_captured_at_;
-    std::optional<MemoryCurrentForecastTimePoint> last_captured_at_;
-    std::optional<std::uint64_t> first_current_memory_bytes_;
-    long double mean_time_seconds_{};
-    long double mean_memory_bytes_{};
-    long double time_variance_sum_{};
-    long double time_memory_covariance_sum_{};
+    struct SeriesState {
+        MemoryCurrentForecastTimePoint first_captured_at;
+        std::uint64_t first_current_memory_bytes;
+        MemoryCurrentForecastTimePoint last_captured_at;
+        std::size_t observation_count{};
+        std::optional<MemoryCurrentForecastAvailability> invalid_series_reason;
+        long double mean_time_seconds{};
+        long double mean_memory_bytes{};
+        long double time_variance_sum{};
+        long double time_memory_covariance_sum{};
+    };
+
+    // An empty accumulator has no observations; a populated state contains every series value.
+    std::optional<SeriesState> series_;
 };
 
 // Fits the shared linear memory.current model used by forecasting and forecast evaluation.
