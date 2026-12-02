@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <limits>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -20,8 +21,9 @@ namespace {
     return EvidenceInputError{.code = code, .detail = std::move(detail)};
 }
 
-[[nodiscard]] std::string errno_detail(const std::filesystem::path &path) {
-    return "'" + path.string() + "': " + std::strerror(errno);
+[[nodiscard]] std::string errno_detail(const std::filesystem::path &path, int error_number) {
+    return "'" + path.string() +
+           "': " + std::error_code{error_number, std::generic_category()}.message();
 }
 
 } // namespace
@@ -49,7 +51,8 @@ struct EvidenceInputReaderAccess {
                 std::size_t maximum_line_bytes, std::size_t maximum_total_bytes) {
         struct stat status{};
         if (::fstat(descriptor, &status) == -1) {
-            const std::string detail = errno_detail(display_path);
+            const int status_error = errno;
+            const std::string detail = errno_detail(display_path, status_error);
             (void)::close(descriptor);
             return std::unexpected(error(EvidenceInputErrorCode::input_open_failed, detail));
         }
@@ -99,10 +102,11 @@ open_evidence_input_beneath(const std::filesystem::path &root,
 
     int descriptor = ::open(root.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
     if (descriptor == -1) {
-        const EvidenceInputErrorCode code = errno == ELOOP
+        const int open_error = errno;
+        const EvidenceInputErrorCode code = open_error == ELOOP
                                                 ? EvidenceInputErrorCode::input_is_symbolic_link
                                                 : EvidenceInputErrorCode::input_open_failed;
-        return std::unexpected(error(code, errno_detail(root)));
+        return std::unexpected(error(code, errno_detail(root, open_error)));
     }
 
     for (std::size_t index{}; index < components.size(); ++index) {
@@ -110,12 +114,12 @@ open_evidence_input_beneath(const std::filesystem::path &root,
         const int flags = final_component ? O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK
                                           : O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW;
         const int next_descriptor = ::openat(descriptor, components[index].c_str(), flags);
-        const std::filesystem::path attempted_path = root / relative_path;
         if (next_descriptor == -1) {
-            const EvidenceInputErrorCode code = errno == ELOOP
+            const int open_error = errno;
+            const EvidenceInputErrorCode code = open_error == ELOOP
                                                     ? EvidenceInputErrorCode::input_is_symbolic_link
                                                     : EvidenceInputErrorCode::input_open_failed;
-            const std::string detail = errno_detail(attempted_path);
+            const std::string detail = errno_detail(root / relative_path, open_error);
             (void)::close(descriptor);
             return std::unexpected(error(code, detail));
         }
@@ -141,10 +145,11 @@ EvidenceInputReader::open(const std::filesystem::path &path, std::uint64_t maxim
     // Do not follow links or block on special files before fstat confirms a regular artifact.
     const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     if (descriptor == -1) {
-        const EvidenceInputErrorCode code = errno == ELOOP
+        const int open_error = errno;
+        const EvidenceInputErrorCode code = open_error == ELOOP
                                                 ? EvidenceInputErrorCode::input_is_symbolic_link
                                                 : EvidenceInputErrorCode::input_open_failed;
-        return std::unexpected(error(code, errno_detail(path)));
+        return std::unexpected(error(code, errno_detail(path, open_error)));
     }
 
     return detail::EvidenceInputReaderAccess::make_reader(descriptor, path, limits->first,
