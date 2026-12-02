@@ -169,7 +169,8 @@ class ForecastEvaluationAnalyzer {
     void close_absent_epochs();
     void append_epoch_rows(const Epoch &epoch, ForecastEvaluationStatus epoch_status,
                            std::optional<ForecastEvaluationClosureReason> closure_reason);
-    void summarize(ForecastEvaluationReport &report) const;
+    [[nodiscard]] std::expected<void, ForecastEvaluationAnalyzerError>
+    summarize(ForecastEvaluationReport &report) const;
     State state_{State::between_sessions};
     std::vector<ForecastEvaluationHorizon> horizons_;
     std::uint64_t session_interval_ms_{};

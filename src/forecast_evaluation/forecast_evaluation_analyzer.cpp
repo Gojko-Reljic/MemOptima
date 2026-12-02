@@ -1,5 +1,7 @@
 #include <memoptima/forecast_evaluation/forecast_evaluation_analyzer.hpp>
 
+#include "forecast_evaluation/evaluated_metrics.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -7,6 +9,29 @@
 #include <stdexcept>
 #include <tuple>
 #include <utility>
+
+namespace memoptima::forecast_evaluation::detail {
+
+std::expected<std::optional<EvaluatedMetrics>, ForecastEvaluationAnalyzerError>
+evaluated_metrics(const ForecastEvaluationRow &row) {
+    if (row.status != ForecastEvaluationStatus::evaluated) {
+        return std::optional<EvaluatedMetrics>{};
+    }
+    if (!row.mean_absolute_error_bytes || !row.mean_persistence_absolute_error_bytes ||
+        !row.mean_signed_error_bytes || !row.relative_mean_absolute_error) {
+        return std::unexpected(ForecastEvaluationAnalyzerError{
+            .code = ForecastEvaluationAnalyzerErrorCode::invalid_event_sequence,
+            .detail = "An evaluated forecast row is missing required metrics."});
+    }
+    return EvaluatedMetrics{
+        .mean_absolute_error_bytes = *row.mean_absolute_error_bytes,
+        .mean_persistence_absolute_error_bytes = *row.mean_persistence_absolute_error_bytes,
+        .mean_signed_error_bytes = *row.mean_signed_error_bytes,
+        .relative_mean_absolute_error = *row.relative_mean_absolute_error,
+    };
+}
+
+} // namespace memoptima::forecast_evaluation::detail
 
 namespace memoptima::forecast_evaluation {
 namespace {
@@ -498,7 +523,8 @@ ForecastEvaluationAnalyzer::end_session(const SessionEnd &session) {
     return {};
 }
 
-void ForecastEvaluationAnalyzer::summarize(ForecastEvaluationReport &report) const {
+std::expected<void, ForecastEvaluationAnalyzerError>
+ForecastEvaluationAnalyzer::summarize(ForecastEvaluationReport &report) const {
     for (const auto &row : report.rows) {
         ++report.summary.status_counts[row.status];
         if (row.status == ForecastEvaluationStatus::evaluated)
@@ -516,27 +542,34 @@ void ForecastEvaluationAnalyzer::summarize(ForecastEvaluationReport &report) con
         std::uint64_t persistence_exact_model_exact{};
         std::uint64_t persistence_exact_model_error{};
         for (const auto &row : report.rows) {
-            if (row.horizon != horizon.duration ||
-                row.status != ForecastEvaluationStatus::evaluated) {
+            if (row.horizon != horizon.duration) {
                 continue;
             }
+            const auto metrics = detail::evaluated_metrics(row);
+            if (!metrics) {
+                return std::unexpected(metrics.error());
+            }
+            if (!metrics->has_value()) {
+                continue;
+            }
+            const detail::EvaluatedMetrics &evaluated = metrics->value();
             ++contributing_epochs;
-            model_mae += *row.mean_absolute_error_bytes;
-            persistence_mae += *row.mean_persistence_absolute_error_bytes;
-            bias += *row.mean_signed_error_bytes;
-            relative_mae += *row.relative_mean_absolute_error;
-            if (*row.mean_persistence_absolute_error_bytes == 0.0) {
-                if (*row.mean_absolute_error_bytes == 0.0) {
+            model_mae += evaluated.mean_absolute_error_bytes;
+            persistence_mae += evaluated.mean_persistence_absolute_error_bytes;
+            bias += evaluated.mean_signed_error_bytes;
+            relative_mae += evaluated.relative_mean_absolute_error;
+            if (evaluated.mean_persistence_absolute_error_bytes == 0.0) {
+                if (evaluated.mean_absolute_error_bytes == 0.0) {
                     ++persistence_exact_model_exact;
                 } else {
                     ++persistence_exact_model_error;
                 }
                 continue;
             }
-            const auto ratio =
-                std::max(static_cast<long double>(*row.mean_absolute_error_bytes) /
-                             static_cast<long double>(*row.mean_persistence_absolute_error_bytes),
-                         kMinimumSkillRatio);
+            const auto ratio = std::max(
+                static_cast<long double>(evaluated.mean_absolute_error_bytes) /
+                    static_cast<long double>(evaluated.mean_persistence_absolute_error_bytes),
+                kMinimumSkillRatio);
             log_relative_mae += std::log(ratio);
             ++skill_epochs;
         }
@@ -565,6 +598,7 @@ void ForecastEvaluationAnalyzer::summarize(ForecastEvaluationReport &report) con
         }
         report.summary.horizons.push_back(std::move(summary));
     }
+    return {};
 }
 
 std::expected<ForecastEvaluationReport, ForecastEvaluationAnalyzerError>
@@ -590,7 +624,10 @@ ForecastEvaluationAnalyzer::finish() {
         return std::tuple{row.identity, row.epoch_index,
                           row.horizon.value_or(std::chrono::milliseconds::zero())};
     });
-    summarize(report);
+    const auto summary_result = summarize(report);
+    if (!summary_result) {
+        return std::unexpected(summary_result.error());
+    }
     state_ = State::finished;
     return report;
 }

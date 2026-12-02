@@ -1,5 +1,7 @@
 #include <memoptima/forecast_evaluation/forecast_evaluation_analyzer.hpp>
 
+#include "forecast_evaluation/evaluated_metrics.hpp"
+
 #include <gtest/gtest.h>
 
 #include <array>
@@ -37,6 +39,46 @@ void unavailable_sample(ForecastEvaluationAnalyzer &analyzer, ForecastEvaluation
 void empty_sample(ForecastEvaluationAnalyzer &analyzer, ForecastEvaluationTimePoint time) {
     ASSERT_TRUE(analyzer.begin_sample({.captured_at = time}).has_value());
     ASSERT_TRUE(analyzer.end_sample().has_value());
+}
+
+TEST(ForecastEvaluationMetricsTest, RejectsAnIncompleteEvaluatedRow) {
+    const ForecastEvaluationRow row{
+        .identity = {.container_id = std::string(64U, 'a'), .cgroup_path = "/docker/evaluation"},
+        .epoch_index = 1U,
+        .horizon = 1min,
+        .origin_count = 3U,
+        .status = ForecastEvaluationStatus::evaluated,
+        .underlying_status = std::nullopt,
+        .closure_reason = std::nullopt,
+        .mean_absolute_error_bytes = std::nullopt,
+        .mean_persistence_absolute_error_bytes = std::nullopt,
+        .mean_signed_error_bytes = std::nullopt,
+        .relative_mean_absolute_error = std::nullopt};
+
+    const auto result = detail::evaluated_metrics(row);
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, ForecastEvaluationAnalyzerErrorCode::invalid_event_sequence);
+}
+
+TEST(ForecastEvaluationMetricsTest, IgnoresNonEvaluatedRows) {
+    const ForecastEvaluationRow row{
+        .identity = {.container_id = std::string(64U, 'a'), .cgroup_path = "/docker/evaluation"},
+        .epoch_index = 1U,
+        .horizon = 1min,
+        .origin_count = 0U,
+        .status = ForecastEvaluationStatus::insufficient_origins,
+        .underlying_status = std::nullopt,
+        .closure_reason = std::nullopt,
+        .mean_absolute_error_bytes = std::nullopt,
+        .mean_persistence_absolute_error_bytes = std::nullopt,
+        .mean_signed_error_bytes = std::nullopt,
+        .relative_mean_absolute_error = std::nullopt};
+
+    const auto result = detail::evaluated_metrics(row);
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_FALSE(result->has_value());
 }
 
 TEST(ForecastEvaluationAnalyzerTest, EvaluatesRollingOriginsAtTheConfiguredHorizon) {
