@@ -34,52 +34,69 @@ map_current_memory_availability(const MemoryCurrentForecastAvailability availabi
 } // namespace
 
 void MemoryLimitForecastAccumulator::add(const MemoryLimitObservation &observation) {
-    if (!memory_max_bytes_.has_value()) {
-        memory_max_bytes_ = observation.memory_max_bytes;
-    } else if (observation.memory_max_bytes != *memory_max_bytes_) {
-        memory_max_changed_ = true;
+    if (!series_) {
+        series_ = LimitSeriesState{
+            .memory_max_bytes = observation.memory_max_bytes,
+            .latest_current_memory_bytes = observation.current_memory_bytes,
+        };
+    } else {
+        if (observation.memory_max_bytes != series_->memory_max_bytes) {
+            series_->memory_max_changed = true;
+        }
+        series_->latest_current_memory_bytes = observation.current_memory_bytes;
     }
 
-    latest_current_memory_bytes_ = observation.current_memory_bytes;
     current_memory_accumulator_.add({.captured_at = observation.captured_at,
                                      .current_memory_bytes = observation.current_memory_bytes});
 }
 
 MemoryLimitForecast MemoryLimitForecastAccumulator::finish() const {
     const MemoryCurrentForecast current_memory_forecast = current_memory_accumulator_.finish();
-    if (current_memory_forecast.availability() != MemoryCurrentForecastAvailability::available) {
+    const std::optional<double> growth = current_memory_forecast.growth_bytes_per_second();
+    if (!growth) {
         return unavailable(map_current_memory_availability(current_memory_forecast.availability()));
     }
-    if (memory_max_changed_) {
+    const double growth_bytes_per_second = *growth;
+
+    // A fitted current-memory forecast requires observations, which initialize series_ in add().
+    if (!series_) {
+        return unavailable(MemoryLimitForecastAvailability::numeric_result_unavailable);
+    }
+    const LimitSeriesState &series = *series_;
+
+    if (series.memory_max_changed) {
         return unavailable(MemoryLimitForecastAvailability::unstable_memory_max);
     }
-    if (latest_current_memory_bytes_ >= *memory_max_bytes_) {
+    if (series.latest_current_memory_bytes >= series.memory_max_bytes) {
         return unavailable(MemoryLimitForecastAvailability::already_at_or_above_memory_max);
     }
 
-    const double growth = *current_memory_forecast.growth_bytes_per_second();
-    if (growth <= 0.0) {
-        return unavailable(MemoryLimitForecastAvailability::non_positive_growth, growth);
+    if (growth_bytes_per_second <= 0.0) {
+        return unavailable(MemoryLimitForecastAvailability::non_positive_growth,
+                           growth_bytes_per_second);
     }
 
-    const auto duration = current_memory_forecast.estimate_duration_to(latest_current_memory_bytes_,
-                                                                       *memory_max_bytes_);
+    const auto duration = current_memory_forecast.estimate_duration_to(
+        series.latest_current_memory_bytes, series.memory_max_bytes);
     if (duration.availability == MemoryCurrentDurationAvailability::duration_out_of_range) {
-        return unavailable(MemoryLimitForecastAvailability::time_to_limit_out_of_range, growth);
+        return unavailable(MemoryLimitForecastAvailability::time_to_limit_out_of_range,
+                           growth_bytes_per_second);
     }
     if (duration.availability != MemoryCurrentDurationAvailability::available ||
         !duration.duration_ms) {
-        return unavailable(MemoryLimitForecastAvailability::numeric_result_unavailable, growth);
+        return unavailable(MemoryLimitForecastAvailability::numeric_result_unavailable,
+                           growth_bytes_per_second);
     }
     constexpr auto kMaximumOperationalDurationMilliseconds =
         static_cast<std::uint64_t>(std::numeric_limits<std::chrono::milliseconds::rep>::max());
     if (*duration.duration_ms > kMaximumOperationalDurationMilliseconds) {
-        return unavailable(MemoryLimitForecastAvailability::time_to_limit_out_of_range, growth);
+        return unavailable(MemoryLimitForecastAvailability::time_to_limit_out_of_range,
+                           growth_bytes_per_second);
     }
 
     return {
         .availability = MemoryLimitForecastAvailability::available,
-        .growth_bytes_per_second = growth,
+        .growth_bytes_per_second = growth_bytes_per_second,
         .estimated_time_to_memory_max =
             std::chrono::milliseconds{
                 static_cast<std::chrono::milliseconds::rep>(*duration.duration_ms)},

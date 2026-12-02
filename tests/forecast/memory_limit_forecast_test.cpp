@@ -42,6 +42,14 @@ TEST(MemoryLimitForecast, RejectsInsufficientObservationsAndShortWindows) {
               MemoryLimitForecastAvailability::insufficient_observation_window);
 }
 
+TEST(MemoryLimitForecast, RejectsAnEmptyAccumulatorAsHavingInsufficientObservations) {
+    const MemoryLimitForecast forecast = MemoryLimitForecastAccumulator{}.finish();
+
+    EXPECT_EQ(forecast.availability, MemoryLimitForecastAvailability::insufficient_observations);
+    EXPECT_FALSE(forecast.growth_bytes_per_second.has_value());
+    EXPECT_FALSE(forecast.estimated_time_to_memory_max.has_value());
+}
+
 TEST(MemoryLimitForecast, RejectsUnstableOrInvalidTimeSeries) {
     const std::array unstable_limit{observation(0, 1'000), observation(10, 1'500, 4'000),
                                     observation(20, 2'000)};
@@ -51,6 +59,14 @@ TEST(MemoryLimitForecast, RejectsUnstableOrInvalidTimeSeries) {
     EXPECT_EQ(forecast_memory_limit(unstable_limit).availability,
               MemoryLimitForecastAvailability::unstable_memory_max);
     EXPECT_EQ(forecast_memory_limit(unordered_time).availability,
+              MemoryLimitForecastAvailability::non_increasing_timestamps);
+}
+
+TEST(MemoryLimitForecast, PrioritizesAnInvalidTimeSeriesOverAnUnstableMemoryLimit) {
+    const std::array observations{observation(0, 1'000, 3'000), observation(20, 1'500, 4'000),
+                                  observation(10, 2'000, 3'000)};
+
+    EXPECT_EQ(forecast_memory_limit(observations).availability,
               MemoryLimitForecastAvailability::non_increasing_timestamps);
 }
 
