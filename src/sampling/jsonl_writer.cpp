@@ -3,10 +3,10 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <fcntl.h>
 #include <limits>
 #include <string>
+#include <system_error>
 #include <utility>
 
 #include <sys/stat.h>
@@ -20,8 +20,9 @@ namespace {
     return SamplingJsonlWriterError{.code = code, .detail = std::move(detail)};
 }
 
-[[nodiscard]] std::string errno_detail(const std::filesystem::path &path) {
-    return "'" + path.string() + "': " + std::strerror(errno);
+[[nodiscard]] std::string errno_detail(const std::filesystem::path &path, int error_number) {
+    return "'" + path.string() +
+           "': " + std::error_code{error_number, std::generic_category()}.message();
 }
 
 [[nodiscard]] bool contains_line_break(std::string_view record) noexcept {
@@ -48,14 +49,16 @@ SamplingJsonlWriter::create(const std::filesystem::path &output_path) {
     const int descriptor =
         ::open(output_path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR);
     if (descriptor == -1) {
+        const int open_error = errno;
         const SamplingJsonlWriterErrorCode code =
-            errno == EEXIST ? SamplingJsonlWriterErrorCode::output_already_exists
-                            : SamplingJsonlWriterErrorCode::output_open_failed;
-        return std::unexpected(error(code, errno_detail(output_path)));
+            open_error == EEXIST ? SamplingJsonlWriterErrorCode::output_already_exists
+                                 : SamplingJsonlWriterErrorCode::output_open_failed;
+        return std::unexpected(error(code, errno_detail(output_path, open_error)));
     }
 
     if (::fchmod(descriptor, S_IRUSR | S_IWUSR) == -1) {
-        const std::string detail = errno_detail(output_path);
+        const int chmod_error = errno;
+        const std::string detail = errno_detail(output_path, chmod_error);
         (void)::close(descriptor);
         (void)::unlink(output_path.c_str());
         return std::unexpected(
@@ -64,7 +67,8 @@ SamplingJsonlWriter::create(const std::filesystem::path &output_path) {
 
     std::FILE *stream = ::fdopen(descriptor, "w");
     if (stream == nullptr) {
-        const std::string detail = errno_detail(output_path);
+        const int fdopen_error = errno;
+        const std::string detail = errno_detail(output_path, fdopen_error);
         (void)::close(descriptor);
         (void)::unlink(output_path.c_str());
         return std::unexpected(error(SamplingJsonlWriterErrorCode::output_open_failed, detail));

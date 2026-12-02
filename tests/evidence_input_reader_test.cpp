@@ -169,5 +169,19 @@ TEST_F(EvidenceInputReaderTest, RejectsANulByteInADescriptorRelativePathComponen
     EXPECT_EQ(reader.error().detail, "The artifact path contains an unsafe component.");
 }
 
+TEST_F(EvidenceInputReaderTest, RejectsASymbolicLinkInADescriptorRelativePath) {
+    const std::filesystem::path nested_directory = path("nested");
+    const std::filesystem::path target = path("target.jsonl");
+    ASSERT_TRUE(std::filesystem::create_directory(nested_directory));
+    write_file(target, "{}\n");
+    std::filesystem::create_symlink(target, nested_directory / "evidence.jsonl");
+
+    const auto reader = detail::open_evidence_input_beneath(
+        path(""), std::filesystem::path{"nested/evidence.jsonl"}, 1024U, 1024U);
+
+    ASSERT_FALSE(reader.has_value());
+    EXPECT_EQ(reader.error().code, EvidenceInputErrorCode::input_is_symbolic_link);
+}
+
 } // namespace
 } // namespace memoptima
