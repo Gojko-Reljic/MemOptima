@@ -155,18 +155,19 @@ void ForecastEvaluationAnalyzer::update_holdouts(Epoch &epoch, std::uint64_t cur
             }
             const Holdout candidate{.captured_at = sample_time_,
                                     .actual_memory_bytes = current_memory_bytes};
-            if (!origin.holdouts[index]) {
-                origin.holdouts[index] = candidate;
+            std::optional<Holdout> &holdout = origin.holdouts[index];
+            if (!holdout) {
+                holdout = candidate;
                 continue;
             }
-            const auto previous_distance = absolute_duration(
-                (origin.holdouts[index]->captured_at - origin.captured_at) - horizon);
+            const auto previous_distance =
+                absolute_duration((holdout->captured_at - origin.captured_at) - horizon);
             const auto candidate_distance =
                 absolute_duration((candidate.captured_at - origin.captured_at) - horizon);
             if (candidate_distance < previous_distance ||
                 (candidate_distance == previous_distance &&
-                 candidate.captured_at < origin.holdouts[index]->captured_at)) {
-                origin.holdouts[index] = candidate;
+                 candidate.captured_at < holdout->captured_at)) {
+                holdout = candidate;
             }
         }
     }
@@ -252,20 +253,22 @@ void ForecastEvaluationAnalyzer::append_epoch_rows(
         long double relative_denominator{};
         bool numeric_failure{};
         for (const auto &origin : epoch.origins) {
-            if (!origin.holdouts[index]) {
+            const std::optional<Holdout> &holdout = origin.holdouts[index];
+            if (!holdout) {
                 continue;
             }
-            const auto projection = origin.model.project_after(
-                elapsed(origin.captured_at, origin.holdouts[index]->captured_at));
-            if (projection.availability !=
-                    forecast::MemoryCurrentProjectionAvailability::available ||
-                !projection.current_memory_bytes) {
+            const auto projection =
+                origin.model.project_after(elapsed(origin.captured_at, holdout->captured_at));
+            const std::optional<std::uint64_t> projected_memory_bytes =
+                projection.current_memory_bytes;
+            if (!projected_memory_bytes ||
+                projection.availability !=
+                    forecast::MemoryCurrentProjectionAvailability::available) {
                 numeric_failure = true;
                 continue;
             }
-            const auto predicted = static_cast<long double>(*projection.current_memory_bytes);
-            const auto actual =
-                static_cast<long double>(origin.holdouts[index]->actual_memory_bytes);
+            const auto predicted = static_cast<long double>(*projected_memory_bytes);
+            const auto actual = static_cast<long double>(holdout->actual_memory_bytes);
             absolute_error += std::abs(predicted - actual);
             persistence_error +=
                 std::abs(static_cast<long double>(origin.current_memory_bytes) - actual);
