@@ -139,12 +139,15 @@ class ForecastEvaluationAnalyzer {
         forecast::MemoryCurrentForecast model = forecast::fit_memory_current_forecast({});
         std::vector<std::optional<Holdout>> holdouts;
     };
+    struct ObservedRange {
+        ForecastEvaluationTimePoint first;
+        ForecastEvaluationTimePoint latest;
+    };
     struct Epoch {
         ContainerIdentity identity;
         std::uint32_t index{};
         forecast::MemoryCurrentForecastAccumulator history;
-        std::optional<ForecastEvaluationTimePoint> first_time;
-        std::optional<ForecastEvaluationTimePoint> latest_time;
+        ObservedRange range;
         std::uint64_t observation_count{};
         std::uint64_t candidate_count{};
         std::uint64_t decimation_stride{1U};
@@ -155,7 +158,7 @@ class ForecastEvaluationAnalyzer {
     struct UnavailableEpoch {
         std::optional<std::uint32_t> pending_row_index;
     };
-    void start_epoch(const Observation &observation);
+    void start_epoch(const ContainerIdentity &identity, std::uint64_t current_memory_bytes);
     void append_observation(Epoch &epoch, std::uint64_t current_memory_bytes);
     void update_holdouts(Epoch &epoch, std::uint64_t current_memory_bytes);
     void retain_origin_if_eligible(Epoch &epoch, std::uint64_t current_memory_bytes);
@@ -166,7 +169,8 @@ class ForecastEvaluationAnalyzer {
     void close_absent_epochs();
     void append_epoch_rows(const Epoch &epoch, ForecastEvaluationStatus epoch_status,
                            std::optional<ForecastEvaluationClosureReason> closure_reason);
-    void summarize(ForecastEvaluationReport &report) const;
+    [[nodiscard]] std::expected<void, ForecastEvaluationAnalyzerError>
+    summarize(ForecastEvaluationReport &report) const;
     State state_{State::between_sessions};
     std::vector<ForecastEvaluationHorizon> horizons_;
     std::uint64_t session_interval_ms_{};

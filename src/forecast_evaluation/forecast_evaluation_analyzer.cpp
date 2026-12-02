@@ -1,5 +1,7 @@
 #include <memoptima/forecast_evaluation/forecast_evaluation_analyzer.hpp>
 
+#include "forecast_evaluation/evaluated_metrics.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -7,6 +9,29 @@
 #include <stdexcept>
 #include <tuple>
 #include <utility>
+
+namespace memoptima::forecast_evaluation::detail {
+
+std::expected<std::optional<EvaluatedMetrics>, ForecastEvaluationAnalyzerError>
+evaluated_metrics(const ForecastEvaluationRow &row) {
+    if (row.status != ForecastEvaluationStatus::evaluated) {
+        return std::optional<EvaluatedMetrics>{};
+    }
+    if (!row.mean_absolute_error_bytes || !row.mean_persistence_absolute_error_bytes ||
+        !row.mean_signed_error_bytes || !row.relative_mean_absolute_error) {
+        return std::unexpected(ForecastEvaluationAnalyzerError{
+            .code = ForecastEvaluationAnalyzerErrorCode::invalid_event_sequence,
+            .detail = "An evaluated forecast row is missing required metrics."});
+    }
+    return EvaluatedMetrics{
+        .mean_absolute_error_bytes = *row.mean_absolute_error_bytes,
+        .mean_persistence_absolute_error_bytes = *row.mean_persistence_absolute_error_bytes,
+        .mean_signed_error_bytes = *row.mean_signed_error_bytes,
+        .relative_mean_absolute_error = *row.relative_mean_absolute_error,
+    };
+}
+
+} // namespace memoptima::forecast_evaluation::detail
 
 namespace memoptima::forecast_evaluation {
 namespace {
@@ -112,13 +137,13 @@ ForecastEvaluationAnalyzer::begin_sample(const SampleStart &sample) {
     return {};
 }
 
-void ForecastEvaluationAnalyzer::start_epoch(const Observation &observation) {
-    const auto [next, inserted] = next_epoch_indices_.try_emplace(observation.identity, 1U);
-    Epoch epoch{.identity = observation.identity,
+void ForecastEvaluationAnalyzer::start_epoch(const ContainerIdentity &identity,
+                                             const std::uint64_t current_memory_bytes) {
+    const auto [next, inserted] = next_epoch_indices_.try_emplace(identity, 1U);
+    Epoch epoch{.identity = identity,
                 .index = next->second,
                 .history = {},
-                .first_time = std::nullopt,
-                .latest_time = std::nullopt,
+                .range = {.first = sample_time_, .latest = sample_time_},
                 .observation_count = 0U,
                 .candidate_count = 0U,
                 .decimation_stride = 1U,
@@ -126,17 +151,14 @@ void ForecastEvaluationAnalyzer::start_epoch(const Observation &observation) {
                 .observed_in_session = false,
                 .origins = {}};
     ++next->second;
-    append_observation(epoch, *observation.current_memory_bytes);
+    append_observation(epoch, current_memory_bytes);
     active_epochs_.emplace(epoch.identity, std::move(epoch));
 }
 
 void ForecastEvaluationAnalyzer::append_observation(Epoch &epoch,
                                                     std::uint64_t current_memory_bytes) {
     epoch.history.add({.captured_at = sample_time_, .current_memory_bytes = current_memory_bytes});
-    if (!epoch.first_time) {
-        epoch.first_time = sample_time_;
-    }
-    epoch.latest_time = sample_time_;
+    epoch.range.latest = sample_time_;
     ++epoch.observation_count;
 }
 
@@ -158,18 +180,19 @@ void ForecastEvaluationAnalyzer::update_holdouts(Epoch &epoch, std::uint64_t cur
             }
             const Holdout candidate{.captured_at = sample_time_,
                                     .actual_memory_bytes = current_memory_bytes};
-            if (!origin.holdouts[index]) {
-                origin.holdouts[index] = candidate;
+            std::optional<Holdout> &holdout = origin.holdouts[index];
+            if (!holdout) {
+                holdout = candidate;
                 continue;
             }
-            const auto previous_distance = absolute_duration(
-                (origin.holdouts[index]->captured_at - origin.captured_at) - horizon);
+            const auto previous_distance =
+                absolute_duration((holdout->captured_at - origin.captured_at) - horizon);
             const auto candidate_distance =
                 absolute_duration((candidate.captured_at - origin.captured_at) - horizon);
             if (candidate_distance < previous_distance ||
                 (candidate_distance == previous_distance &&
-                 candidate.captured_at < origin.holdouts[index]->captured_at)) {
-                origin.holdouts[index] = candidate;
+                 candidate.captured_at < holdout->captured_at)) {
+                holdout = candidate;
             }
         }
     }
@@ -186,9 +209,8 @@ void ForecastEvaluationAnalyzer::decimate_origins(Epoch &epoch) {
 
 void ForecastEvaluationAnalyzer::retain_origin_if_eligible(Epoch &epoch,
                                                            std::uint64_t current_memory_bytes) {
-    if (epoch.observation_count < kMinimumHistoryObservations || !epoch.first_time ||
-        !epoch.latest_time ||
-        elapsed(*epoch.first_time, *epoch.latest_time) < kMinimumHistoryWindow) {
+    if (epoch.observation_count < kMinimumHistoryObservations ||
+        elapsed(epoch.range.first, epoch.range.latest) < kMinimumHistoryWindow) {
         return;
     }
     const auto candidate_index = epoch.candidate_count++;
@@ -256,20 +278,22 @@ void ForecastEvaluationAnalyzer::append_epoch_rows(
         long double relative_denominator{};
         bool numeric_failure{};
         for (const auto &origin : epoch.origins) {
-            if (!origin.holdouts[index]) {
+            const std::optional<Holdout> &holdout = origin.holdouts[index];
+            if (!holdout) {
                 continue;
             }
-            const auto projection = origin.model.project_after(
-                elapsed(origin.captured_at, origin.holdouts[index]->captured_at));
-            if (projection.availability !=
-                    forecast::MemoryCurrentProjectionAvailability::available ||
-                !projection.current_memory_bytes) {
+            const auto projection =
+                origin.model.project_after(elapsed(origin.captured_at, holdout->captured_at));
+            const std::optional<std::uint64_t> projected_memory_bytes =
+                projection.current_memory_bytes;
+            if (!projected_memory_bytes ||
+                projection.availability !=
+                    forecast::MemoryCurrentProjectionAvailability::available) {
                 numeric_failure = true;
                 continue;
             }
-            const auto predicted = static_cast<long double>(*projection.current_memory_bytes);
-            const auto actual =
-                static_cast<long double>(origin.holdouts[index]->actual_memory_bytes);
+            const auto predicted = static_cast<long double>(*projected_memory_bytes);
+            const auto actual = static_cast<long double>(holdout->actual_memory_bytes);
             absolute_error += std::abs(predicted - actual);
             persistence_error +=
                 std::abs(static_cast<long double>(origin.current_memory_bytes) - actual);
@@ -310,8 +334,7 @@ void ForecastEvaluationAnalyzer::close_epoch(
     }
     const auto status = epoch.observation_count < kMinimumHistoryObservations
                             ? ForecastEvaluationStatus::insufficient_observations
-                        : (!epoch.first_time || !epoch.latest_time ||
-                           elapsed(*epoch.first_time, *epoch.latest_time) < kMinimumHistoryWindow)
+                        : elapsed(epoch.range.first, epoch.range.latest) < kMinimumHistoryWindow
                             ? ForecastEvaluationStatus::insufficient_observation_window
                             : ForecastEvaluationStatus::evaluated;
     append_epoch_rows(epoch, status, closure_reason);
@@ -384,6 +407,7 @@ ForecastEvaluationAnalyzer::observe(const Observation &observation) {
             }
             return {};
         }
+        const std::uint64_t current_memory_bytes = *observation.current_memory_bytes;
         if (const auto unavailable = unavailable_epochs_.find(observation.identity);
             unavailable != unavailable_epochs_.end()) {
             close_unavailable_epoch(unavailable->first, std::move(unavailable->second));
@@ -395,23 +419,23 @@ ForecastEvaluationAnalyzer::observe(const Observation &observation) {
                     .code = ForecastEvaluationAnalyzerErrorCode::resource_limit_exceeded,
                     .detail = "The active epoch limit of 1024 was reached."});
             }
-            start_epoch(observation);
+            start_epoch(observation.identity, current_memory_bytes);
             active_epochs_.find(observation.identity)->second.observed_in_session = true;
             return {};
         }
         auto &epoch = active->second;
         epoch.observed_in_session = true;
-        if (sample_time_ <= *epoch.latest_time) {
+        if (sample_time_ <= epoch.range.latest) {
             close_epoch(std::move(epoch),
                         ForecastEvaluationClosureReason::non_increasing_timestamps);
             active_epochs_.erase(active);
-            start_epoch(observation);
+            start_epoch(observation.identity, current_memory_bytes);
             active_epochs_.find(observation.identity)->second.observed_in_session = true;
             return {};
         }
-        update_holdouts(epoch, *observation.current_memory_bytes);
-        append_observation(epoch, *observation.current_memory_bytes);
-        retain_origin_if_eligible(epoch, *observation.current_memory_bytes);
+        update_holdouts(epoch, current_memory_bytes);
+        append_observation(epoch, current_memory_bytes);
+        retain_origin_if_eligible(epoch, current_memory_bytes);
         return {};
     } catch (const std::length_error &error) {
         return std::unexpected(ForecastEvaluationAnalyzerError{
@@ -499,7 +523,8 @@ ForecastEvaluationAnalyzer::end_session(const SessionEnd &session) {
     return {};
 }
 
-void ForecastEvaluationAnalyzer::summarize(ForecastEvaluationReport &report) const {
+std::expected<void, ForecastEvaluationAnalyzerError>
+ForecastEvaluationAnalyzer::summarize(ForecastEvaluationReport &report) const {
     for (const auto &row : report.rows) {
         ++report.summary.status_counts[row.status];
         if (row.status == ForecastEvaluationStatus::evaluated)
@@ -517,27 +542,34 @@ void ForecastEvaluationAnalyzer::summarize(ForecastEvaluationReport &report) con
         std::uint64_t persistence_exact_model_exact{};
         std::uint64_t persistence_exact_model_error{};
         for (const auto &row : report.rows) {
-            if (row.horizon != horizon.duration ||
-                row.status != ForecastEvaluationStatus::evaluated) {
+            if (row.horizon != horizon.duration) {
                 continue;
             }
+            const auto metrics = detail::evaluated_metrics(row);
+            if (!metrics) {
+                return std::unexpected(metrics.error());
+            }
+            if (!metrics->has_value()) {
+                continue;
+            }
+            const detail::EvaluatedMetrics &evaluated = metrics->value();
             ++contributing_epochs;
-            model_mae += *row.mean_absolute_error_bytes;
-            persistence_mae += *row.mean_persistence_absolute_error_bytes;
-            bias += *row.mean_signed_error_bytes;
-            relative_mae += *row.relative_mean_absolute_error;
-            if (*row.mean_persistence_absolute_error_bytes == 0.0) {
-                if (*row.mean_absolute_error_bytes == 0.0) {
+            model_mae += evaluated.mean_absolute_error_bytes;
+            persistence_mae += evaluated.mean_persistence_absolute_error_bytes;
+            bias += evaluated.mean_signed_error_bytes;
+            relative_mae += evaluated.relative_mean_absolute_error;
+            if (evaluated.mean_persistence_absolute_error_bytes == 0.0) {
+                if (evaluated.mean_absolute_error_bytes == 0.0) {
                     ++persistence_exact_model_exact;
                 } else {
                     ++persistence_exact_model_error;
                 }
                 continue;
             }
-            const auto ratio =
-                std::max(static_cast<long double>(*row.mean_absolute_error_bytes) /
-                             static_cast<long double>(*row.mean_persistence_absolute_error_bytes),
-                         kMinimumSkillRatio);
+            const auto ratio = std::max(
+                static_cast<long double>(evaluated.mean_absolute_error_bytes) /
+                    static_cast<long double>(evaluated.mean_persistence_absolute_error_bytes),
+                kMinimumSkillRatio);
             log_relative_mae += std::log(ratio);
             ++skill_epochs;
         }
@@ -566,6 +598,7 @@ void ForecastEvaluationAnalyzer::summarize(ForecastEvaluationReport &report) con
         }
         report.summary.horizons.push_back(std::move(summary));
     }
+    return {};
 }
 
 std::expected<ForecastEvaluationReport, ForecastEvaluationAnalyzerError>
@@ -591,7 +624,10 @@ ForecastEvaluationAnalyzer::finish() {
         return std::tuple{row.identity, row.epoch_index,
                           row.horizon.value_or(std::chrono::milliseconds::zero())};
     });
-    summarize(report);
+    const auto summary_result = summarize(report);
+    if (!summary_result) {
+        return std::unexpected(summary_result.error());
+    }
     state_ = State::finished;
     return report;
 }
