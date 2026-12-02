@@ -46,6 +46,24 @@ TEST(MemoryCurrentForecast, RequiresSufficientOrderedHistory) {
               MemoryCurrentForecastAvailability::non_increasing_timestamps);
 }
 
+TEST(MemoryCurrentForecast, RepresentsAnEmptyAccumulatorAsUnavailable) {
+    MemoryCurrentForecastAccumulator accumulator;
+
+    const auto forecast = accumulator.finish();
+
+    EXPECT_EQ(forecast.availability(),
+              MemoryCurrentForecastAvailability::insufficient_observations);
+    EXPECT_FALSE(forecast.growth_bytes_per_second().has_value());
+
+    const auto projection = forecast.project_after(std::chrono::seconds{1});
+    EXPECT_EQ(projection.availability, MemoryCurrentProjectionAvailability::forecast_unavailable);
+    EXPECT_FALSE(projection.current_memory_bytes.has_value());
+
+    const auto duration = forecast.estimate_duration_to(1U, 2U);
+    EXPECT_EQ(duration.availability, MemoryCurrentDurationAvailability::forecast_unavailable);
+    EXPECT_FALSE(duration.duration_ms.has_value());
+}
+
 TEST(MemoryCurrentForecast, ClampsNegativeProjectionAndRoundsToBytes) {
     const std::array falling{observation(0, 200U), observation(10, 100U), observation(20, 0U)};
 
