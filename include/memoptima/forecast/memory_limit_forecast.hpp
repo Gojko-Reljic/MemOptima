@@ -41,9 +41,13 @@ class MemoryLimitForecastAccumulator {
     [[nodiscard]] MemoryLimitForecast finish() const;
 
   private:
-    std::optional<std::uint64_t> memory_max_bytes_;
-    bool memory_max_changed_{};
-    std::uint64_t latest_current_memory_bytes_{};
+    struct LimitSeriesState {
+        std::uint64_t memory_max_bytes;
+        std::uint64_t latest_current_memory_bytes;
+        bool memory_max_changed{};
+    };
+
+    std::optional<LimitSeriesState> series_;
     MemoryCurrentForecastAccumulator current_memory_accumulator_;
 };
 
