@@ -18,10 +18,10 @@ TEST(StrictJsonParser, RejectsTopLevelDuplicateKey) {
     const auto parsed = parse_strict_json(R"({"record_type":"sample","record_type":"sample"})");
 
     ASSERT_FALSE(parsed.has_value());
-    EXPECT_EQ(parsed.error().kind, StrictJsonErrorKind::duplicate_key);
-    ASSERT_TRUE(parsed.error().duplicate.has_value());
-    EXPECT_EQ(parsed.error().duplicate->object_path, "$");
-    EXPECT_EQ(parsed.error().duplicate->key, "record_type");
+    const auto *duplicate = std::get_if<StrictJsonDuplicateKey>(&parsed.error());
+    ASSERT_NE(duplicate, nullptr);
+    EXPECT_EQ(duplicate->object_path, "$");
+    EXPECT_EQ(duplicate->key, "record_type");
 }
 
 TEST(StrictJsonParser, RejectsNestedDuplicateKeyWithArrayPath) {
@@ -29,19 +29,19 @@ TEST(StrictJsonParser, RejectsNestedDuplicateKeyWithArrayPath) {
         R"({"containers":[{"memory":{"current_bytes":"1","current_bytes":"2"}}]})");
 
     ASSERT_FALSE(parsed.has_value());
-    EXPECT_EQ(parsed.error().kind, StrictJsonErrorKind::duplicate_key);
-    ASSERT_TRUE(parsed.error().duplicate.has_value());
-    EXPECT_EQ(parsed.error().duplicate->object_path, "$.containers[0].memory");
-    EXPECT_EQ(parsed.error().duplicate->key, "current_bytes");
+    const auto *duplicate = std::get_if<StrictJsonDuplicateKey>(&parsed.error());
+    ASSERT_NE(duplicate, nullptr);
+    EXPECT_EQ(duplicate->object_path, "$.containers[0].memory");
+    EXPECT_EQ(duplicate->key, "current_bytes");
 }
 
 TEST(StrictJsonParser, DetectsDuplicatesAfterJsonEscapeDecoding) {
     const auto parsed = parse_strict_json(R"({"a":1,"\u0061":2})");
 
     ASSERT_FALSE(parsed.has_value());
-    EXPECT_EQ(parsed.error().kind, StrictJsonErrorKind::duplicate_key);
-    ASSERT_TRUE(parsed.error().duplicate.has_value());
-    EXPECT_EQ(parsed.error().duplicate->key, "a");
+    const auto *duplicate = std::get_if<StrictJsonDuplicateKey>(&parsed.error());
+    ASSERT_NE(duplicate, nullptr);
+    EXPECT_EQ(duplicate->key, "a");
 }
 
 TEST(StrictJsonParser, DoesNotTreatKeysInSeparateObjectsAsDuplicates) {
@@ -62,17 +62,19 @@ TEST(StrictJsonParser, UsesUnambiguousPathsForNonIdentifierKeys) {
 
     ASSERT_FALSE(dotted.has_value());
     ASSERT_FALSE(empty.has_value());
-    ASSERT_TRUE(dotted.error().duplicate.has_value());
-    ASSERT_TRUE(empty.error().duplicate.has_value());
-    EXPECT_EQ(dotted.error().duplicate->object_path, R"($["a.b"])");
-    EXPECT_EQ(empty.error().duplicate->object_path, R"($[""])");
+    const auto *dotted_duplicate = std::get_if<StrictJsonDuplicateKey>(&dotted.error());
+    const auto *empty_duplicate = std::get_if<StrictJsonDuplicateKey>(&empty.error());
+    ASSERT_NE(dotted_duplicate, nullptr);
+    ASSERT_NE(empty_duplicate, nullptr);
+    EXPECT_EQ(dotted_duplicate->object_path, R"($["a.b"])");
+    EXPECT_EQ(empty_duplicate->object_path, R"($[""])");
 }
 
 TEST(StrictJsonParser, GivesInvalidJsonPrecedenceOverDuplicateKey) {
     const auto parsed = parse_strict_json(R"({"a":1,"a":2)");
 
     ASSERT_FALSE(parsed.has_value());
-    EXPECT_EQ(parsed.error().kind, StrictJsonErrorKind::invalid_json);
+    EXPECT_TRUE(std::holds_alternative<StrictJsonInvalidJson>(parsed.error()));
 }
 
 TEST(StrictJsonParser, AllowsExactlyMaximumNestingDepth) {
@@ -89,7 +91,7 @@ TEST(StrictJsonParser, RejectsNestingBeyondMaximumDepth) {
     const auto parsed = parse_strict_json(input + "0" + closing);
 
     ASSERT_FALSE(parsed.has_value());
-    EXPECT_EQ(parsed.error().kind, StrictJsonErrorKind::nesting_too_deep);
+    EXPECT_TRUE(std::holds_alternative<StrictJsonNestingTooDeep>(parsed.error()));
 }
 
 TEST(StrictJsonParser, IgnoresBracketsWithinStringsDuringNestingPrescan) {
@@ -103,7 +105,7 @@ TEST(StrictJsonParser, GivesNestingLimitPrecedenceOverInvalidJson) {
     const auto parsed = parse_strict_json(input);
 
     ASSERT_FALSE(parsed.has_value());
-    EXPECT_EQ(parsed.error().kind, StrictJsonErrorKind::nesting_too_deep);
+    EXPECT_TRUE(std::holds_alternative<StrictJsonNestingTooDeep>(parsed.error()));
 }
 
 } // namespace

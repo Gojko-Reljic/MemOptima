@@ -173,18 +173,23 @@ std::expected<TrendManifest, TrendManifestParseError>
 parse_trend_manifest(std::string_view text, const std::filesystem::path &directory) {
     auto parsed_json = detail::parse_strict_json(text);
     if (!parsed_json.has_value()) {
-        if (parsed_json.error().kind == detail::StrictJsonErrorKind::nesting_too_deep) {
-            return parse_error(TrendManifestParseErrorCode::nesting_too_deep, "$",
-                               "The JSON value exceeds the maximum nesting depth of 64.");
-        }
-        if (parsed_json.error().kind == detail::StrictJsonErrorKind::duplicate_key) {
-            const auto &duplicate = *parsed_json.error().duplicate;
-            return parse_error(TrendManifestParseErrorCode::duplicate_key,
-                               detail::append_json_member(duplicate.object_path, duplicate.key),
-                               "The key occurs more than once in this object.");
-        }
-        return parse_error(TrendManifestParseErrorCode::invalid_json, "$",
-                           "The manifest is not valid JSON.");
+        return std::visit(
+            detail::Overloaded{
+                [&](const detail::StrictJsonNestingTooDeep &) {
+                    return parse_error(TrendManifestParseErrorCode::nesting_too_deep, "$",
+                                       "The JSON value exceeds the maximum nesting depth of 64.");
+                },
+                [&](const detail::StrictJsonInvalidJson &) {
+                    return parse_error(TrendManifestParseErrorCode::invalid_json, "$",
+                                       "The manifest is not valid JSON.");
+                },
+                [&](const detail::StrictJsonDuplicateKey &duplicate) {
+                    return parse_error(
+                        TrendManifestParseErrorCode::duplicate_key,
+                        detail::append_json_member(duplicate.object_path, duplicate.key),
+                        "The key occurs more than once in this object.");
+                }},
+            parsed_json.error());
     }
     const Json parsed = std::move(*parsed_json);
     if (!parsed.is_object()) {

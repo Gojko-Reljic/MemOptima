@@ -246,19 +246,23 @@ std::expected<ParsedEvidenceRecord, std::vector<EvidenceValidationError>>
 parse_evidence_record(std::string_view line, std::uint64_t line_number) {
     auto parsed_json = detail::parse_strict_json(line);
     if (!parsed_json.has_value()) {
-        if (parsed_json.error().kind == detail::StrictJsonErrorKind::nesting_too_deep) {
-            return error(line_number, "$", EvidenceValidationErrorCode::nesting_too_deep,
-                         "The JSON value exceeds the maximum nesting depth of 64.");
-        }
-        if (parsed_json.error().kind == detail::StrictJsonErrorKind::duplicate_key) {
-            const auto &duplicate = *parsed_json.error().duplicate;
-            return error(line_number,
-                         detail::append_json_member(duplicate.object_path, duplicate.key),
-                         EvidenceValidationErrorCode::duplicate_key,
-                         "The key occurs more than once in this object.");
-        }
-        return error(line_number, "$", EvidenceValidationErrorCode::invalid_json,
-                     "The line is not valid JSON.");
+        return std::visit(
+            detail::Overloaded{
+                [&](const detail::StrictJsonNestingTooDeep &) {
+                    return error(line_number, "$", EvidenceValidationErrorCode::nesting_too_deep,
+                                 "The JSON value exceeds the maximum nesting depth of 64.");
+                },
+                [&](const detail::StrictJsonInvalidJson &) {
+                    return error(line_number, "$", EvidenceValidationErrorCode::invalid_json,
+                                 "The line is not valid JSON.");
+                },
+                [&](const detail::StrictJsonDuplicateKey &duplicate) {
+                    return error(line_number,
+                                 detail::append_json_member(duplicate.object_path, duplicate.key),
+                                 EvidenceValidationErrorCode::duplicate_key,
+                                 "The key occurs more than once in this object.");
+                }},
+            parsed_json.error());
     }
     const Json value = std::move(*parsed_json);
     if (!value.is_object()) {
