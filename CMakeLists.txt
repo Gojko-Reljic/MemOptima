@@ -153,12 +153,25 @@ if(BUILD_TESTING)
             "${PROJECT_SOURCE_DIR}/src/*.cpp"
             "${PROJECT_SOURCE_DIR}/tests/*.cpp"
         )
+        file(GLOB_RECURSE MEMOPTIMA_CLANG_TIDY_PRODUCTION_SOURCES CONFIGURE_DEPENDS
+            "${PROJECT_SOURCE_DIR}/src/*.cpp"
+        )
 
         add_custom_target(memoptima_clang_tidy_check
             COMMAND "${MEMOPTIMA_CLANG_TIDY_EXECUTABLE}"
                 -p "${PROJECT_BINARY_DIR}"
                 ${MEMOPTIMA_CLANG_TIDY_SOURCES}
             COMMENT "Running clang-tidy static analysis"
+            VERBATIM
+        )
+
+        add_custom_target(memoptima_clang_tidy_optional_access_check
+            COMMAND "${MEMOPTIMA_CLANG_TIDY_EXECUTABLE}"
+                -p "${PROJECT_BINARY_DIR}"
+                --checks=-*,bugprone-unchecked-optional-access
+                --warnings-as-errors=bugprone-unchecked-optional-access
+                ${MEMOPTIMA_CLANG_TIDY_PRODUCTION_SOURCES}
+            COMMENT "Checking production optional accesses with clang-tidy"
             VERBATIM
         )
     endif()
