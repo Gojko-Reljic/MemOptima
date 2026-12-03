@@ -163,7 +163,8 @@ class TrendAnalyzer {
         std::optional<forecast::MemoryCurrentForecast> forecast;
     };
 
-    void start_epoch(const TrendObservation &observation, std::uint32_t index);
+    void start_epoch(const TrendContainerIdentity &identity, std::uint64_t current_memory_bytes,
+                     const TrendMemoryMaximum &maximum_memory, std::uint32_t epoch_index);
     void append_observation(Epoch &epoch, std::uint64_t current_bytes);
     static void finalize_rate(Epoch &epoch);
 

@@ -156,10 +156,19 @@ TrendAnalyzer::observe(const TrendObservation &observation) {
     }
 
     const auto sample_entry = sample_identities_.insert(observation.identity).first;
+    if (!observation.current_memory_bytes) {
+        if (reason) {
+            epochs_[previous_index].result.termination_reason = reason;
+            --active_epoch_count_;
+        }
+        return {};
+    }
+    const std::uint64_t current_memory_bytes = *observation.current_memory_bytes;
     if (starts_epoch) {
         const auto index = has_previous ? epochs_[previous_index].result.epoch_index + 1U : 1U;
         try {
-            start_epoch(observation, index);
+            start_epoch(observation.identity, current_memory_bytes, observation.maximum_memory,
+                        index);
         } catch (...) {
             sample_identities_.erase(sample_entry);
             throw;
@@ -171,18 +180,20 @@ TrendAnalyzer::observe(const TrendObservation &observation) {
         epochs_[previous_index].result.termination_reason = reason;
         --active_epoch_count_;
     } else if (has_active) {
-        append_observation(epochs_[previous_index], *observation.current_memory_bytes);
+        append_observation(epochs_[previous_index], current_memory_bytes);
     }
 
     return {};
 }
 
-void TrendAnalyzer::start_epoch(const TrendObservation &observation, std::uint32_t index) {
-    const auto bytes = *observation.current_memory_bytes;
+void TrendAnalyzer::start_epoch(const TrendContainerIdentity &identity,
+                                const std::uint64_t current_memory_bytes,
+                                const TrendMemoryMaximum &maximum_memory,
+                                const std::uint32_t epoch_index) {
     const auto slot = epochs_.size();
     epochs_.push_back({
-        .result = {.identity = observation.identity,
-                   .epoch_index = index,
+        .result = {.identity = identity,
+                   .epoch_index = epoch_index,
                    .first_observed_at = sample_time_,
                    .last_observed_at = sample_time_,
                    .observation_count = 1,
@@ -191,11 +202,11 @@ void TrendAnalyzer::start_epoch(const TrendObservation &observation, std::uint32
                    .quality = TrendEvidenceQuality::continuous,
                    .contains_incomplete_session = false,
                    .termination_reason = std::nullopt,
-                   .current_memory = {.first_bytes = bytes,
-                                      .last_bytes = bytes,
+                   .current_memory = {.first_bytes = current_memory_bytes,
+                                      .last_bytes = current_memory_bytes,
                                       .rate_status = TrendRateStatus::insufficient_observations,
                                       .growth_bytes_per_second = std::nullopt},
-                   .maximum_memory = observation.maximum_memory,
+                   .maximum_memory = maximum_memory,
                    .time_to_limit = {.status = TrendTimeToLimitStatus::rate_unavailable,
                                      .estimated_duration_ms = std::nullopt}},
         .last_interval_ms = session_interval_ms_,
@@ -204,13 +215,13 @@ void TrendAnalyzer::start_epoch(const TrendObservation &observation, std::uint32
         .forecast = std::nullopt,
     });
     try {
-        latest_epoch_by_identity_.insert_or_assign(observation.identity, slot);
+        latest_epoch_by_identity_.insert_or_assign(identity, slot);
     } catch (...) {
         epochs_.pop_back();
         throw;
     }
     epochs_.back().current_memory_accumulator.add(
-        {.captured_at = sample_time_, .current_memory_bytes = bytes});
+        {.captured_at = sample_time_, .current_memory_bytes = current_memory_bytes});
 }
 
 void TrendAnalyzer::append_observation(Epoch &epoch, std::uint64_t current_bytes) {
