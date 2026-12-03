@@ -154,6 +154,19 @@ TEST(TrendAnalyzerTest, DetectsDuplicateObservationsByBothPartsOfTheIdentity) {
     EXPECT_TRUE(analyzer.observe(value).has_value());
 }
 
+TEST(TrendAnalyzerTest, DetectsDuplicatesAfterAnUnavailableCurrentMemoryObservation) {
+    TrendAnalyzer analyzer;
+    ASSERT_TRUE(analyzer.begin_session(session_start).has_value());
+    ASSERT_TRUE(analyzer.begin_sample(sample_start).has_value());
+    auto value = observation();
+    value.current_memory_bytes = std::nullopt;
+
+    ASSERT_TRUE(analyzer.observe(value).has_value());
+    value.current_memory_bytes = 10U;
+
+    expect_error(analyzer.observe(value), TrendAnalyzerErrorCode::duplicate_observation);
+}
+
 TEST(TrendAnalyzerTest, BoundsDistinctIdentitiesPerSampleAndPreservesDuplicateErrors) {
     TrendAnalyzer analyzer;
     ASSERT_TRUE(analyzer.begin_session(session_start).has_value());
