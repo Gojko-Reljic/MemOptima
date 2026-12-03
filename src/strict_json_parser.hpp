@@ -1,9 +1,9 @@
 #pragma once
 
 #include <expected>
-#include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 
 #include <nlohmann/json.hpp>
 
@@ -16,16 +16,17 @@ struct StrictJsonDuplicateKey {
     std::string key;
 };
 
-enum class StrictJsonErrorKind {
-    nesting_too_deep,
-    invalid_json,
-    duplicate_key,
-};
+struct StrictJsonNestingTooDeep {};
 
-struct StrictJsonError {
-    StrictJsonErrorKind kind;
-    std::optional<StrictJsonDuplicateKey> duplicate;
+struct StrictJsonInvalidJson {};
+
+using StrictJsonError =
+    std::variant<StrictJsonNestingTooDeep, StrictJsonInvalidJson, StrictJsonDuplicateKey>;
+
+template <class... Handlers> struct Overloaded : Handlers... {
+    using Handlers::operator()...;
 };
+template <class... Handlers> Overloaded(Handlers...) -> Overloaded<Handlers...>;
 
 [[nodiscard]] std::string append_json_member(std::string_view object_path, std::string_view key);
 

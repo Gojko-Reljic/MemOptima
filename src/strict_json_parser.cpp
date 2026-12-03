@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <unordered_set>
@@ -173,8 +174,7 @@ std::string append_json_member(const std::string_view object_path, const std::st
 
 std::expected<Json, StrictJsonError> parse_strict_json(const std::string_view text) {
     if (exceeds_maximum_nesting_depth(text)) {
-        return std::unexpected(StrictJsonError{.kind = StrictJsonErrorKind::nesting_too_deep,
-                                               .duplicate = std::nullopt});
+        return std::unexpected(StrictJsonError{StrictJsonNestingTooDeep{}});
     }
 
     std::vector<ContainerFrame> frames;
@@ -227,12 +227,10 @@ std::expected<Json, StrictJsonError> parse_strict_json(const std::string_view te
 
     Json parsed = Json::parse(text, callback, false);
     if (parsed.is_discarded()) {
-        return std::unexpected(
-            StrictJsonError{.kind = StrictJsonErrorKind::invalid_json, .duplicate = std::nullopt});
+        return std::unexpected(StrictJsonError{StrictJsonInvalidJson{}});
     }
     if (duplicate.has_value()) {
-        return std::unexpected(StrictJsonError{.kind = StrictJsonErrorKind::duplicate_key,
-                                               .duplicate = std::move(duplicate)});
+        return std::unexpected(StrictJsonError{std::move(*duplicate)});
     }
 
     return parsed;

@@ -63,22 +63,18 @@ void verify_strict_json_invariants(const std::uint8_t *const data, const std::si
         return;
     }
 
-    switch (strict.error().kind) {
-    case detail::StrictJsonErrorKind::nesting_too_deep:
-        return;
-    case detail::StrictJsonErrorKind::invalid_json:
-        if (!ordinary.is_discarded()) {
-            invariant_failure();
-        }
-        return;
-    case detail::StrictJsonErrorKind::duplicate_key:
-        if (ordinary.is_discarded()) {
-            invariant_failure();
-        }
-        return;
-    }
-
-    invariant_failure();
+    std::visit(detail::Overloaded{[](const detail::StrictJsonNestingTooDeep &) {},
+                                  [&](const detail::StrictJsonInvalidJson &) {
+                                      if (!ordinary.is_discarded()) {
+                                          invariant_failure();
+                                      }
+                                  },
+                                  [&](const detail::StrictJsonDuplicateKey &) {
+                                      if (ordinary.is_discarded()) {
+                                          invariant_failure();
+                                      }
+                                  }},
+               strict.error());
 }
 
 } // namespace memoptima::test
