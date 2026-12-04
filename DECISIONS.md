@@ -1413,13 +1413,15 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   `.cpp` and `.hpp` lines from the merge-base diff (`origin/main...HEAD`) with LLVM 22's
   `clang-tidy-diff.py`, the pull request head checkout, the same `clang-debug` compilation database, and
   `-warnings-as-errors='*'`. The checkout fetches complete history so the merge base is available.
-  A separate required `Clang-Tidy optional access` job analyzes every production translation unit
-  with `bugprone-unchecked-optional-access` and treats that check as an error. The project profile
-  enables `clang-analyzer-*`, `bugprone-*`, `cert-*`, `performance-*`, and `concurrency-*`; it
-  disables `performance-enum-size`. Its header filter covers both the public `include/memoptima/`
-  tree and every private header under `src/`. `tests/.clang-tidy` inherits the project profile and
-  disables only `bugprone-unchecked-optional-access` because GoogleTest assertion macros terminate
-  the test path in a way the analyzer does not model.
+  A separate required `Clang-Tidy required full checks` job analyzes every production translation
+  unit with `bugprone-unchecked-optional-access` and `bugprone-branch-clone`, treating every
+  finding from that explicit list as an error. The project profile enables `clang-analyzer-*`,
+  `bugprone-*`, `cert-*`, `performance-*`, and `concurrency-*`; it disables
+  `performance-enum-size`. Its header filter covers both the public `include/memoptima/` tree and
+  every private header under `src/`, which are analyzed in their production inclusion context.
+  `tests/.clang-tidy` inherits the project profile and disables only
+  `bugprone-unchecked-optional-access` because GoogleTest assertion macros terminate the test path
+  in a way the analyzer does not model.
 - **Reason:** A non-blocking historical baseline must not allow new warnings to accumulate before
   cleanup completes. Changed-line analysis prevents that regression without a fragile file and
   message baseline. `performance-enum-size` has no material production benefit for MemOptima's
@@ -1428,10 +1430,13 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 - **Consequences:** A pull request that adds a clang-tidy finding on an edited C++ line fails the
   required job immediately. The informational full job still exposes pre-existing findings and
   findings outside the diff. Private-header diagnostics receive the same coverage as public-header
-  diagnostics. Production optional accesses are also rejected across all production translation
-  units, not only changed lines; a source suppression requires a nearby comment naming the
-  invariant that the analyzer cannot prove. Once the remaining production baseline is empty, the
-  full job can become required without exceptions.
+  diagnostics. The required full-check list rejects findings across all production translation
+  units, not only changed lines. A category enters that list only after LLVM 22 reports zero
+  findings for `src/` and `include/memoptima/`; its list entry is then maintained in one CMake
+  variable. A source suppression requires a nearby comment naming the invariant or intentional
+  structure the analyzer cannot prove, and its addition must be called out in the pull request
+  description for review. Once the remaining production baseline is empty, the full job can become
+  required without exceptions.
 - **Alternatives considered:** Delay all enforcement until the baseline is empty (rejected because
   new findings could accumulate); maintain a file of historic diagnostic messages (rejected because
   it is fragile under edits and tool-version changes); disable all test analysis (rejected because
