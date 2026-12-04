@@ -102,18 +102,21 @@ read_cgroup_memory_snapshot_from_root(const std::filesystem::path &cgroup_root,
     const auto swap_text = read_file(directory / "memory.swap.current", "memory.swap.current");
     const auto pressure_text = read_file(directory / "memory.pressure", "memory.pressure");
 
-    const CgroupByteMetric current = current_text
-                                         ? parse_cgroup_byte_value(*current_text, "memory.current")
-                                         : unavailable_metric<std::uint64_t>(current_text.error());
+    const CgroupByteMetric current =
+        current_text
+            ? parse_cgroup_byte_value({.text = *current_text, .source_name = "memory.current"})
+            : unavailable_metric<std::uint64_t>(current_text.error());
     const CgroupMemoryLimitMetric high =
-        high_text ? parse_cgroup_memory_limit(*high_text, "memory.high")
+        high_text ? parse_cgroup_memory_limit({.text = *high_text, .source_name = "memory.high"})
                   : unavailable_metric<std::optional<std::uint64_t>>(high_text.error());
     const CgroupMemoryLimitMetric maximum =
-        maximum_text ? parse_cgroup_memory_limit(*maximum_text, "memory.max")
-                     : unavailable_metric<std::optional<std::uint64_t>>(maximum_text.error());
-    const CgroupByteMetric swap = swap_text
-                                      ? parse_cgroup_byte_value(*swap_text, "memory.swap.current")
-                                      : unavailable_metric<std::uint64_t>(swap_text.error());
+        maximum_text
+            ? parse_cgroup_memory_limit({.text = *maximum_text, .source_name = "memory.max"})
+            : unavailable_metric<std::optional<std::uint64_t>>(maximum_text.error());
+    const CgroupByteMetric swap =
+        swap_text
+            ? parse_cgroup_byte_value({.text = *swap_text, .source_name = "memory.swap.current"})
+            : unavailable_metric<std::uint64_t>(swap_text.error());
 
     const auto events = events_text
                             ? parse_cgroup_memory_events(*events_text)
