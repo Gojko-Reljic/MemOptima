@@ -27,10 +27,11 @@ make_error(CgroupMetricReadErrorCode code, std::string_view source_name, std::st
 }
 
 [[nodiscard]] std::expected<std::uint64_t, CgroupMetricReadError>
-parse_unsigned_value(std::string_view text, std::string_view source_name) {
-    const std::string_view value_text = trim_ascii_whitespace(text);
+parse_unsigned_value(CgroupMetricInput input) {
+    const std::string_view value_text = trim_ascii_whitespace(input.text);
     if (value_text.empty()) {
-        return std::unexpected(make_error(CgroupMetricReadErrorCode::invalid_value, source_name,
+        return std::unexpected(make_error(CgroupMetricReadErrorCode::invalid_value,
+                                          input.source_name,
                                           "Expected an unsigned integer value."));
     }
 
@@ -38,11 +39,13 @@ parse_unsigned_value(std::string_view text, std::string_view source_name) {
     const auto [parse_end, parse_error] =
         std::from_chars(value_text.data(), value_text.data() + value_text.size(), value);
     if (parse_error == std::errc::result_out_of_range) {
-        return std::unexpected(make_error(CgroupMetricReadErrorCode::value_overflow, source_name,
+        return std::unexpected(make_error(CgroupMetricReadErrorCode::value_overflow,
+                                          input.source_name,
                                           "The value does not fit in an unsigned 64-bit integer."));
     }
     if (parse_error != std::errc{} || parse_end != value_text.data() + value_text.size()) {
-        return std::unexpected(make_error(CgroupMetricReadErrorCode::invalid_value, source_name,
+        return std::unexpected(make_error(CgroupMetricReadErrorCode::invalid_value,
+                                          input.source_name,
                                           "Expected an unsigned integer value."));
     }
     return value;
@@ -64,17 +67,17 @@ store_required_value(std::optional<Value> &destination, Value value, std::string
 } // namespace
 
 std::expected<std::uint64_t, CgroupMetricReadError>
-parse_cgroup_byte_value(std::string_view text, std::string_view source_name) {
-    return parse_unsigned_value(text, source_name);
+parse_cgroup_byte_value(CgroupMetricInput input) {
+    return parse_unsigned_value(input);
 }
 
 std::expected<std::optional<std::uint64_t>, CgroupMetricReadError>
-parse_cgroup_memory_limit(std::string_view text, std::string_view source_name) {
-    const std::string_view value_text = trim_ascii_whitespace(text);
+parse_cgroup_memory_limit(CgroupMetricInput input) {
+    const std::string_view value_text = trim_ascii_whitespace(input.text);
     if (value_text == "max") {
         return std::optional<std::uint64_t>{};
     }
-    const auto value = parse_unsigned_value(value_text, source_name);
+    const auto value = parse_unsigned_value({.text = value_text, .source_name = input.source_name});
     if (!value.has_value()) {
         return std::unexpected(value.error());
     }
@@ -103,8 +106,10 @@ parse_cgroup_memory_events(std::string_view text) {
                                "Expected an event name and an unsigned integer value."));
             }
             const std::string_view name = line.substr(0, separator);
-            const auto value = parse_unsigned_value(
-                trim_ascii_whitespace(line.substr(separator + 1)), source_name);
+            const auto value = parse_unsigned_value({
+                .text = trim_ascii_whitespace(line.substr(separator + 1)),
+                .source_name = source_name,
+            });
             if (!value.has_value()) {
                 return std::unexpected(value.error());
             }
@@ -156,8 +161,10 @@ parse_cgroup_memory_stat(std::string_view text) {
             }
             const std::string_view name = line.substr(0, separator);
             if (name == "anon" || name == "file") {
-                const auto value = parse_unsigned_value(
-                    trim_ascii_whitespace(line.substr(separator + 1)), source_name);
+                const auto value = parse_unsigned_value({
+                    .text = trim_ascii_whitespace(line.substr(separator + 1)),
+                    .source_name = source_name,
+                });
                 if (!value.has_value()) {
                     return std::unexpected(value.error());
                 }

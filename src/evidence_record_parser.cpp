@@ -58,16 +58,22 @@ bool string_field(const Json &value, std::string_view key, std::uint64_t line,
     return true;
 }
 
-bool bounded_free_text_field(const Json &value, std::string_view key, std::string_view path,
-                             std::uint64_t line, std::vector<EvidenceValidationError> &errors) {
-    if (!value.at(key).is_string()) {
-        add_error(errors, line, std::string{path}, EvidenceValidationErrorCode::wrong_type,
-                  "Expected a string.");
+struct FreeTextField {
+    const Json &object;
+    std::string_view key;
+    std::string_view path;
+    std::uint64_t line;
+};
+
+bool bounded_free_text_field(FreeTextField field, std::vector<EvidenceValidationError> &errors) {
+    if (!field.object.at(field.key).is_string()) {
+        add_error(errors, field.line, std::string{field.path},
+                  EvidenceValidationErrorCode::wrong_type, "Expected a string.");
         return false;
     }
-    if (value.at(key).get_ref<const std::string &>().size() > kMaximumFreeTextBytes) {
-        add_error(errors, line, std::string{path}, EvidenceValidationErrorCode::invalid_value,
-                  "Expected at most 4096 bytes.");
+    if (field.object.at(field.key).get_ref<const std::string &>().size() > kMaximumFreeTextBytes) {
+        add_error(errors, field.line, std::string{field.path},
+                  EvidenceValidationErrorCode::invalid_value, "Expected at most 4096 bytes.");
         return false;
     }
     return true;
@@ -164,7 +170,10 @@ void diagnostic(const Json &value, std::string path, std::uint64_t line,
                       "Expected a string.");
     for (const auto key : {"source", "detail"})
         if (value.contains(key) && value.at(key).is_string())
-            bounded_free_text_field(value, key, detail::append_json_member(path, key), line,
+            bounded_free_text_field({.object = value,
+                                     .key = key,
+                                     .path = detail::append_json_member(path, key),
+                                     .line = line},
                                     errors);
 }
 
@@ -225,7 +234,10 @@ void warning(const Json &value, std::string path, std::uint64_t line,
                       "Expected a string.");
     for (const auto key : {"cgroup_path", "detail"})
         if (value.contains(key) && value.at(key).is_string())
-            bounded_free_text_field(value, key, detail::append_json_member(path, key), line,
+            bounded_free_text_field({.object = value,
+                                     .key = key,
+                                     .path = detail::append_json_member(path, key),
+                                     .line = line},
                                     errors);
 }
 
@@ -363,7 +375,10 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
                         add_error(errors, line_number, "$.failure." + std::string{key},
                                   EvidenceValidationErrorCode::wrong_type, "Expected a string.");
                 if (failure.contains("detail") && failure.at("detail").is_string())
-                    bounded_free_text_field(failure, "detail", "$.failure.detail", line_number,
+                    bounded_free_text_field({.object = failure,
+                                             .key = "detail",
+                                             .path = "$.failure.detail",
+                                             .line = line_number},
                                             errors);
                 if (failure.contains("code") && failure.at("code").is_string() &&
                     failure.at("code") != "output_size_limit_reached" &&
@@ -412,9 +427,12 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
                         add_error(errors, line_number, path + "." + std::string{key},
                                   EvidenceValidationErrorCode::wrong_type, "Expected a string.");
                 if (container.contains("cgroup_path") && container.at("cgroup_path").is_string())
-                    bounded_free_text_field(container, "cgroup_path",
-                                            detail::append_json_member(path, "cgroup_path"),
-                                            line_number, errors);
+                    bounded_free_text_field(
+                        {.object = container,
+                         .key = "cgroup_path",
+                         .path = detail::append_json_member(path, "cgroup_path"),
+                         .line = line_number},
+                        errors);
                 if (container.contains("container_id") &&
                     container.at("container_id").is_string() &&
                     !detail::is_docker_container_id_syntax(
@@ -570,10 +588,12 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
                                               "Expected a string.");
                             if (finding.contains("recommendation") &&
                                 finding.at("recommendation").is_string())
-                                bounded_free_text_field(
-                                    finding, "recommendation",
-                                    detail::append_json_member(finding_path, "recommendation"),
-                                    line_number, errors);
+                                bounded_free_text_field({.object = finding,
+                                                         .key = "recommendation",
+                                                         .path = detail::append_json_member(
+                                                             finding_path, "recommendation"),
+                                                         .line = line_number},
+                                                        errors);
                             if (finding.contains("risk") && finding.at("risk").is_string() &&
                                 finding.at("risk") != "low" && finding.at("risk") != "moderate" &&
                                 finding.at("risk") != "high" && finding.at("risk") != "critical")

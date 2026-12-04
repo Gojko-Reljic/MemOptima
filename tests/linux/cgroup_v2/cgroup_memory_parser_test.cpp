@@ -6,9 +6,11 @@ namespace memoptima::linux::detail {
 namespace {
 
 TEST(CgroupMemoryParser, ParsesByteValuesAndUnlimitedLimits) {
-    const auto bytes = parse_cgroup_byte_value("  4096\n", "memory.current");
-    const auto unlimited = parse_cgroup_memory_limit("max\n", "memory.high");
-    const auto limited = parse_cgroup_memory_limit("8192\n", "memory.max");
+    const auto bytes =
+        parse_cgroup_byte_value({.text = "  4096\n", .source_name = "memory.current"});
+    const auto unlimited =
+        parse_cgroup_memory_limit({.text = "max\n", .source_name = "memory.high"});
+    const auto limited = parse_cgroup_memory_limit({.text = "8192\n", .source_name = "memory.max"});
 
     ASSERT_TRUE(bytes.has_value());
     EXPECT_EQ(*bytes, 4096U);
@@ -20,8 +22,9 @@ TEST(CgroupMemoryParser, ParsesByteValuesAndUnlimitedLimits) {
 }
 
 TEST(CgroupMemoryParser, RejectsInvalidAndOverflowingByteValues) {
-    const auto invalid = parse_cgroup_byte_value("-1", "memory.current");
-    const auto overflow = parse_cgroup_byte_value("18446744073709551616", "memory.current");
+    const auto invalid = parse_cgroup_byte_value({.text = "-1", .source_name = "memory.current"});
+    const auto overflow =
+        parse_cgroup_byte_value({.text = "18446744073709551616", .source_name = "memory.current"});
 
     ASSERT_FALSE(invalid.has_value());
     EXPECT_EQ(invalid.error().code, CgroupMetricReadErrorCode::invalid_value);

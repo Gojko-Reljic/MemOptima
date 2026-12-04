@@ -21,6 +21,12 @@ struct MetricValue {
     std::size_t line_number;
 };
 
+struct MeminfoMetricInput {
+    std::string_view value_and_unit;
+    std::string_view metric_name;
+    std::size_t line_number;
+};
+
 struct ParsedMetrics {
     std::optional<MetricValue> total_memory;
     std::optional<MetricValue> available_memory;
@@ -51,15 +57,15 @@ struct ParsedMetrics {
 }
 
 [[nodiscard]] std::expected<std::uint64_t, MemoryReadError>
-parse_value_in_bytes(std::string_view value_and_unit, std::string_view metric_name,
-                     std::size_t line_number) {
-    const std::string_view trimmed_value = trim_ascii_whitespace(value_and_unit);
+parse_value_in_bytes(MeminfoMetricInput input) {
+    const std::string_view trimmed_value = trim_ascii_whitespace(input.value_and_unit);
     const std::size_t value_end = trimmed_value.find_first_of(" \t\r");
     const std::string_view value_text = trimmed_value.substr(0, value_end);
 
     if (value_text.empty()) {
-        return std::unexpected(make_error(MemoryReadErrorCode::invalid_value, metric_name,
-                                          line_number, "Expected an unsigned integer value."));
+        return std::unexpected(make_error(MemoryReadErrorCode::invalid_value, input.metric_name,
+                                          input.line_number,
+                                          "Expected an unsigned integer value."));
     }
 
     std::uint64_t value_in_kilobytes{};
@@ -67,25 +73,26 @@ parse_value_in_bytes(std::string_view value_and_unit, std::string_view metric_na
         value_text.data(), value_text.data() + value_text.size(), value_in_kilobytes);
 
     if (parse_error == std::errc::result_out_of_range) {
-        return std::unexpected(make_error(MemoryReadErrorCode::value_overflow, metric_name,
-                                          line_number,
+        return std::unexpected(make_error(MemoryReadErrorCode::value_overflow, input.metric_name,
+                                          input.line_number,
                                           "The value does not fit in an unsigned 64-bit integer."));
     }
 
     if (parse_error != std::errc{} || parse_end != value_text.data() + value_text.size()) {
-        return std::unexpected(make_error(MemoryReadErrorCode::invalid_value, metric_name,
-                                          line_number, "Expected an unsigned integer value."));
+        return std::unexpected(make_error(MemoryReadErrorCode::invalid_value, input.metric_name,
+                                          input.line_number,
+                                          "Expected an unsigned integer value."));
     }
 
     const std::string_view unit = trim_ascii_whitespace(trimmed_value.substr(value_end));
     if (unit != "kB") {
-        return std::unexpected(make_error(MemoryReadErrorCode::unexpected_unit, metric_name,
-                                          line_number, "Expected the unit kB."));
+        return std::unexpected(make_error(MemoryReadErrorCode::unexpected_unit, input.metric_name,
+                                          input.line_number, "Expected the unit kB."));
     }
 
     if (value_in_kilobytes > std::numeric_limits<std::uint64_t>::max() / kBytesPerKilobyte) {
         return std::unexpected(
-            make_error(MemoryReadErrorCode::value_overflow, metric_name, line_number,
+            make_error(MemoryReadErrorCode::value_overflow, input.metric_name, input.line_number,
                        "The value cannot be converted from kB to bytes without overflow."));
     }
 
@@ -101,7 +108,11 @@ store_metric(std::optional<MetricValue> &destination, std::string_view value_and
                                           "The metric appears more than once."));
     }
 
-    const auto value_in_bytes = parse_value_in_bytes(value_and_unit, metric_name, line_number);
+    const auto value_in_bytes = parse_value_in_bytes({
+        .value_and_unit = value_and_unit,
+        .metric_name = metric_name,
+        .line_number = line_number,
+    });
     if (!value_in_bytes.has_value()) {
         return std::unexpected(value_in_bytes.error());
     }
