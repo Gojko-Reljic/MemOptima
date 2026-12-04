@@ -1447,3 +1447,4 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 
 | ID | Decision required before implementation |
 |---|---|
+| Public factory parameter objects | Before v0.12 changes `MemorySnapshot::create`, `SamplingEvidenceSample::create`, `MemoryCurrentProjection`, or `ForecastEvaluationRow`, decide whether their adjacent same-type parameters should become named public parameter objects while preserving compatibility expectations. |

@@ -31,7 +31,7 @@ namespace {
 namespace detail {
 
 struct EvidenceInputReaderAccess {
-    [[nodiscard]] static std::expected<std::pair<std::size_t, std::size_t>, EvidenceInputError>
+    [[nodiscard]] static std::expected<EvidenceInputReader::InputLimits, EvidenceInputError>
     validate_limits(std::uint64_t maximum_line_bytes, std::uint64_t maximum_total_bytes) {
         if (maximum_line_bytes > std::numeric_limits<std::size_t>::max()) {
             return std::unexpected(error(EvidenceInputErrorCode::line_too_long,
@@ -42,13 +42,15 @@ struct EvidenceInputReaderAccess {
                 error(EvidenceInputErrorCode::input_too_large,
                       "The configured total input limit cannot be represented."));
         }
-        return std::pair{static_cast<std::size_t>(maximum_line_bytes),
-                         static_cast<std::size_t>(maximum_total_bytes)};
+        return EvidenceInputReader::InputLimits{
+            .maximum_line_bytes = static_cast<std::size_t>(maximum_line_bytes),
+            .maximum_total_bytes = static_cast<std::size_t>(maximum_total_bytes),
+        };
     }
 
     [[nodiscard]] static std::expected<EvidenceInputReader, EvidenceInputError>
     make_reader(int descriptor, const std::filesystem::path &display_path,
-                std::size_t maximum_line_bytes, std::size_t maximum_total_bytes) {
+                EvidenceInputReader::InputLimits limits) {
         struct stat status{};
         if (::fstat(descriptor, &status) == -1) {
             const int status_error = errno;
@@ -62,13 +64,13 @@ struct EvidenceInputReaderAccess {
                                          "The input path must name a regular file."));
         }
         if (status.st_size < 0 ||
-            static_cast<std::uintmax_t>(status.st_size) > maximum_total_bytes) {
+            static_cast<std::uintmax_t>(status.st_size) > limits.maximum_total_bytes) {
             (void)::close(descriptor);
             return std::unexpected(
                 error(EvidenceInputErrorCode::input_too_large,
                       "The evidence artifact exceeds the configured size limit."));
         }
-        return EvidenceInputReader{descriptor, maximum_line_bytes, maximum_total_bytes};
+        return EvidenceInputReader{descriptor, limits};
     }
 };
 
@@ -127,8 +129,7 @@ open_evidence_input_beneath(const std::filesystem::path &root,
         descriptor = next_descriptor;
     }
 
-    return EvidenceInputReaderAccess::make_reader(descriptor, root / relative_path, limits->first,
-                                                  limits->second);
+    return EvidenceInputReaderAccess::make_reader(descriptor, root / relative_path, *limits);
 }
 
 } // namespace detail
@@ -152,8 +153,7 @@ EvidenceInputReader::open(const std::filesystem::path &path, std::uint64_t maxim
         return std::unexpected(error(code, errno_detail(path, open_error)));
     }
 
-    return detail::EvidenceInputReaderAccess::make_reader(descriptor, path, limits->first,
-                                                          limits->second);
+    return detail::EvidenceInputReaderAccess::make_reader(descriptor, path, *limits);
 }
 
 EvidenceInputReader::EvidenceInputReader(EvidenceInputReader &&other) noexcept

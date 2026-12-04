@@ -30,14 +30,19 @@ namespace {
            record.find('\r') != std::string_view::npos;
 }
 
-[[nodiscard]] bool fits_with_reservation(std::uint64_t committed_size, std::uint64_t record_size,
-                                         std::uint64_t reserve_bytes) noexcept {
-    if (record_size > kSamplingOutputMaximumBytes - committed_size) {
+struct OutputWriteReservation {
+    std::uint64_t committed_size;
+    std::uint64_t record_size;
+    std::uint64_t reserve_bytes;
+};
+
+[[nodiscard]] bool fits_with_reservation(OutputWriteReservation reservation) noexcept {
+    if (reservation.record_size > kSamplingOutputMaximumBytes - reservation.committed_size) {
         return false;
     }
     const std::uint64_t remaining_after_record =
-        kSamplingOutputMaximumBytes - committed_size - record_size;
-    return reserve_bytes <= remaining_after_record;
+        kSamplingOutputMaximumBytes - reservation.committed_size - reservation.record_size;
+    return reservation.reserve_bytes <= remaining_after_record;
 }
 
 } // namespace
@@ -114,7 +119,9 @@ SamplingJsonlWriter::write_record(std::string_view record, std::uint64_t reserve
     }
 
     const std::uint64_t record_size = static_cast<std::uint64_t>(record.size()) + 1;
-    if (!fits_with_reservation(committed_size_bytes_, record_size, reserve_bytes)) {
+    if (!fits_with_reservation({.committed_size = committed_size_bytes_,
+                                .record_size = record_size,
+                                .reserve_bytes = reserve_bytes})) {
         return std::unexpected(
             error(SamplingJsonlWriterErrorCode::output_size_limit_reached,
                   "Writing this record would exceed the configured output size limit."));

@@ -14,16 +14,21 @@ constexpr std::uint64_t kModerateMaximumUtilizationPercent = 90;
 constexpr std::uint64_t kHighMaximumUtilizationPercent = 98;
 constexpr std::uint64_t kPercentDivisor = 100;
 
-[[nodiscard]] bool has_at_least_percent(std::uint64_t value, std::uint64_t total,
+struct MemoryUtilization {
+    std::uint64_t value;
+    std::uint64_t total;
+};
+
+[[nodiscard]] bool has_at_least_percent(MemoryUtilization utilization,
                                         std::uint64_t percent) noexcept {
     // Decomposing the total avoids overflowing a valid byte value by multiplying it by percent.
-    const std::uint64_t whole_percent = total / kPercentDivisor;
-    const std::uint64_t remainder = total % kPercentDivisor;
+    const std::uint64_t whole_percent = utilization.total / kPercentDivisor;
+    const std::uint64_t remainder = utilization.total % kPercentDivisor;
     const std::uint64_t rounded_down =
         whole_percent * percent + remainder * percent / kPercentDivisor;
     const bool has_fraction = remainder * percent % kPercentDivisor != 0;
     const std::uint64_t threshold = rounded_down + (has_fraction ? 1U : 0U);
-    return value >= threshold;
+    return utilization.value >= threshold;
 }
 
 [[nodiscard]] bool is_higher_risk(CgroupMemoryRiskLevel left,
@@ -128,14 +133,14 @@ CgroupMemoryAssessment assess_cgroup_memory_snapshot(const CgroupMemorySnapshot 
                 CgroupMemoryRiskLevel::Critical, evidence,
                 "Treat this as incident data; inspect the workload and cgroup configuration before "
                 "applying any change.");
-        } else if (has_at_least_percent(current_bytes, maximum_bytes,
+        } else if (has_at_least_percent({.value = current_bytes, .total = maximum_bytes},
                                         kHighMaximumUtilizationPercent)) {
             add_finding(findings, CgroupMemoryFindingCode::memory_max_utilization_high,
                         CgroupMemoryRiskLevel::High, evidence,
                         "Review workload demand and the configured memory.max before a cgroup OOM "
                         "condition "
                         "occurs.");
-        } else if (has_at_least_percent(current_bytes, maximum_bytes,
+        } else if (has_at_least_percent({.value = current_bytes, .total = maximum_bytes},
                                         kModerateMaximumUtilizationPercent)) {
             add_finding(
                 findings, CgroupMemoryFindingCode::memory_max_utilization_moderate,

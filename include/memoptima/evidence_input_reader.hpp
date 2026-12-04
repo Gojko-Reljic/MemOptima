@@ -54,10 +54,14 @@ class EvidenceInputReader {
   private:
     friend struct detail::EvidenceInputReaderAccess;
 
-    EvidenceInputReader(int descriptor, std::size_t maximum_line_bytes,
-                        std::size_t maximum_total_bytes) noexcept
-        : descriptor_{descriptor}, maximum_line_bytes_{maximum_line_bytes},
-          maximum_total_bytes_{maximum_total_bytes} {}
+    struct InputLimits {
+        std::size_t maximum_line_bytes;
+        std::size_t maximum_total_bytes;
+    };
+
+    EvidenceInputReader(int descriptor, InputLimits limits) noexcept
+        : descriptor_{descriptor}, maximum_line_bytes_{limits.maximum_line_bytes},
+          maximum_total_bytes_{limits.maximum_total_bytes} {}
 
     [[nodiscard]] std::expected<void, EvidenceInputError>
     append_segment(std::string &line, const char *begin, std::size_t length,
