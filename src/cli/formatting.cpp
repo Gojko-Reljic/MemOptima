@@ -148,13 +148,13 @@ std::string format_operational_duration(std::chrono::milliseconds duration) {
 }
 
 std::expected<std::string, UtcTimestampFormatError>
-format_scan_observation_window(const std::chrono::system_clock::time_point started_at,
-                               const std::chrono::system_clock::time_point completed_at) {
-    const auto started_at_text = format_utc_timestamp(started_at, UtcTimestampPrecision::seconds);
+format_scan_observation_window(ScanObservationWindow window) {
+    const auto started_at_text =
+        format_utc_timestamp(window.started_at, UtcTimestampPrecision::seconds);
     if (!started_at_text.has_value())
         return std::unexpected(started_at_text.error());
     const auto completed_at_text =
-        format_utc_timestamp(completed_at, UtcTimestampPrecision::seconds);
+        format_utc_timestamp(window.completed_at, UtcTimestampPrecision::seconds);
     if (!completed_at_text.has_value())
         return std::unexpected(completed_at_text.error());
 

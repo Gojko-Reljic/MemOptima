@@ -258,8 +258,8 @@ int run_assess_containers_command() {
     const DockerContainerScanResult scan_result =
         linux::scan_rootful_docker_containers(*environment);
     const auto scan_completed_at = std::chrono::system_clock::now();
-    const auto scan_observation_window =
-        format_scan_observation_window(scan_started_at, scan_completed_at);
+    const auto scan_observation_window = format_scan_observation_window(
+        {.started_at = scan_started_at, .completed_at = scan_completed_at});
     if (!scan_observation_window.has_value()) {
         report_runtime_error("unable to format Docker container scan time",
                              scan_observation_window.error().detail);
@@ -291,8 +291,8 @@ int run_assess_container_command(std::string_view container_id_text) {
     const DockerContainerScanResult scan_result =
         linux::scan_rootful_docker_containers(*environment);
     const auto scan_completed_at = std::chrono::system_clock::now();
-    const auto scan_observation_window =
-        format_scan_observation_window(scan_started_at, scan_completed_at);
+    const auto scan_observation_window = format_scan_observation_window(
+        {.started_at = scan_started_at, .completed_at = scan_completed_at});
     if (!scan_observation_window.has_value()) {
         report_runtime_error("unable to format Docker container scan time",
                              scan_observation_window.error().detail);
