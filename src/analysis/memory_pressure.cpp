@@ -40,8 +40,8 @@ constexpr std::uint64_t kSwapUsageDivisor = 2;
     switch (level) {
     case MemoryPressureLevel::Normal:
         return MemoryPressureLevel::Warning;
-    // Swap pressure raises the level by one step, saturating at Critical.
     case MemoryPressureLevel::Warning:
+        return MemoryPressureLevel::Critical;
     case MemoryPressureLevel::Critical:
         return MemoryPressureLevel::Critical;
     }
