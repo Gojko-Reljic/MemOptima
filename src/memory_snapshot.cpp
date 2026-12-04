@@ -23,12 +23,12 @@ MemorySnapshot::create(std::uint64_t total_memory_bytes, std::uint64_t available
         });
     }
 
-    return MemorySnapshot{
-        total_memory_bytes,
-        available_memory_bytes,
-        total_swap_bytes,
-        free_swap_bytes,
-    };
+    return MemorySnapshot{Values{
+        .total_memory_bytes = total_memory_bytes,
+        .available_memory_bytes = available_memory_bytes,
+        .total_swap_bytes = total_swap_bytes,
+        .free_swap_bytes = free_swap_bytes,
+    }};
 }
 
 std::uint64_t MemorySnapshot::total_memory_bytes() const noexcept { return total_memory_bytes_; }
