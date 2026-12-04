@@ -9,7 +9,11 @@ namespace {
 constexpr std::uint64_t kMinimumSampleCount = 1;
 constexpr std::uint64_t kMaximumSampleCount = 3600;
 constexpr std::chrono::milliseconds kMinimumSamplingInterval{100};
-constexpr std::chrono::milliseconds kMaximumSamplingInterval{60 * 60 * 1000};
+constexpr std::chrono::milliseconds kMaximumSamplingInterval = std::chrono::hours{1};
+constexpr std::uint64_t kMillisecondsPerSecond =
+    static_cast<std::uint64_t>(std::chrono::milliseconds{std::chrono::seconds{1}}.count());
+constexpr std::uint64_t kMillisecondsPerMinute =
+    static_cast<std::uint64_t>(std::chrono::milliseconds{std::chrono::minutes{1}}.count());
 
 [[nodiscard]] SamplingConfigurationError count_invalid_format_error() {
     return SamplingConfigurationError{
@@ -145,9 +149,9 @@ parse_sampling_interval(std::string_view text) {
     if (unit == "ms") {
         milliseconds_per_unit = 1;
     } else if (unit == "s") {
-        milliseconds_per_unit = 1000;
+        milliseconds_per_unit = kMillisecondsPerSecond;
     } else if (unit == "m") {
-        milliseconds_per_unit = 60 * 1000;
+        milliseconds_per_unit = kMillisecondsPerMinute;
     } else if (!unit.empty()) {
         for (const char character : unit) {
             if (!is_ascii_letter(character)) {

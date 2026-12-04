@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,6 +15,7 @@ namespace {
 
 constexpr std::string_view kScanObservationWindow{
     "Observed at:  2026-11-29T10:15:02Z (during a scan of all supported containers)"};
+constexpr std::uint64_t kMebibyte = std::uint64_t{1024} * 1024U;
 
 [[nodiscard]] CgroupMetricReadError unavailable(std::string source_name) {
     return {.code = CgroupMetricReadErrorCode::file_open_failed,
@@ -58,9 +60,8 @@ TEST(ContainerObservationsFormatter, FormatsNeutralSummaryWithContextNotes) {
     const std::string first_id{"aaaaaaaaaaaa0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};
     const std::string second_id{"aaaaaaaaaaaa1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};
     const ContainerObservationScanResult result = make_result(
-        {make_container(second_id, 1024U * 1024U, 2U * 1024U * 1024U, 4U * 1024U * 1024U, 3U, 2U),
-         make_container(first_id, 2U * 1024U * 1024U, 2U * 1024U * 1024U, 4U * 1024U * 1024U, 0U,
-                        1U)});
+        {make_container(second_id, kMebibyte, 2U * kMebibyte, 4U * kMebibyte, 3U, 2U),
+         make_container(first_id, 2U * kMebibyte, 2U * kMebibyte, 4U * kMebibyte, 0U, 1U)});
 
     const std::string output =
         format_container_observation_scan_result(result, kScanObservationWindow);
@@ -146,7 +147,7 @@ TEST(ContainerObservationsFormatter, DoesNotIntroduceAssessmentLanguage) {
 TEST(ContainerObservationsFormatter, FormatsTheNeutralDetailedObservationReport) {
     const std::string id(64U, '9');
     const ContainerObservationSummary summary = summarize_docker_container_observation(
-        make_container(id, 3U * 1024U * 1024U, 2U * 1024U * 1024U, 4U * 1024U * 1024U, 3U, 2U));
+        make_container(id, 3U * kMebibyte, 2U * kMebibyte, 4U * kMebibyte, 3U, 2U));
 
     const std::string output = format_container_observation_detail(summary, kScanObservationWindow);
 

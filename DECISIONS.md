@@ -1414,9 +1414,10 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   `clang-tidy-diff.py`, the pull request head checkout, the same `clang-debug` compilation database, and
   `-warnings-as-errors='*'`. The checkout fetches complete history so the merge base is available.
   A separate required `Clang-Tidy required full checks` job analyzes every production translation
-  unit with `bugprone-unchecked-optional-access` and `bugprone-branch-clone`, treating every
-  finding from that explicit list as an error. The project profile enables `clang-analyzer-*`,
-  `bugprone-*`, `cert-*`, `performance-*`, and `concurrency-*`; it disables
+  unit with `bugprone-unchecked-optional-access`, `bugprone-branch-clone`, and
+  `bugprone-implicit-widening-of-multiplication-result`, treating every finding from that explicit
+  list as an error. The project profile enables `clang-analyzer-*`, `bugprone-*`, `cert-*`,
+  `performance-*`, and `concurrency-*`; it disables
   `performance-enum-size`. Its header filter covers both the public `include/memoptima/` tree and
   every private header under `src/`, which are analyzed in their production inclusion context.
   `tests/.clang-tidy` inherits the project profile and disables only
