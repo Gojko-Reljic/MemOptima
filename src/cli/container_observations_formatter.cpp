@@ -2,6 +2,7 @@
 #include "cli/formatting.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <format>
 #include <sstream>
@@ -12,6 +13,17 @@
 
 namespace memoptima::cli {
 namespace {
+
+constexpr std::array kColumns{
+    TableColumn{"CONTAINER", TableColumnAlignment::left},
+    TableColumn{"CURRENT", TableColumnAlignment::right},
+    TableColumn{"MEMORY.MAX", TableColumnAlignment::right},
+    TableColumn{"OF MAX", TableColumnAlignment::right},
+    TableColumn{"ABOVE HIGH", TableColumnAlignment::left},
+    TableColumn{"OOM KILLS*", TableColumnAlignment::right},
+    TableColumn{"OOM EVENTS*", TableColumnAlignment::right},
+    TableColumn{"EVIDENCE", TableColumnAlignment::left},
+};
 
 [[nodiscard]] std::string format_byte_metric(const CgroupByteMetric &metric) {
     return metric.has_value() ? format_bytes(*metric) : "N/A";
@@ -156,13 +168,7 @@ format_container_observation_scan_result(const ContainerObservationScanResult &r
     std::string output{"Docker container observations\n"};
     output += scan_observation_window;
     output += "\n\n";
-    output += render_table({"CONTAINER", "CURRENT", "MEMORY.MAX", "OF MAX", "ABOVE HIGH",
-                            "OOM KILLS*", "OOM EVENTS*", "EVIDENCE"},
-                           {TableColumnAlignment::left, TableColumnAlignment::right,
-                            TableColumnAlignment::right, TableColumnAlignment::right,
-                            TableColumnAlignment::left, TableColumnAlignment::right,
-                            TableColumnAlignment::right, TableColumnAlignment::left},
-                           rows);
+    output += render_table(kColumns, rows);
     output += "\n* ";
     output += kCumulativeEventCounterNote;
     output += '\n';

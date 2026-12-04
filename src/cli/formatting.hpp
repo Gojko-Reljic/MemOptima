@@ -15,6 +15,11 @@ namespace memoptima::cli {
 
 enum class TableColumnAlignment { left, right };
 
+struct TableColumn {
+    std::string_view header;
+    TableColumnAlignment alignment;
+};
+
 inline constexpr std::string_view kCumulativeEventCounterDescription{
     "Cumulative since the container's cgroup was last created (typically the last container "
     "start). "
@@ -52,8 +57,7 @@ format_scan_observation_window(ScanObservationWindow window);
 [[nodiscard]] std::string escape_terminal_text(std::string_view value);
 
 // Renders already escaped cells using byte widths. The caller handles an empty-result message.
-[[nodiscard]] std::string render_table(const std::vector<std::string> &headers,
-                                       const std::vector<TableColumnAlignment> &alignments,
+[[nodiscard]] std::string render_table(std::span<const TableColumn> columns,
                                        const std::vector<std::vector<std::string>> &rows);
 
 [[nodiscard]] std::vector<std::size_t>

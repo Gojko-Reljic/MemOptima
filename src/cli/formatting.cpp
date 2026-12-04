@@ -213,41 +213,39 @@ std::string escape_terminal_text(std::string_view value) {
     return escaped;
 }
 
-std::string render_table(const std::vector<std::string> &headers,
-                         const std::vector<TableColumnAlignment> &alignments,
+std::string render_table(const std::span<const TableColumn> columns,
                          const std::vector<std::vector<std::string>> &rows) {
-    if (headers.size() != alignments.size())
-        throw std::logic_error{"Table headers and alignments must have the same size."};
     for (const auto &row : rows) {
-        if (row.size() != headers.size())
+        if (row.size() != columns.size())
             throw std::logic_error{"Every table row must have the same size as the headers."};
     }
 
     std::vector<std::size_t> widths;
-    widths.reserve(headers.size());
-    for (const auto &header : headers)
-        widths.push_back(header.size());
+    widths.reserve(columns.size());
+    for (const auto &column : columns)
+        widths.push_back(column.header.size());
     for (const auto &row : rows)
         for (std::size_t index{}; index < row.size(); ++index)
             widths[index] = std::max(widths[index], row[index].size());
 
-    const auto append_row = [&headers, &alignments, &widths](std::ostringstream &output,
-                                                             const auto &row) {
-        for (std::size_t index{}; index < headers.size(); ++index) {
+    const auto append_cells = [&columns, &widths](std::ostringstream &output, const auto &cell_at) {
+        for (std::size_t index{}; index < columns.size(); ++index) {
             // The last cell never receives padding, preserving the no-trailing-whitespace contract.
-            if (index + 1U == headers.size()) {
-                output << row[index] << '\n';
+            if (index + 1U == columns.size()) {
+                output << cell_at(index) << '\n';
                 return;
             }
-            output << (alignments[index] == TableColumnAlignment::right ? std::right : std::left)
-                   << std::setw(static_cast<int>(widths[index])) << row[index] << "  ";
+            output << (columns[index].alignment == TableColumnAlignment::right ? std::right
+                                                                               : std::left)
+                   << std::setw(static_cast<int>(widths[index])) << cell_at(index) << "  ";
         }
     };
 
     std::ostringstream output;
-    append_row(output, headers);
+    append_cells(output, [&columns](const std::size_t index) { return columns[index].header; });
     for (const auto &row : rows)
-        append_row(output, row);
+        append_cells(output,
+                     [&row](const std::size_t index) -> std::string_view { return row[index]; });
     return std::move(output).str();
 }
 

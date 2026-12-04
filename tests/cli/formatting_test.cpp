@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <stdexcept>
@@ -112,37 +113,45 @@ TEST(Formatting, EscapesEachInvalidUtf8ByteIndividually) {
 }
 
 TEST(Formatting, RendersAlignedTablesWithoutTrailingWhitespace) {
-    const std::vector<std::string> headers{"LEFT", "N", "LAST"};
-    const std::vector<TableColumnAlignment> alignments{
-        TableColumnAlignment::left, TableColumnAlignment::right, TableColumnAlignment::left};
+    constexpr std::array columns{
+        TableColumn{"LEFT", TableColumnAlignment::left},
+        TableColumn{"N", TableColumnAlignment::right},
+        TableColumn{"LAST", TableColumnAlignment::left},
+    };
     const std::vector<std::vector<std::string>> rows{{"a", "1000", "x"}, {"long", "7", "value"}};
 
-    EXPECT_EQ(render_table(headers, alignments, rows),
-              "LEFT     N  LAST\na     1000  x\nlong     7  value\n");
+    EXPECT_EQ(render_table(columns, rows), "LEFT     N  LAST\na     1000  x\nlong     7  value\n");
 }
 
 TEST(Formatting, NeverPadsTheFinalTableColumn) {
-    const std::vector<std::string> headers{"L", "R"};
+    constexpr std::array right_aligned_columns{
+        TableColumn{"L", TableColumnAlignment::left},
+        TableColumn{"R", TableColumnAlignment::right},
+    };
+    constexpr std::array left_aligned_columns{
+        TableColumn{"L", TableColumnAlignment::left},
+        TableColumn{"R", TableColumnAlignment::left},
+    };
     const std::vector<std::vector<std::string>> rows{{"x", "100"}};
 
-    EXPECT_EQ(
-        render_table(headers, {TableColumnAlignment::left, TableColumnAlignment::right}, rows),
-        "L  R\nx  100\n");
-    EXPECT_EQ(render_table(headers, {TableColumnAlignment::left, TableColumnAlignment::left}, rows),
-              "L  R\nx  100\n");
+    EXPECT_EQ(render_table(right_aligned_columns, rows), "L  R\nx  100\n");
+    EXPECT_EQ(render_table(left_aligned_columns, rows), "L  R\nx  100\n");
 }
 
 TEST(Formatting, RendersOnlyHeadersForAnEmptyTable) {
-    EXPECT_EQ(
-        render_table({"ONE", "TWO"}, {TableColumnAlignment::left, TableColumnAlignment::right}, {}),
-        "ONE  TWO\n");
+    constexpr std::array columns{
+        TableColumn{"ONE", TableColumnAlignment::left},
+        TableColumn{"TWO", TableColumnAlignment::right},
+    };
+    EXPECT_EQ(render_table(columns, {}), "ONE  TWO\n");
 }
 
 TEST(Formatting, RejectsRowsWithTheWrongNumberOfCells) {
-    EXPECT_THROW(static_cast<void>(render_table(
-                     {"ONE", "TWO"}, {TableColumnAlignment::left, TableColumnAlignment::right},
-                     {{"value"}})),
-                 std::logic_error);
+    constexpr std::array columns{
+        TableColumn{"ONE", TableColumnAlignment::left},
+        TableColumn{"TWO", TableColumnAlignment::right},
+    };
+    EXPECT_THROW(static_cast<void>(render_table(columns, {{"value"}})), std::logic_error);
 }
 
 TEST(Formatting, KeepsRepeatedIdentifiersAtTheMinimumPrefixWidth) {
