@@ -37,14 +37,18 @@ inline constexpr std::string_view kPsiTotalNote{
 inline constexpr std::string_view kNonAtomicReadNote{
     "Values are read separately and are not an atomic snapshot."};
 
+struct ScanObservationWindow {
+    std::chrono::system_clock::time_point started_at;
+    std::chrono::system_clock::time_point completed_at;
+};
+
 [[nodiscard]] std::string format_bytes(std::uint64_t bytes);
 [[nodiscard]] std::string format_percentage(double value, std::size_t decimal_places);
 [[nodiscard]] std::string format_duration(std::uint64_t microseconds);
 [[nodiscard]] std::string format_operational_duration(std::chrono::milliseconds duration);
 // Describes the wall-clock interval that encloses one complete live Docker scan.
 [[nodiscard]] std::expected<std::string, UtcTimestampFormatError>
-format_scan_observation_window(std::chrono::system_clock::time_point started_at,
-                               std::chrono::system_clock::time_point completed_at);
+format_scan_observation_window(ScanObservationWindow window);
 [[nodiscard]] std::string escape_terminal_text(std::string_view value);
 
 // Renders already escaped cells using byte widths. The caller handles an empty-result message.

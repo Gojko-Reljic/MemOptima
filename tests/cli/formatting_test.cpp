@@ -50,7 +50,8 @@ TEST(Formatting, FormatsOneScanTimestampWhenItHasSecondPrecision) {
     using namespace std::chrono;
     const sys_time<milliseconds> started_at{sys_days{2026y / November / 29} + 10h + 15min + 2s +
                                             100ms};
-    const auto result = format_scan_observation_window(started_at, started_at + 800ms);
+    const auto result = format_scan_observation_window(
+        {.started_at = started_at, .completed_at = started_at + 800ms});
 
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(*result, "Observed at:  2026-11-29T10:15:02Z (during a scan of all supported "
@@ -61,7 +62,8 @@ TEST(Formatting, FormatsAWindowWhenTheScanCrossesASecondBoundary) {
     using namespace std::chrono;
     const sys_time<milliseconds> started_at{sys_days{2026y / November / 29} + 10h + 15min + 2s +
                                             900ms};
-    const auto result = format_scan_observation_window(started_at, started_at + 200ms);
+    const auto result = format_scan_observation_window(
+        {.started_at = started_at, .completed_at = started_at + 200ms});
 
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(*result, "Observed between:  2026-11-29T10:15:02Z and 2026-11-29T10:15:03Z "
