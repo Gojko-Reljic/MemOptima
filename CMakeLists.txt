@@ -156,6 +156,9 @@ if(BUILD_TESTING)
         file(GLOB_RECURSE MEMOPTIMA_CLANG_TIDY_PRODUCTION_SOURCES CONFIGURE_DEPENDS
             "${PROJECT_SOURCE_DIR}/src/*.cpp"
         )
+        set(MEMOPTIMA_CLANG_TIDY_REQUIRED_FULL_CHECKS
+            "-*,bugprone-unchecked-optional-access,bugprone-branch-clone"
+        )
 
         add_custom_target(memoptima_clang_tidy_check
             COMMAND "${MEMOPTIMA_CLANG_TIDY_EXECUTABLE}"
@@ -165,13 +168,13 @@ if(BUILD_TESTING)
             VERBATIM
         )
 
-        add_custom_target(memoptima_clang_tidy_optional_access_check
+        add_custom_target(memoptima_clang_tidy_required_full_checks
             COMMAND "${MEMOPTIMA_CLANG_TIDY_EXECUTABLE}"
                 -p "${PROJECT_BINARY_DIR}"
-                --checks=-*,bugprone-unchecked-optional-access
-                --warnings-as-errors=bugprone-unchecked-optional-access
+                --checks=${MEMOPTIMA_CLANG_TIDY_REQUIRED_FULL_CHECKS}
+                --warnings-as-errors=*
                 ${MEMOPTIMA_CLANG_TIDY_PRODUCTION_SOURCES}
-            COMMENT "Checking production optional accesses with clang-tidy"
+            COMMENT "Running required full clang-tidy checks for production code"
             VERBATIM
         )
     endif()

@@ -109,8 +109,8 @@ jobs:
       - name: Run the Clang-Tidy baseline
         run: cmake --build --preset clang-tidy --target memoptima_clang_tidy_check
 
-  clang-tidy-optional-access:
-    name: Clang-Tidy optional access
+  clang-tidy-required-full-checks:
+    name: Clang-Tidy required full checks
     runs-on: ubuntu-24.04
     steps:
       - name: Check out the repository
@@ -128,8 +128,8 @@ jobs:
       - name: Configure the Clang-Tidy build
         run: cmake --preset clang-tidy -DCMAKE_CXX_COMPILER=/usr/bin/clang++-22 -DMEMOPTIMA_CLANG_FORMAT_EXECUTABLE=/usr/bin/clang-format-22 -DMEMOPTIMA_CLANG_TIDY_EXECUTABLE=/usr/bin/clang-tidy-22
 
-      - name: Reject unchecked optional access in production code
-        run: cmake --build --preset clang-tidy --target memoptima_clang_tidy_optional_access_check
+      - name: Reject required clang-tidy findings in production code
+        run: cmake --build --preset clang-tidy --target memoptima_clang_tidy_required_full_checks
 
   clang-tidy-changed-lines:
     name: Clang-Tidy changed lines
