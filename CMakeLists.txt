@@ -228,6 +228,11 @@ if(BUILD_TESTING)
 
     add_subdirectory(tests)
 
+    if(TARGET memoptima_clang_tidy_check)
+        add_dependencies(memoptima_clang_tidy_check memoptima_unicode_terminal_policy_data)
+        add_dependencies(memoptima_clang_tidy_required_full_checks memoptima_unicode_terminal_policy_data)
+    endif()
+
     add_test(
         NAME MemOptimaFormat
         COMMAND "${CMAKE_COMMAND}" --build "${PROJECT_BINARY_DIR}" --target memoptima_format_check
