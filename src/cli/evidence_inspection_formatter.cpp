@@ -2,23 +2,31 @@
 
 #include "cli/formatting.hpp"
 
+#include <array>
 #include <string>
 #include <vector>
 
 namespace memoptima::cli {
 namespace {
 
-const std::vector<std::string> kContainerHeaders{
-    "CONTAINER", "CGROUP PATH", "SAMPLES", "FIRST SEEN", "LAST SEEN", "UNAVAILABLE SAMPLES"};
-const std::vector<TableColumnAlignment> kContainerAlignments{
-    TableColumnAlignment::left, TableColumnAlignment::left, TableColumnAlignment::right,
-    TableColumnAlignment::left, TableColumnAlignment::left, TableColumnAlignment::right};
-const std::vector<std::string> kEventHeaders{"CONTAINER",  "CGROUP PATH", "OOM KILLS", "OOM EVENTS",
-                                             "MAX EVENTS", "HIGH EVENTS", "INTERVALS", "RESETS"};
-const std::vector<TableColumnAlignment> kEventAlignments{
-    TableColumnAlignment::left,  TableColumnAlignment::left,  TableColumnAlignment::right,
-    TableColumnAlignment::right, TableColumnAlignment::right, TableColumnAlignment::right,
-    TableColumnAlignment::right, TableColumnAlignment::right};
+constexpr std::array kContainerColumns{
+    TableColumn{"CONTAINER", TableColumnAlignment::left},
+    TableColumn{"CGROUP PATH", TableColumnAlignment::left},
+    TableColumn{"SAMPLES", TableColumnAlignment::right},
+    TableColumn{"FIRST SEEN", TableColumnAlignment::left},
+    TableColumn{"LAST SEEN", TableColumnAlignment::left},
+    TableColumn{"UNAVAILABLE SAMPLES", TableColumnAlignment::right},
+};
+constexpr std::array kEventColumns{
+    TableColumn{"CONTAINER", TableColumnAlignment::left},
+    TableColumn{"CGROUP PATH", TableColumnAlignment::left},
+    TableColumn{"OOM KILLS", TableColumnAlignment::right},
+    TableColumn{"OOM EVENTS", TableColumnAlignment::right},
+    TableColumn{"MAX EVENTS", TableColumnAlignment::right},
+    TableColumn{"HIGH EVENTS", TableColumnAlignment::right},
+    TableColumn{"INTERVALS", TableColumnAlignment::right},
+    TableColumn{"RESETS", TableColumnAlignment::right},
+};
 
 std::string format_counter(const EvidenceInspectionEventCounterSummary &counter) {
     if (!counter.has_interval_evidence())
@@ -94,9 +102,9 @@ std::string format_evidence_inspection(const EvidenceInspectionSummary &summary)
                  std::to_string(container.complete_event_interval_count),
                  std::to_string(container.reset_observation_count)});
         }
-        output += render_table(kContainerHeaders, kContainerAlignments, container_rows);
+        output += render_table(kContainerColumns, container_rows);
         output += "\nEvent observations during this session\n";
-        output += render_table(kEventHeaders, kEventAlignments, event_rows);
+        output += render_table(kEventColumns, event_rows);
         output += "\n" + std::string{kEventObservationDescription} + '\n';
         output += std::string{kCompleteEventIntervalsDescription} + '\n';
     }

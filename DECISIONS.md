@@ -1416,8 +1416,8 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   A separate required `Clang-Tidy required full checks` job analyzes every production translation
   unit with `bugprone-unchecked-optional-access`, `bugprone-branch-clone`, and
   `bugprone-implicit-widening-of-multiplication-result`, treating every finding from that explicit
-  list as an error. The project profile enables `clang-analyzer-*`, `bugprone-*`, `cert-*`,
-  `performance-*`, and `concurrency-*`; it disables
+  list as an error. It also treats `cert-err58-cpp` findings as errors. The project profile enables
+  `clang-analyzer-*`, `bugprone-*`, `cert-*`, `performance-*`, and `concurrency-*`; it disables
   `performance-enum-size`. Its header filter covers both the public `include/memoptima/` tree and
   every private header under `src/`, which are analyzed in their production inclusion context.
   `tests/.clang-tidy` inherits the project profile and disables only
@@ -1434,7 +1434,10 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   diagnostics. The required full-check list rejects findings across all production translation
   units, not only changed lines. A category enters that list only after LLVM 22 reports zero
   findings for `src/` and `include/memoptima/`; its list entry is then maintained in one CMake
-  variable. A source suppression requires a nearby comment naming the invariant or intentional
+  variable. Manual review also found a dynamically initialized `std::filesystem::path` array in
+  the Docker cgroup scanner that LLVM 22 did not report; it was refactored before
+  `cert-err58-cpp` entered the required list. A source suppression requires a nearby comment naming
+  the invariant or intentional
   structure the analyzer cannot prove, and its addition must be called out in the pull request
   description for review. Once the remaining production baseline is empty, the full job can become
   required without exceptions.

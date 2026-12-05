@@ -3,6 +3,7 @@
 #include "linux/cgroup_v2/cgroup_memory_reader_impl.hpp"
 #include "linux/cgroup_v2/docker_container_scanner_impl.hpp"
 
+#include <array>
 #include <map>
 #include <string>
 #include <string_view>
@@ -19,7 +20,7 @@ enum class DockerCgroupLayout {
 };
 
 struct DockerCgroupLocation {
-    std::filesystem::path relative_parent_path;
+    std::string_view relative_parent_path;
     DockerCgroupLayout layout;
 };
 
@@ -28,9 +29,9 @@ struct DiscoveredContainer {
     DockerCgroupLayout layout;
 };
 
-const DockerCgroupLocation kDockerCgroupLocations[]{
-    {.relative_parent_path = "docker", .layout = DockerCgroupLayout::cgroupfs},
-    {.relative_parent_path = "system.slice", .layout = DockerCgroupLayout::systemd},
+constexpr std::array kDockerCgroupLocations{
+    DockerCgroupLocation{"docker", DockerCgroupLayout::cgroupfs},
+    DockerCgroupLocation{"system.slice", DockerCgroupLayout::systemd},
 };
 
 [[nodiscard]] bool is_systemd_container_directory(std::string_view name) noexcept {
@@ -98,7 +99,8 @@ void scan_location(const std::filesystem::path &cgroup_root, const DockerCgroupL
                    std::map<std::string, DiscoveredContainer> &containers,
                    std::size_t &skipped_container_count,
                    std::vector<DockerContainerScanWarning> &warnings, bool &found_layout) {
-    const std::filesystem::path absolute_parent_path = cgroup_root / location.relative_parent_path;
+    const std::filesystem::path relative_parent_path{location.relative_parent_path};
+    const std::filesystem::path absolute_parent_path = cgroup_root / relative_parent_path;
     std::error_code error;
     const bool exists = std::filesystem::exists(absolute_parent_path, error);
     if (error) {
@@ -134,13 +136,13 @@ void scan_location(const std::filesystem::path &cgroup_root, const DockerCgroupL
             const std::string name = entry.path().filename().string();
             if (location.layout == DockerCgroupLayout::systemd) {
                 if (is_systemd_container_directory(name)) {
-                    add_candidate(cgroup_root, location.relative_parent_path / name,
-                                  location.layout, systemd_container_id_text(name), containers,
+                    add_candidate(cgroup_root, relative_parent_path / name, location.layout,
+                                  systemd_container_id_text(name), containers,
                                   skipped_container_count, warnings);
                 }
             } else {
-                add_candidate(cgroup_root, location.relative_parent_path / name, location.layout,
-                              name, containers, skipped_container_count, warnings);
+                add_candidate(cgroup_root, relative_parent_path / name, location.layout, name,
+                              containers, skipped_container_count, warnings);
             }
         }
 

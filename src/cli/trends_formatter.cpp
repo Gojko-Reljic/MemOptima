@@ -13,13 +13,17 @@
 namespace memoptima::cli {
 namespace {
 
-const std::vector<std::string> kHeaders{"CONTAINER ID", "CGROUP PATH",   "EPOCH",
-                                        "SAMPLES",      "WINDOW",        "QUALITY",
-                                        "RATE",         "TIME TO LIMIT", "STATUS"};
-const std::vector<TableColumnAlignment> kAlignments{
-    TableColumnAlignment::left,  TableColumnAlignment::left,  TableColumnAlignment::right,
-    TableColumnAlignment::right, TableColumnAlignment::right, TableColumnAlignment::left,
-    TableColumnAlignment::right, TableColumnAlignment::right, TableColumnAlignment::left};
+constexpr std::array kColumns{
+    TableColumn{"CONTAINER ID", TableColumnAlignment::left},
+    TableColumn{"CGROUP PATH", TableColumnAlignment::left},
+    TableColumn{"EPOCH", TableColumnAlignment::right},
+    TableColumn{"SAMPLES", TableColumnAlignment::right},
+    TableColumn{"WINDOW", TableColumnAlignment::right},
+    TableColumn{"QUALITY", TableColumnAlignment::left},
+    TableColumn{"RATE", TableColumnAlignment::right},
+    TableColumn{"TIME TO LIMIT", TableColumnAlignment::right},
+    TableColumn{"STATUS", TableColumnAlignment::left},
+};
 constexpr std::array<std::string_view, 5U> kRateUnits{"B", "KiB", "MiB", "GiB", "TiB"};
 constexpr double kBytesPerUnit = 1024.0;
 
@@ -124,7 +128,7 @@ std::string format_trend_analysis(const trends::TrendAnalysis &analysis) {
              format_status(epoch)});
     }
 
-    return render_table(kHeaders, kAlignments, rows);
+    return render_table(kColumns, rows);
 }
 
 } // namespace memoptima::cli

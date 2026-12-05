@@ -157,7 +157,7 @@ if(BUILD_TESTING)
             "${PROJECT_SOURCE_DIR}/src/*.cpp"
         )
         set(MEMOPTIMA_CLANG_TIDY_REQUIRED_FULL_CHECKS
-            "-*,bugprone-unchecked-optional-access,bugprone-branch-clone,bugprone-implicit-widening-of-multiplication-result"
+            "-*,bugprone-unchecked-optional-access,bugprone-branch-clone,bugprone-implicit-widening-of-multiplication-result,cert-err58-cpp"
         )
 
         add_custom_target(memoptima_clang_tidy_check

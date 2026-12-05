@@ -18,14 +18,18 @@ using forecast_evaluation::ForecastEvaluationClosureReason;
 using forecast_evaluation::ForecastEvaluationRow;
 using forecast_evaluation::ForecastEvaluationStatus;
 
-const std::vector<std::string> kHeaders{"CONTAINER ID",      "CGROUP PATH",   "EPOCH", "HORIZON",
-                                        "ORIGINS",           "MAE",           "BIAS",  "STATUS",
-                                        "UNDERLYING STATUS", "CLOSURE REASON"};
-const std::vector<TableColumnAlignment> kAlignments{
-    TableColumnAlignment::left,  TableColumnAlignment::left,  TableColumnAlignment::right,
-    TableColumnAlignment::right, TableColumnAlignment::right, TableColumnAlignment::right,
-    TableColumnAlignment::right, TableColumnAlignment::left,  TableColumnAlignment::left,
-    TableColumnAlignment::left};
+constexpr std::array kColumns{
+    TableColumn{"CONTAINER ID", TableColumnAlignment::left},
+    TableColumn{"CGROUP PATH", TableColumnAlignment::left},
+    TableColumn{"EPOCH", TableColumnAlignment::right},
+    TableColumn{"HORIZON", TableColumnAlignment::right},
+    TableColumn{"ORIGINS", TableColumnAlignment::right},
+    TableColumn{"MAE", TableColumnAlignment::right},
+    TableColumn{"BIAS", TableColumnAlignment::right},
+    TableColumn{"STATUS", TableColumnAlignment::left},
+    TableColumn{"UNDERLYING STATUS", TableColumnAlignment::left},
+    TableColumn{"CLOSURE REASON", TableColumnAlignment::left},
+};
 constexpr std::array<std::string_view, 5U> kByteUnits{"B", "KiB", "MiB", "GiB", "TiB"};
 constexpr double kBytesPerUnit = 1024.0;
 using Row = std::vector<std::string>;
@@ -155,6 +159,6 @@ format_forecast_evaluation(const forecast_evaluation::ForecastEvaluationReport &
     rows.reserve(report.rows.size());
     for (const auto &row : report.rows)
         rows.push_back(format_row(row));
-    return format_summary(report.summary) + render_table(kHeaders, kAlignments, rows);
+    return format_summary(report.summary) + render_table(kColumns, rows);
 }
 } // namespace memoptima::cli
