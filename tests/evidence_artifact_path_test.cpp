@@ -5,36 +5,36 @@
 namespace memoptima::evidence::detail {
 namespace {
 
-const std::filesystem::path kManifestDirectory{"/m"};
+[[nodiscard]] std::filesystem::path manifest_directory() { return "/m"; }
 
 TEST(EvidenceArtifactPath, AcceptsArtifactDirectlyBeneathManifestDirectory) {
-    const auto relative = relative_artifact_path(kManifestDirectory, "/m/a.jsonl");
+    const auto relative = relative_artifact_path(manifest_directory(), "/m/a.jsonl");
 
     ASSERT_TRUE(relative.has_value());
     EXPECT_EQ(*relative, "a.jsonl");
 }
 
 TEST(EvidenceArtifactPath, AcceptsArtifactInManifestSubdirectory) {
-    const auto relative = relative_artifact_path(kManifestDirectory, "/m/sub/a.jsonl");
+    const auto relative = relative_artifact_path(manifest_directory(), "/m/sub/a.jsonl");
 
     ASSERT_TRUE(relative.has_value());
     EXPECT_EQ(*relative, "sub/a.jsonl");
 }
 
 TEST(EvidenceArtifactPath, RejectsArtifactOutsideManifestDirectory) {
-    EXPECT_FALSE(relative_artifact_path(kManifestDirectory, "/other/a.jsonl").has_value());
+    EXPECT_FALSE(relative_artifact_path(manifest_directory(), "/other/a.jsonl").has_value());
 }
 
 TEST(EvidenceArtifactPath, RejectsArtifactThatLexicallyEscapesManifestDirectory) {
-    EXPECT_FALSE(relative_artifact_path(kManifestDirectory, "/m/../x.jsonl").has_value());
+    EXPECT_FALSE(relative_artifact_path(manifest_directory(), "/m/../x.jsonl").has_value());
 }
 
 TEST(EvidenceArtifactPath, RejectsManifestDirectoryItself) {
-    EXPECT_FALSE(relative_artifact_path(kManifestDirectory, kManifestDirectory).has_value());
+    EXPECT_FALSE(relative_artifact_path(manifest_directory(), manifest_directory()).has_value());
 }
 
 TEST(EvidenceArtifactPath, RejectsEmptyArtifactPath) {
-    EXPECT_FALSE(relative_artifact_path(kManifestDirectory, {}).has_value());
+    EXPECT_FALSE(relative_artifact_path(manifest_directory(), {}).has_value());
 }
 
 } // namespace
