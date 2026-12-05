@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memoptima/evidence_input_reader.hpp>
 #include <memoptima/evidence_record_parser.hpp>
 
 #include <cstdint>
@@ -30,6 +31,10 @@ class EvidenceArtifactRecordSink {
     virtual std::expected<void, EvidenceArtifactTraversalError>
     consume(const EvidenceArtifactRecord &record) = 0;
 };
+
+// Traverses an already opened input so tests can exercise reader failures with small limits.
+[[nodiscard]] std::expected<EvidenceArtifactTraversalResult, EvidenceArtifactTraversalError>
+traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink);
 
 // Streams a strictly validated artifact and shares its lifecycle rules between independent
 // consumers.

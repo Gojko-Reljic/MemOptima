@@ -21,6 +21,10 @@ diagnostics use stable bracketed codes, including `duplicate_key` and `nesting_t
 
 Validation diagnostics include a physical line number and JSON path. Paths can contain untrusted
 member names, so every terminal consumer must escape them before display.
+After the first validation diagnostic, traversal continues schema validation but does not evaluate
+record lifecycle rules or deliver later records to consumers. If reading then stops before the
+validation-diagnostic limit is reached, the accumulated validation diagnostics are followed by a
+separate `Reading stopped: ...` input diagnostic without a physical line number.
 
 Every schema-v1 free-text value accepted by a reader is at most 4,096 bytes. This includes
 container and discovery-warning `cgroup_path`, warning details, unavailable-metric and unavailable-
