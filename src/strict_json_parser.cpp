@@ -1,5 +1,8 @@
 #include "strict_json_parser.hpp"
 
+static_assert(JSON_USE_IMPLICIT_CONVERSIONS == 0,
+              "MemOptima requires nlohmann/json implicit conversions to be disabled.");
+
 #include <algorithm>
 #include <cctype>
 #include <optional>
