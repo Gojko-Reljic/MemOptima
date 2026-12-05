@@ -1446,6 +1446,38 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   checks remain valuable); or change every enum underlying type (rejected because the negligible
   memory saving does not justify broad public API churn).
 
+## ADR-062: Preserve schema-validation diagnostics during evidence traversal
+
+- **Status:** Approved
+- **Decision:** Evidence traversal operates normally until it encounters its first
+  schema-validation diagnostic. Before that point, a lifecycle, input-reader, or sink failure is
+  returned immediately and later records are not validated. After the first schema-validation
+  diagnostic, traversal enters validation-only mode: it continues reading and schema-validating
+  records but does not evaluate lifecycle rules or deliver further records to the sink. It collects
+  at most 20 schema-validation diagnostics. At end of input, those diagnostics are returned
+  instead of the end-of-input lifecycle check for a missing `session_start` record. If input
+  reading fails while in validation-only mode before the diagnostic limit is reached, traversal
+  returns the collected validation diagnostics followed by `Reading stopped: <input-reader detail>`.
+  The reading diagnostic is separate from the limit of 20 schema-validation diagnostics.
+  Records delivered before validation-only mode remain provisional under the existing artifact-sink
+  contract.
+- **Reason:** Continuing lifecycle checks after skipping a malformed record can manufacture a
+  secondary error, such as a discontinuous sample sequence. That error can hide earlier and later
+  schema diagnostics, and continuing sink delivery can make a consumer report an error derived
+  from an incomplete stream. Validation-only mode reports the primary malformed-input evidence
+  without manufacturing those secondary conditions.
+- **Consequence:** Valid artifacts and the public traversal API retain their behavior. Invalid
+  artifacts can report multiple schema diagnostics rather than a secondary lifecycle or sink
+  failure. A read failure after validation diagnostics is reported as a final, separately bounded
+  condition without a synthesized physical line number, because the input reader does not expose
+  one. Tests cover normal lifecycle failures, validation-only traversal, reader failure after a
+  validation failure, sink suppression, and the 20-diagnostic limit.
+- **Alternatives considered:** A common pre-return precedence helper (rejected because it stops at
+  the first secondary failure and hides later schema diagnostics); continuing lifecycle checks while
+  filtering secondary errors (rejected because it is fragile and still delivers records to sinks
+  after malformed input); and including a physical line number for input-reader failures (deferred
+  because the reader does not expose that information).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

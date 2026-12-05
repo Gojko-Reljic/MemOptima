@@ -59,7 +59,9 @@ format_validation_errors(const std::vector<EvidenceValidationError> &errors) {
     return std::unexpected(EvidenceArtifactTraversalError{.detail = std::move(detail)});
 }
 
-[[nodiscard]] std::expected<EvidenceArtifactTraversalResult, EvidenceArtifactTraversalError>
+} // namespace
+
+std::expected<EvidenceArtifactTraversalResult, EvidenceArtifactTraversalError>
 traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink) {
     bool saw_start{};
     bool saw_end{};
@@ -71,6 +73,10 @@ traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink) {
     while (true) {
         const auto line = input.next_line();
         if (!line.has_value()) {
+            if (!validation_errors.empty()) {
+                return error(format_validation_errors(validation_errors) +
+                             "\nReading stopped: " + line.error().detail);
+            }
             return error(line.error().detail);
         }
         if (!line->has_value()) {
@@ -93,11 +99,14 @@ traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink) {
             continue;
         }
 
+        // A malformed record interrupts the lifecycle stream. Continue only schema validation so
+        // later malformed records remain visible without manufacturing lifecycle or sink errors.
+        if (!validation_errors.empty()) {
+            continue;
+        }
+
         if (saw_end || (!saw_start && parsed->type != EvidenceRecordType::session_start) ||
             (saw_start && parsed->type == EvidenceRecordType::session_start)) {
-            if (!validation_errors.empty()) {
-                return error(format_validation_errors(validation_errors));
-            }
             return error("Line " + std::to_string(line_number) + ": invalid record order.");
         }
 
@@ -151,8 +160,6 @@ traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink) {
     }
     return EvidenceArtifactTraversalResult{.incomplete = !saw_end};
 }
-
-} // namespace
 
 std::expected<EvidenceArtifactTraversalResult, EvidenceArtifactTraversalError>
 traverse_evidence_artifact(const std::filesystem::path &path, EvidenceArtifactRecordSink &sink) {
