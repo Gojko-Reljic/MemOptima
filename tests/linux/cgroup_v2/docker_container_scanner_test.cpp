@@ -6,12 +6,18 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 
 namespace memoptima::linux::detail {
 namespace {
 
 class DockerContainerScannerTest : public testing::Test {
   protected:
+    struct FixtureFile {
+        std::string_view name;
+        std::string_view contents;
+    };
+
     void SetUp() override {
         root_ = std::filesystem::temp_directory_path() /
                 ("memoptima-docker-scanner-" +
@@ -28,22 +34,23 @@ class DockerContainerScannerTest : public testing::Test {
     void create_cgroup(const std::filesystem::path &relative_path, std::uint64_t current_memory) {
         const std::filesystem::path directory = root_ / relative_path;
         std::filesystem::create_directories(directory);
-        write_file(directory, "memory.current", std::to_string(current_memory) + '\n');
-        write_file(directory, "memory.high", "max\n");
-        write_file(directory, "memory.max", "max\n");
-        write_file(directory, "memory.events", "high 0\nmax 0\noom 0\noom_kill 0\n");
-        write_file(directory, "memory.stat", "anon 0\nfile 0\n");
-        write_file(directory, "memory.swap.current", "0\n");
-        write_file(directory, "memory.pressure",
-                   "some avg10=0 avg60=0 avg300=0 total=0\n"
-                   "full avg10=0 avg60=0 avg300=0 total=0\n");
+        write_file(directory,
+                   {.name = "memory.current", .contents = std::to_string(current_memory) + '\n'});
+        write_file(directory, {.name = "memory.high", .contents = "max\n"});
+        write_file(directory, {.name = "memory.max", .contents = "max\n"});
+        write_file(directory,
+                   {.name = "memory.events", .contents = "high 0\nmax 0\noom 0\noom_kill 0\n"});
+        write_file(directory, {.name = "memory.stat", .contents = "anon 0\nfile 0\n"});
+        write_file(directory, {.name = "memory.swap.current", .contents = "0\n"});
+        write_file(directory, {.name = "memory.pressure",
+                               .contents = "some avg10=0 avg60=0 avg300=0 total=0\n"
+                                           "full avg10=0 avg60=0 avg300=0 total=0\n"});
     }
 
   protected:
-    static void write_file(const std::filesystem::path &directory, const std::string &name,
-                           const std::string &contents) {
-        std::ofstream output{directory / name};
-        output << contents;
+    static void write_file(const std::filesystem::path &directory, const FixtureFile &file) {
+        std::ofstream output{directory / file.name};
+        output << file.contents;
     }
 
     std::filesystem::path root_;
