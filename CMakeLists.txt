@@ -151,12 +151,19 @@ if(BUILD_TESTING)
 
         # Analyze translation units rather than headers directly. Included project headers are still
         # checked in their compiling context, while standalone header diagnostics stay meaningful.
-        file(GLOB_RECURSE MEMOPTIMA_CLANG_TIDY_SOURCES CONFIGURE_DEPENDS
-            "${PROJECT_SOURCE_DIR}/src/*.cpp"
-            "${PROJECT_SOURCE_DIR}/tests/*.cpp"
-        )
         file(GLOB_RECURSE MEMOPTIMA_CLANG_TIDY_PRODUCTION_SOURCES CONFIGURE_DEPENDS
             "${PROJECT_SOURCE_DIR}/src/*.cpp"
+        )
+        file(GLOB_RECURSE MEMOPTIMA_CLANG_TIDY_TEST_SOURCES CONFIGURE_DEPENDS
+            "${PROJECT_SOURCE_DIR}/tests/*.cpp"
+        )
+        # libFuzzer entry points are built only by the fuzz preset and are absent from this
+        # compilation database. Corpus runners and invariants remain in the regular test build.
+        list(FILTER MEMOPTIMA_CLANG_TIDY_TEST_SOURCES EXCLUDE REGEX
+             ".*/tests/fuzz/[^/]*_fuzz\\.cpp$")
+        set(MEMOPTIMA_CLANG_TIDY_SOURCES
+            ${MEMOPTIMA_CLANG_TIDY_PRODUCTION_SOURCES}
+            ${MEMOPTIMA_CLANG_TIDY_TEST_SOURCES}
         )
         add_custom_target(memoptima_clang_tidy_check
             COMMAND "${MEMOPTIMA_CLANG_TIDY_EXECUTABLE}"
@@ -170,8 +177,8 @@ if(BUILD_TESTING)
             COMMAND "${MEMOPTIMA_CLANG_TIDY_EXECUTABLE}"
                 -p "${PROJECT_BINARY_DIR}"
                 --warnings-as-errors=*
-                ${MEMOPTIMA_CLANG_TIDY_PRODUCTION_SOURCES}
-            COMMENT "Running required full clang-tidy checks for production code"
+                ${MEMOPTIMA_CLANG_TIDY_SOURCES}
+            COMMENT "Running required full clang-tidy checks for production and test code"
             VERBATIM
         )
     endif()
