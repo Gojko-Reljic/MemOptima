@@ -6,12 +6,18 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 
 namespace memoptima::linux::detail {
 namespace {
 
 class CgroupMemoryReaderTest : public testing::Test {
   protected:
+    struct FixtureFile {
+        std::string_view name;
+        std::string_view contents;
+    };
+
     void SetUp() override {
         root_ = std::filesystem::temp_directory_path() /
                 ("memoptima-cgroup-reader-" +
@@ -21,21 +27,22 @@ class CgroupMemoryReaderTest : public testing::Test {
 
     void TearDown() override { std::filesystem::remove_all(root_); }
 
-    void write_file(const std::string &name, const std::string &contents) {
-        std::ofstream output{root_ / "container" / name};
-        output << contents;
+    void write_file(const FixtureFile &file) {
+        std::ofstream output{root_ / "container" / file.name};
+        output << file.contents;
     }
 
     void write_valid_files() {
-        write_file("memory.current", "100\n");
-        write_file("memory.high", "max\n");
-        write_file("memory.max", "200\n");
-        write_file("memory.events", "high 1\nmax 2\noom 3\noom_kill 4\n");
-        write_file("memory.stat", "anon 60\nfile 40\n");
-        write_file("memory.swap.current", "5\n");
+        write_file({.name = "memory.current", .contents = "100\n"});
+        write_file({.name = "memory.high", .contents = "max\n"});
+        write_file({.name = "memory.max", .contents = "200\n"});
+        write_file({.name = "memory.events", .contents = "high 1\nmax 2\noom 3\noom_kill 4\n"});
+        write_file({.name = "memory.stat", .contents = "anon 60\nfile 40\n"});
+        write_file({.name = "memory.swap.current", .contents = "5\n"});
         write_file(
-            "memory.pressure",
-            "some avg10=1 avg60=2 avg300=3 total=4\nfull avg10=0 avg60=0 avg300=0 total=0\n");
+            {.name = "memory.pressure",
+             .contents =
+                 "some avg10=1 avg60=2 avg300=3 total=4\nfull avg10=0 avg60=0 avg300=0 total=0\n"});
     }
 
     std::filesystem::path root_;

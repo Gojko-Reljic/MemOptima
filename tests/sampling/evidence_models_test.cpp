@@ -11,7 +11,7 @@
 namespace memoptima::sampling {
 namespace {
 
-[[nodiscard]] DockerContainerMemorySnapshot make_snapshot(std::string id) {
+[[nodiscard]] DockerContainerMemorySnapshot make_snapshot(const std::string &id) {
     const auto parsed_id = DockerContainerId::parse(id);
     EXPECT_TRUE(parsed_id.has_value());
     return {

@@ -12,6 +12,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -34,9 +35,9 @@ class TrendAnalysisServiceTest : public testing::Test {
         EXPECT_FALSE(error) << error.message();
     }
 
-    [[nodiscard]] DockerContainerMemorySnapshot snapshot(std::string id, std::string cgroup_path,
-                                                         std::uint64_t current_bytes) {
-        const auto parsed_id = DockerContainerId::parse(std::move(id));
+    [[nodiscard]] DockerContainerMemorySnapshot
+    snapshot(std::string_view id, std::string cgroup_path, std::uint64_t current_bytes) {
+        const auto parsed_id = DockerContainerId::parse(id);
         EXPECT_TRUE(parsed_id.has_value());
         return {
             .container_id = *parsed_id,

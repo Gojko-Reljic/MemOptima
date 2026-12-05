@@ -160,7 +160,7 @@ TEST(EvidenceInspectionFormatter, EscapesUntrustedTextAndAvoidsForbiddenAssessme
 
     EXPECT_NE(output.find("\\x1B"), std::string::npos);
     EXPECT_NE(output.find("\\u{202E}"), std::string::npos);
-    EXPECT_EQ(output.find("\x1b"), std::string::npos);
+    EXPECT_EQ(output.find('\x1b'), std::string::npos);
     const auto words = words_lowercase(output);
     for (const std::string_view forbidden :
          {"risk", "critical", "moderate", "severity", "healthy", "safe", "leak", "predict"})

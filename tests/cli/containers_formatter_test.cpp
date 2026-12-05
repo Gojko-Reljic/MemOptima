@@ -12,11 +12,10 @@
 namespace memoptima::cli {
 namespace {
 
-[[nodiscard]] DockerContainerMemorySnapshot make_container(std::string id, std::uint64_t current,
-                                                           std::optional<std::uint64_t> high,
-                                                           std::optional<std::uint64_t> maximum,
-                                                           std::uint64_t oom_kills,
-                                                           double psi_some_average_10) {
+[[nodiscard]] DockerContainerMemorySnapshot
+make_container(const std::string &id, std::uint64_t current, std::optional<std::uint64_t> high,
+               std::optional<std::uint64_t> maximum, std::uint64_t oom_kills,
+               double psi_some_average_10) {
     const auto parsed_id = DockerContainerId::parse(id);
     EXPECT_TRUE(parsed_id.has_value());
     return {
