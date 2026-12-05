@@ -3,6 +3,8 @@
 #include <memoptima/evidence/evidence_artifact_stream.hpp>
 #include <memoptima/trends/evidence_session_catalog.hpp>
 
+#include "evidence_artifact_path.hpp"
+
 #include <algorithm>
 #include <map>
 #include <utility>
@@ -22,16 +24,6 @@ service_error(ForecastEvaluationErrorCode code, std::optional<std::filesystem::p
               std::string detail) {
     return std::unexpected(ForecastEvaluationError{
         .code = code, .artifact_path = std::move(artifact_path), .detail = std::move(detail)});
-}
-
-[[nodiscard]] std::optional<std::filesystem::path>
-relative_artifact_path(const std::filesystem::path &manifest_directory,
-                       const std::filesystem::path &artifact_path) {
-    const auto relative = artifact_path.lexically_relative(manifest_directory);
-    if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
-        return std::nullopt;
-    }
-    return relative;
 }
 
 [[nodiscard]] std::optional<std::string>
@@ -160,7 +152,8 @@ class ReplaySink final : public evidence::ArtifactSink {
 [[nodiscard]] std::expected<void, ForecastEvaluationError>
 replay_session(const std::filesystem::path &manifest_directory,
                const trends::TrendEvidenceSession &session, ForecastEvaluationAnalyzer &analyzer) {
-    const auto relative_path = relative_artifact_path(manifest_directory, session.artifact_path);
+    const auto relative_path =
+        evidence::detail::relative_artifact_path(manifest_directory, session.artifact_path);
     if (!relative_path.has_value()) {
         return service_error(ForecastEvaluationErrorCode::evidence_replay_failed,
                              session.artifact_path,
