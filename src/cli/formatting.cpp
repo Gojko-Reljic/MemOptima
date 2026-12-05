@@ -17,6 +17,34 @@ constexpr std::uint64_t kBytesPerUnit = 1024;
 constexpr std::array<std::string_view, 5> kByteUnitNames{"B", "KiB", "MiB", "GiB", "TiB"};
 constexpr std::string_view kHexadecimalDigits{"0123456789ABCDEF"};
 
+struct UnicodeEscapeRange {
+    std::uint32_t first;
+    std::uint32_t last;
+};
+
+// Unicode 16.0.0 ranges that are unsafe or ambiguous in terminal output.
+constexpr std::array kUnicodeEscapeRanges{
+    UnicodeEscapeRange{0x00A0U, 0x00A0U},     UnicodeEscapeRange{0x00ADU, 0x00ADU},
+    UnicodeEscapeRange{0x034FU, 0x034FU},     UnicodeEscapeRange{0x0600U, 0x0605U},
+    UnicodeEscapeRange{0x061CU, 0x061CU},     UnicodeEscapeRange{0x06DDU, 0x06DDU},
+    UnicodeEscapeRange{0x070FU, 0x070FU},     UnicodeEscapeRange{0x0890U, 0x0891U},
+    UnicodeEscapeRange{0x08E2U, 0x08E2U},     UnicodeEscapeRange{0x115FU, 0x1160U},
+    UnicodeEscapeRange{0x1680U, 0x1680U},     UnicodeEscapeRange{0x17B4U, 0x17B5U},
+    UnicodeEscapeRange{0x180BU, 0x180FU},     UnicodeEscapeRange{0x2000U, 0x200FU},
+    UnicodeEscapeRange{0x2028U, 0x202EU},     UnicodeEscapeRange{0x202FU, 0x202FU},
+    UnicodeEscapeRange{0x205FU, 0x205FU},     UnicodeEscapeRange{0x2060U, 0x2064U},
+    UnicodeEscapeRange{0x2066U, 0x206FU},     UnicodeEscapeRange{0x3000U, 0x3000U},
+    UnicodeEscapeRange{0x3164U, 0x3164U},     UnicodeEscapeRange{0xE000U, 0xF8FFU},
+    UnicodeEscapeRange{0xFDD0U, 0xFDEFU},     UnicodeEscapeRange{0xFE00U, 0xFE0FU},
+    UnicodeEscapeRange{0xFEFFU, 0xFEFFU},     UnicodeEscapeRange{0xFFA0U, 0xFFA0U},
+    UnicodeEscapeRange{0xFFF9U, 0xFFFBU},     UnicodeEscapeRange{0x110BDU, 0x110BDU},
+    UnicodeEscapeRange{0x110CDU, 0x110CDU},   UnicodeEscapeRange{0x13430U, 0x1343FU},
+    UnicodeEscapeRange{0x1BCA0U, 0x1BCA3U},   UnicodeEscapeRange{0x1D173U, 0x1D17AU},
+    UnicodeEscapeRange{0xE0001U, 0xE0001U},   UnicodeEscapeRange{0xE0020U, 0xE007FU},
+    UnicodeEscapeRange{0xE0100U, 0xE01EFU},   UnicodeEscapeRange{0xF0000U, 0xFFFFDU},
+    UnicodeEscapeRange{0x100000U, 0x10FFFDU},
+};
+
 struct DecodedUtf8 {
     std::uint32_t code_point;
     std::size_t byte_count;
@@ -68,11 +96,17 @@ struct DecodedUtf8 {
 }
 
 [[nodiscard]] bool requires_unicode_escape(std::uint32_t code_point) {
-    return (code_point >= 0x80U && code_point <= 0x9FU) || code_point == 0x61CU ||
-           (code_point >= 0x200BU && code_point <= 0x200DU) || code_point == 0x200EU ||
-           code_point == 0x200FU || (code_point >= 0x2028U && code_point <= 0x202EU) ||
-           code_point == 0x2060U || (code_point >= 0x2066U && code_point <= 0x2069U) ||
-           code_point == 0xFEFFU;
+    if ((code_point >= 0x80U && code_point <= 0x9FU) ||
+        (code_point >= 0xFDD0U && code_point <= 0xFDEFU) || ((code_point & 0xFFFFU) >= 0xFFFEU)) {
+        return true;
+    }
+
+    const auto range =
+        std::lower_bound(kUnicodeEscapeRanges.begin(), kUnicodeEscapeRanges.end(), code_point,
+                         [](const UnicodeEscapeRange &candidate, const std::uint32_t value) {
+                             return candidate.last < value;
+                         });
+    return range != kUnicodeEscapeRanges.end() && range->first <= code_point;
 }
 
 void append_byte_escape(std::string &output, unsigned char byte) {

@@ -81,9 +81,10 @@ The terminal-text target fuzzes `escape_terminal_text` directly:
   tests/fuzz/corpus/terminal_text
 ```
 
-It verifies that every output is valid UTF-8 and contains no terminal-control code point forbidden
-by ADR-047: C0, C1, DEL, bidi, zero-width, or line/paragraph separator characters. Its
-`memoptima_terminal_text_corpus_tests` CTest target executes every committed seed.
+It verifies that every output is valid UTF-8 and contains no scalar forbidden by the terminal
+policy in ADR-063. The invariant uses a test-only policy generated from vendored Unicode 16.0.0
+data rather than the implementation's range table. Its `memoptima_terminal_text_corpus_tests`
+CTest target executes every committed seed.
 
 The fuzz preset requires Clang and verifies support for the required libFuzzer flags during CMake
 configuration. Scheduled longer fuzzing is deferred; it must not block normal pull-request checks.

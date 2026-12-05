@@ -1,6 +1,7 @@
 #include "terminal_text_invariants.hpp"
 
 #include "cli/formatting.hpp"
+#include "test_unicode_terminal_policy.hpp"
 
 #include <optional>
 #include <string>
@@ -65,11 +66,7 @@ struct DecodedUtf8 {
 
 [[nodiscard]] bool is_terminal_control(const std::uint32_t code_point) {
     return code_point <= 0x1FU || code_point == 0x7FU ||
-           (code_point >= 0x80U && code_point <= 0x9FU) || code_point == 0x61CU ||
-           (code_point >= 0x200BU && code_point <= 0x200DU) || code_point == 0x200EU ||
-           code_point == 0x200FU || (code_point >= 0x2028U && code_point <= 0x202EU) ||
-           code_point == 0x2060U || (code_point >= 0x2066U && code_point <= 0x2069U) ||
-           code_point == 0xFEFFU;
+           unicode_terminal_policy::requires_unicode_escape(code_point);
 }
 
 } // namespace

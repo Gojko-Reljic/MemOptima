@@ -1,10 +1,12 @@
 #include "cli/formatting.hpp"
+#include "test_unicode_terminal_policy.hpp"
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <format>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -99,6 +101,47 @@ TEST(Formatting, EscapesUnicodeControlsAndPreservesPrintableUnicode) {
                               std::string{"\xE2\x80\x8B"} + std::string{"\xE2\x80\xA8"} + " café";
 
     EXPECT_EQ(escape_terminal_text(input), "before\\u{9B}\\u{202E}\\u{200B}\\u{2028} café");
+}
+
+TEST(Formatting, ImplementsTheIndependentUnicodeTerminalPolicyForEveryScalarValue) {
+    for (std::uint32_t code_point{}; code_point <= 0x10FFFFU; ++code_point) {
+        if (code_point >= 0xD800U && code_point <= 0xDFFFU)
+            continue;
+
+        std::string input;
+        if (code_point <= 0x7FU) {
+            input.push_back(static_cast<char>(code_point));
+        } else if (code_point <= 0x7FFU) {
+            input.push_back(static_cast<char>(0xC0U | (code_point >> 6U)));
+            input.push_back(static_cast<char>(0x80U | (code_point & 0x3FU)));
+        } else if (code_point <= 0xFFFFU) {
+            input.push_back(static_cast<char>(0xE0U | (code_point >> 12U)));
+            input.push_back(static_cast<char>(0x80U | ((code_point >> 6U) & 0x3FU)));
+            input.push_back(static_cast<char>(0x80U | (code_point & 0x3FU)));
+        } else {
+            input.push_back(static_cast<char>(0xF0U | (code_point >> 18U)));
+            input.push_back(static_cast<char>(0x80U | ((code_point >> 12U) & 0x3FU)));
+            input.push_back(static_cast<char>(0x80U | ((code_point >> 6U) & 0x3FU)));
+            input.push_back(static_cast<char>(0x80U | (code_point & 0x3FU)));
+        }
+
+        std::string expected = input;
+        if (code_point == static_cast<std::uint32_t>('\\')) {
+            expected = "\\\\";
+        } else if (code_point == static_cast<std::uint32_t>('\n')) {
+            expected = "\\n";
+        } else if (code_point == static_cast<std::uint32_t>('\r')) {
+            expected = "\\r";
+        } else if (code_point == static_cast<std::uint32_t>('\t')) {
+            expected = "\\t";
+        } else if (code_point <= 0x1FU || code_point == 0x7FU) {
+            expected = std::format("\\x{:02X}", code_point);
+        } else if (test::unicode_terminal_policy::requires_unicode_escape(code_point)) {
+            expected = std::format("\\u{{{:X}}}", code_point);
+        }
+
+        EXPECT_EQ(escape_terminal_text(input), expected) << std::format("U+{:04X}", code_point);
+    }
 }
 
 TEST(Formatting, EscapesEachInvalidUtf8ByteIndividually) {

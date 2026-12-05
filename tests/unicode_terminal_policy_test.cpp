@@ -53,5 +53,15 @@ TEST(UnicodeTerminalPolicy, ProducesSortedNonOverlappingRanges) {
     }
 }
 
+TEST(UnicodeTerminalPolicy, ProducesSortedExplicitInvisibleRanges) {
+    ASSERT_FALSE(unicode_terminal_policy::kExplicitInvisibleRanges.empty());
+    for (std::size_t index{1U}; index < unicode_terminal_policy::kExplicitInvisibleRanges.size();
+         ++index) {
+        const auto &previous = unicode_terminal_policy::kExplicitInvisibleRanges[index - 1U];
+        const auto &current = unicode_terminal_policy::kExplicitInvisibleRanges[index];
+        EXPECT_LT(previous.last, current.first);
+    }
+}
+
 } // namespace
 } // namespace memoptima::test
