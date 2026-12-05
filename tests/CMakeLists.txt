@@ -1,3 +1,24 @@
+set(MEMOPTIMA_UNICODE_DATA_FILE
+    "${PROJECT_SOURCE_DIR}/tests/data/unicode/16.0.0/UnicodeData.txt")
+set(MEMOPTIMA_UNICODE_POLICY_HEADER
+    "${PROJECT_BINARY_DIR}/generated/tests/test_unicode_terminal_policy.hpp")
+add_custom_command(
+    OUTPUT "${MEMOPTIMA_UNICODE_POLICY_HEADER}"
+    COMMAND "${CMAKE_COMMAND}"
+        "-DMEMOPTIMA_UNICODE_DATA=${MEMOPTIMA_UNICODE_DATA_FILE}"
+        "-DMEMOPTIMA_UNICODE_POLICY_HEADER=${MEMOPTIMA_UNICODE_POLICY_HEADER}"
+        "-DMEMOPTIMA_UNICODE_DATA_SHA256=ff58e5823bd095166564a006e47d111130813dcf8bf234ef79fa51a870edb48f"
+        -P "${PROJECT_SOURCE_DIR}/cmake/generate_unicode_terminal_policy.cmake"
+    DEPENDS
+        "${MEMOPTIMA_UNICODE_DATA_FILE}"
+        "${PROJECT_SOURCE_DIR}/cmake/generate_unicode_terminal_policy.cmake"
+    COMMENT "Generating independent Unicode terminal policy data"
+    VERBATIM
+)
+add_custom_target(memoptima_unicode_terminal_policy_data
+    DEPENDS "${MEMOPTIMA_UNICODE_POLICY_HEADER}"
+)
+
 add_executable(memoptima_core_tests
     ../src/cli/application_runner.cpp
     application_info_test.cpp
@@ -50,11 +71,15 @@ add_executable(memoptima_core_tests
     trends/trend_analyzer_test.cpp
     utc_timestamp_test.cpp
     utc_timestamp_parser_test.cpp
+    unicode_terminal_policy_test.cpp
 )
+
+add_dependencies(memoptima_core_tests memoptima_unicode_terminal_policy_data)
 
 target_include_directories(memoptima_core_tests
     PRIVATE
         "${PROJECT_SOURCE_DIR}/src"
+        "${PROJECT_BINARY_DIR}/generated/tests"
 )
 
 target_link_libraries(memoptima_core_tests

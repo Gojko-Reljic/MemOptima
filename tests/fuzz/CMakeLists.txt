@@ -51,7 +51,9 @@ target_include_directories(memoptima_terminal_text_corpus_tests
     PRIVATE
         "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/src"
+        "${PROJECT_BINARY_DIR}/generated/tests"
 )
+add_dependencies(memoptima_terminal_text_corpus_tests memoptima_unicode_terminal_policy_data)
 target_link_libraries(memoptima_terminal_text_corpus_tests
     PRIVATE
         memoptima_build_options
@@ -132,7 +134,9 @@ if(MEMOPTIMA_BUILD_FUZZERS)
     target_include_directories(memoptima_terminal_text_fuzz PRIVATE
         "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/src"
+        "${PROJECT_BINARY_DIR}/generated/tests"
     )
+    add_dependencies(memoptima_terminal_text_fuzz memoptima_unicode_terminal_policy_data)
     target_link_libraries(memoptima_terminal_text_fuzz
         PRIVATE
             memoptima_build_options
