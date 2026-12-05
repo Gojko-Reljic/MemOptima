@@ -1408,40 +1408,40 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 ## ADR-061: Prevent new clang-tidy findings while the historical baseline is reduced
 
 - **Status:** Accepted
-- **Decision:** The full Clang 22 baseline remains informational while existing findings are
-  classified and reduced. A separate required `Clang-Tidy changed lines` job analyzes changed
+- **Decision:** The full Clang 22 baseline remains informational for test code while its remaining
+  findings are classified and reduced. A separate required `Clang-Tidy changed lines` job analyzes changed
   `.cpp` and `.hpp` lines from the merge-base diff (`origin/main...HEAD`) with LLVM 22's
   `clang-tidy-diff.py`, the pull request head checkout, the same `clang-debug` compilation database, and
   `-warnings-as-errors='*'`. The checkout fetches complete history so the merge base is available.
   A separate required `Clang-Tidy required full checks` job analyzes every production translation
-  unit with `bugprone-unchecked-optional-access`, `bugprone-branch-clone`,
-  `bugprone-implicit-widening-of-multiplication-result`, `cert-err58-cpp`, and every
-  `performance-*` check except `performance-enum-size`, treating every finding from that explicit
-  list as an error. The project profile enables `clang-analyzer-*`, `bugprone-*`, `cert-*`,
-  `performance-*`, and `concurrency-*`; it disables `performance-enum-size`. Its header filter
+  unit with the complete root `.clang-tidy` profile and treats every finding as an error. Production
+  code uses only the root `.clang-tidy`; no subdirectory override is permitted beneath `src/`.
+  The project profile enables `clang-analyzer-*`, `bugprone-*`, `cert-*`, `performance-*`, and
+  `concurrency-*`; it disables `performance-enum-size`. Its header filter
   covers both the public `include/memoptima/` tree and every private header under `src/`, which are
   analyzed in their production inclusion context.
   `tests/.clang-tidy` inherits the project profile and disables only
   `bugprone-unchecked-optional-access` because GoogleTest assertion macros terminate the test path
   in a way the analyzer does not model.
-- **Reason:** A non-blocking historical baseline must not allow new warnings to accumulate before
-  cleanup completes. Changed-line analysis prevents that regression without a fragile file and
-  message baseline. `performance-enum-size` has no material production benefit for MemOptima's
+- **Reason:** The empty production baseline permits the entire selected profile to become a
+  merge-blocking check without maintaining a second, partial list of checks. Changed-line analysis
+  continues to prevent new warnings in test code without a fragile file and message baseline.
+  `performance-enum-size` has no material production benefit for MemOptima's
   non-array enum uses, while changing numerous public enum underlying types would add broad API
   churn. The test-only optional suppression preserves other bug-prone checks in tests.
 - **Consequences:** A pull request that adds a clang-tidy finding on an edited C++ line fails the
-  required job immediately. The informational full job still exposes pre-existing findings and
-  findings outside the diff. Private-header diagnostics receive the same coverage as public-header
-  diagnostics. The required full-check list rejects findings across all production translation
-  units, not only changed lines. A category enters that list only after LLVM 22 reports zero
-  findings for `src/` and `include/memoptima/`; its list entry is then maintained in one CMake
-  variable. Manual review also found a dynamically initialized `std::filesystem::path` array in
+  required job immediately. The required full job rejects every enabled production diagnostic,
+  including diagnostics outside the diff. The informational full job still exposes the remaining
+  test findings. Private-header diagnostics receive the same coverage as public-header diagnostics.
+  Every Clang-Tidy version upgrade is made in a dedicated pull request that resolves its newly
+  reported findings before the upgrade is merged; it is never combined with a functional change.
+  Manual review also found a dynamically initialized `std::filesystem::path` array in
   the Docker cgroup scanner that LLVM 22 did not report; it was refactored before
-  `cert-err58-cpp` entered the required list. A source suppression requires a nearby comment naming
+  `cert-err58-cpp` entered the required profile. A source suppression requires a nearby comment naming
   the invariant or intentional
   structure the analyzer cannot prove, and its addition must be called out in the pull request
-  description for review. Once the remaining production baseline is empty, the full job can become
-  required without exceptions.
+  description for review. Once the remaining test baseline is empty, the same required full job
+  will extend to test translation units and the informational baseline job will be removed.
 - **Alternatives considered:** Delay all enforcement until the baseline is empty (rejected because
   new findings could accumulate); maintain a file of historic diagnostic messages (rejected because
   it is fragile under edits and tool-version changes); disable all test analysis (rejected because
