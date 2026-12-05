@@ -73,6 +73,41 @@ class EvidenceArtifactStreamTest : public testing::Test {
         return path;
     }
 
+    std::string session_start_record(std::uint32_t requested_sample_count) const {
+        const auto count = sampling::SamplingCount::create(requested_sample_count);
+        const auto interval = sampling::SamplingInterval::create(std::chrono::seconds{10});
+        EXPECT_TRUE(count.has_value());
+        EXPECT_TRUE(interval.has_value());
+        return *sampling::serialize_session_start(*count, *interval,
+                                                  std::chrono::system_clock::time_point{});
+    }
+
+    std::string sample_record(std::uint32_t sequence) const {
+        const auto count = sampling::SamplingCount::create(sequence);
+        EXPECT_TRUE(count.has_value());
+        const sampling::SamplingEvidenceSample sample = sampling::SamplingEvidenceSample::create(
+            *count, std::chrono::milliseconds{0}, std::chrono::system_clock::time_point{},
+            std::chrono::milliseconds{0}, {}, 0U, {});
+        return *sampling::serialize_sample(sample);
+    }
+
+    std::string session_end_record(std::uint32_t completed_sample_count) const {
+        return *sampling::serialize_session_end(
+            sampling::SamplingSessionOutcome::completed, completed_sample_count,
+            std::chrono::system_clock::time_point{}, std::nullopt);
+    }
+
+    std::filesystem::path write_records(const std::string &name,
+                                        const std::vector<std::string> &records) const {
+        const auto path = directory_ / name;
+        std::ofstream output{path};
+        EXPECT_TRUE(output.is_open());
+        for (const auto &record : records) {
+            output << record << '\n';
+        }
+        return path;
+    }
+
     std::filesystem::path directory_;
 };
 
@@ -166,6 +201,60 @@ TEST_F(EvidenceArtifactStreamTest, PreservesValidationErrorsBeforeRecordOrderErr
     EXPECT_NE(traversal.error().detail.find("Line 3 at $.record_type [duplicate_key]"),
               std::string::npos);
     EXPECT_EQ(traversal.error().detail.find("invalid record order"), std::string::npos);
+}
+
+TEST_F(EvidenceArtifactStreamTest, RejectsNonContiguousSampleSequences) {
+    const auto path = write_records("non-contiguous.jsonl", {
+                                                                session_start_record(2U),
+                                                                sample_record(1U),
+                                                                sample_record(3U),
+                                                            });
+    DiscardingRecordSink sink;
+
+    const auto traversal = detail::traverse_evidence_artifact(path, sink);
+
+    ASSERT_FALSE(traversal.has_value());
+    EXPECT_EQ(traversal.error().detail, "Line 3: sample sequences must be contiguous.");
+}
+
+TEST_F(EvidenceArtifactStreamTest, RejectsSampleCountAboveRequestedContract) {
+    const auto path = write_records("too-many-samples.jsonl", {
+                                                                  session_start_record(1U),
+                                                                  sample_record(1U),
+                                                                  sample_record(2U),
+                                                              });
+    DiscardingRecordSink sink;
+
+    const auto traversal = detail::traverse_evidence_artifact(path, sink);
+
+    ASSERT_FALSE(traversal.has_value());
+    EXPECT_EQ(traversal.error().detail,
+              "Line 3: sample count exceeds the requested sampling contract.");
+}
+
+TEST_F(EvidenceArtifactStreamTest, RejectsTerminalSampleCountThatDoesNotMatchRecords) {
+    const auto path = write_records("terminal-count-mismatch.jsonl", {
+                                                                         session_start_record(1U),
+                                                                         sample_record(1U),
+                                                                         session_end_record(0U),
+                                                                     });
+    DiscardingRecordSink sink;
+
+    const auto traversal = detail::traverse_evidence_artifact(path, sink);
+
+    ASSERT_FALSE(traversal.has_value());
+    EXPECT_EQ(traversal.error().detail,
+              "Line 3: terminal sample count does not match the records.");
+}
+
+TEST_F(EvidenceArtifactStreamTest, RejectsArtifactWithoutSessionStart) {
+    const auto path = write_records("missing-start.jsonl", {});
+    DiscardingRecordSink sink;
+
+    const auto traversal = detail::traverse_evidence_artifact(path, sink);
+
+    ASSERT_FALSE(traversal.has_value());
+    EXPECT_EQ(traversal.error().detail, "The artifact has no session_start record.");
 }
 
 } // namespace
