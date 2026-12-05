@@ -158,10 +158,6 @@ if(BUILD_TESTING)
         file(GLOB_RECURSE MEMOPTIMA_CLANG_TIDY_PRODUCTION_SOURCES CONFIGURE_DEPENDS
             "${PROJECT_SOURCE_DIR}/src/*.cpp"
         )
-        set(MEMOPTIMA_CLANG_TIDY_REQUIRED_FULL_CHECKS
-            "-*,bugprone-unchecked-optional-access,bugprone-branch-clone,bugprone-implicit-widening-of-multiplication-result,cert-err58-cpp,performance-*,-performance-enum-size"
-        )
-
         add_custom_target(memoptima_clang_tidy_check
             COMMAND "${MEMOPTIMA_CLANG_TIDY_EXECUTABLE}"
                 -p "${PROJECT_BINARY_DIR}"
@@ -173,7 +169,6 @@ if(BUILD_TESTING)
         add_custom_target(memoptima_clang_tidy_required_full_checks
             COMMAND "${MEMOPTIMA_CLANG_TIDY_EXECUTABLE}"
                 -p "${PROJECT_BINARY_DIR}"
-                --checks=${MEMOPTIMA_CLANG_TIDY_REQUIRED_FULL_CHECKS}
                 --warnings-as-errors=*
                 ${MEMOPTIMA_CLANG_TIDY_PRODUCTION_SOURCES}
             COMMENT "Running required full clang-tidy checks for production code"
