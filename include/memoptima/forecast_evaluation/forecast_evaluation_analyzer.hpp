@@ -165,7 +165,7 @@ class ForecastEvaluationAnalyzer {
     void decimate_origins(Epoch &epoch);
     void close_epoch(Epoch &&epoch,
                      std::optional<ForecastEvaluationClosureReason> closure_reason = std::nullopt);
-    void close_unavailable_epoch(const ContainerIdentity &identity, UnavailableEpoch &&epoch);
+    void close_unavailable_epoch(const ContainerIdentity &identity, const UnavailableEpoch &epoch);
     void close_absent_epochs();
     void append_epoch_rows(const Epoch &epoch, ForecastEvaluationStatus epoch_status,
                            std::optional<ForecastEvaluationClosureReason> closure_reason);

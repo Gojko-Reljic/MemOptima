@@ -136,8 +136,7 @@ canonical_manifest_directory(const std::filesystem::path &manifest_path) {
         }
     }
 
-    const std::filesystem::path directory =
-        std::filesystem::weakly_canonical(source_directory, error);
+    std::filesystem::path directory = std::filesystem::weakly_canonical(source_directory, error);
     if (error) {
         return load_error(TrendManifestLoadErrorCode::input_open_failed,
                           "Unable to resolve the manifest directory: " + error.message());

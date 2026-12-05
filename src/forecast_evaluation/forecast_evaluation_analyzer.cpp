@@ -342,7 +342,7 @@ void ForecastEvaluationAnalyzer::close_epoch(
 }
 
 void ForecastEvaluationAnalyzer::close_unavailable_epoch(const ContainerIdentity &identity,
-                                                         UnavailableEpoch &&epoch) {
+                                                         const UnavailableEpoch &epoch) {
     if (!epoch.pending_row_index) {
         return;
     }
@@ -410,7 +410,7 @@ ForecastEvaluationAnalyzer::observe(const Observation &observation) {
         const std::uint64_t current_memory_bytes = *observation.current_memory_bytes;
         if (const auto unavailable = unavailable_epochs_.find(observation.identity);
             unavailable != unavailable_epochs_.end()) {
-            close_unavailable_epoch(unavailable->first, std::move(unavailable->second));
+            close_unavailable_epoch(unavailable->first, unavailable->second);
             unavailable_epochs_.erase(unavailable);
         }
         if (active == active_epochs_.end()) {
@@ -466,7 +466,7 @@ void ForecastEvaluationAnalyzer::close_absent_epochs() {
     }
     for (const auto &identity : absent) {
         auto unavailable = unavailable_epochs_.find(identity);
-        close_unavailable_epoch(unavailable->first, std::move(unavailable->second));
+        close_unavailable_epoch(unavailable->first, unavailable->second);
         unavailable_epochs_.erase(unavailable);
     }
 }
@@ -505,7 +505,7 @@ ForecastEvaluationAnalyzer::end_session(const SessionEnd &session) {
         }
         active_epochs_.clear();
         for (auto &[identity, epoch] : unavailable_epochs_) {
-            close_unavailable_epoch(identity, std::move(epoch));
+            close_unavailable_epoch(identity, epoch);
         }
         unavailable_epochs_.clear();
         if (session.incomplete) {
@@ -596,7 +596,7 @@ ForecastEvaluationAnalyzer::summarize(ForecastEvaluationReport &report) const {
             summary.skill = static_cast<double>(
                 1.0L - std::exp(log_relative_mae / static_cast<long double>(skill_epochs)));
         }
-        report.summary.horizons.push_back(std::move(summary));
+        report.summary.horizons.push_back(summary);
     }
     return {};
 }

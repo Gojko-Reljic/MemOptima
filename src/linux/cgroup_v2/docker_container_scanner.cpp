@@ -125,7 +125,7 @@ void scan_location(const std::filesystem::path &cgroup_root, const DockerCgroupL
     const std::filesystem::directory_iterator end;
     while (iterator != end) {
         const std::filesystem::directory_entry entry = *iterator;
-        const std::filesystem::path entry_path = entry.path();
+        const std::filesystem::path &entry_path = entry.path();
         std::error_code entry_error;
         const bool is_directory = entry.is_directory(entry_error);
         if (entry_error) {

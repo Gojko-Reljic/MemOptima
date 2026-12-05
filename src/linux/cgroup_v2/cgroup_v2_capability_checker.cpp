@@ -30,8 +30,7 @@ read_file(const std::filesystem::path &path, CgroupV2CapabilityErrorCode open_er
         return std::unexpected(make_error(open_error, "Unable to open " + path.string() + '.'));
     }
 
-    const std::string contents{std::istreambuf_iterator<char>{file},
-                               std::istreambuf_iterator<char>{}};
+    std::string contents{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     if (file.bad()) {
         return std::unexpected(make_error(read_error, "Unable to read " + path.string() + '.'));
     }
