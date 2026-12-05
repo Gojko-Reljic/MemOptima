@@ -1478,6 +1478,59 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   after malformed input); and including a physical line number for input-reader failures (deferred
   because the reader does not expose that information).
 
+## ADR-063: Extend terminal escaping with a pinned Unicode policy
+
+- **Status:** Approved
+- **Decision:** This decision extends ADR-047 without changing its existing byte-oriented rules.
+  Literal backslashes, newline, carriage return, and tab continue to use `\\`, `\n`, `\r`, and
+  `\t`; other C0 controls, DEL, and invalid UTF-8 bytes continue to use uppercase `\xHH` escapes;
+  C1 controls continue to use decoded Unicode escapes. In addition, MemOptima escapes a valid
+  Unicode scalar when it belongs to the following policy pinned to Unicode version 16.0.0:
+
+  | Source | Escaped code points |
+  | --- | --- |
+  | `Cf` | U+00AD; U+0600-U+0605; U+061C; U+06DD; U+070F; U+0890-U+0891; U+08E2; U+180E; U+200B-U+200F; U+202A-U+202E; U+2060-U+2064; U+2066-U+206F; U+FEFF; U+FFF9-U+FFFB; U+110BD; U+110CD; U+13430-U+1343F; U+1BCA0-U+1BCA3; U+1D173-U+1D17A; U+E0001; and U+E0020-U+E007F. U+2065 is deliberately excluded because it is not assigned `Cf` in Unicode 16.0.0. |
+  | `Zs`, `Zl`, `Zp` | Every `Zs` scalar except U+0020, plus U+2028 and U+2029. The Unicode 16.0.0 `Zs` values are U+00A0, U+1680, U+2000-U+200A, U+202F, U+205F, and U+3000. |
+  | `Co` | U+E000-U+F8FF, U+F0000-U+FFFFD, and U+100000-U+10FFFD. |
+  | Explicit invisible scalars outside those categories | U+034F; U+17B4-U+17B5; U+180B-U+180D; U+180F; U+FE00-U+FE0F; U+E0100-U+E01EF; U+115F; U+1160; U+3164; and U+FFA0. |
+  | Noncharacters | U+FDD0-U+FDEF, and U+`p*10000 + FFFE` and U+`p*10000 + FFFF` for every plane `p` from 0 through 16. |
+
+  Every decoded Unicode scalar in this policy uses `\u{X}` with the minimal number of uppercase
+  hexadecimal digits. `Cn` scalars, and `Mn` scalars other than the explicit list, remain unchanged:
+  escaping every unassigned scalar would require a broader version-specific policy, while ordinary
+  combining marks are legitimate text despite the remaining risk of visually disruptive combining
+  sequences.
+- **Verification:** The implementation keeps an independently maintained, sorted range table and
+  uses binary search. Tests vendor Unicode 16.0.0 `UnicodeData.txt` at
+  `tests/data/unicode/16.0.0/UnicodeData.txt`, its Unicode License v3 notice at
+  `tests/data/unicode/LICENSE`, and an attribution in the repository's third-party notices. A
+  build-time generator validates the file's pinned SHA-256 and derives a generated test-only header
+  from `Cf`, `Zs` except U+0020, `Zl`, `Zp`, and `Co`, including `<..., First>` and `<..., Last>`
+  range pairs. The generated policy adds the explicit scalars and noncharacter formula without
+  reading files at fuzz runtime. A deterministic test compares the implementation and generated
+  policy for every scalar U+0000 through U+10FFFF. The terminal-text corpus runner and libFuzzer
+  invariant use the generated policy and verify valid UTF-8 output with no escaped-policy scalar
+  emitted raw. A Unicode-version upgrade is a dedicated pull request that changes the vendored UCD,
+  its hash, the implementation table, and the generated-policy tests together.
+- **Reason:** The ADR-047 list omits invisible format characters such as U+2061-U+2064 and tag
+  characters. These can hide or alter artifact-derived terminal text without using a byte control.
+  A pinned Unicode data source makes the boundary auditable and prevents the fuzzer from sharing the
+  implementation's manually maintained table.
+- **Consequence:** Terminal output changes intentionally for text containing a covered scalar. For
+  example, a path containing U+00A0 displays `\u{A0}` rather than a visually ambiguous space.
+  Escapes are ASCII, so table byte-width calculations remain correct for them; the existing byte-
+  width limitation for other valid non-ASCII text remains unchanged. The vendored UCD increases
+  repository size by about 2.2 MiB but introduces no network dependency during configuration,
+  building, testing, or fuzzing.
+- **Alternatives considered:** Preserve the ADR-047 finite list (rejected because known invisible
+  scalar classes remain unescaped); use the implementation table in the tests and fuzzer (rejected
+  because a shared omission cannot be detected); read UCD data at fuzz runtime (rejected because
+  execution directories are not stable and repeated file I/O adds avoidable overhead); download UCD
+  data during builds (rejected because tests must not acquire a network dependency); escape all
+  non-ASCII text or all `Mn` scalars (rejected because it makes ordinary internationalized and
+  decomposed text needlessly unreadable); or escape all `Cn` scalars (rejected because that requires
+  a broader version-specific assignment policy than this boundary needs).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
