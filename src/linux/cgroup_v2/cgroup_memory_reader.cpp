@@ -37,8 +37,7 @@ read_file(const std::filesystem::path &path, std::string_view source_name) {
         return std::unexpected(make_error(CgroupMetricReadErrorCode::file_open_failed, source_name,
                                           "Unable to open " + path.string() + '.'));
     }
-    const std::string contents{std::istreambuf_iterator<char>{file},
-                               std::istreambuf_iterator<char>{}};
+    std::string contents{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
     if (file.bad()) {
         return std::unexpected(make_error(CgroupMetricReadErrorCode::file_read_failed, source_name,
                                           "Unable to read " + path.string() + '.'));
