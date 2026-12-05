@@ -9,6 +9,7 @@ add_executable(memoptima_core_tests
     cli/container_observations_formatter_test.cpp
     container_observation_summary_test.cpp
     docker_container_memory_snapshot_test.cpp
+    evidence_artifact_path_test.cpp
     evidence_artifact_stream_test.cpp
     evidence_input_reader_test.cpp
     evidence_inspector_test.cpp

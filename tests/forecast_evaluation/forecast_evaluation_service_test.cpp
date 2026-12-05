@@ -92,5 +92,23 @@ TEST_F(ForecastEvaluationServiceTest, ReplaysEvidenceIntoRollingOriginHorizonRow
     EXPECT_GE(evaluated->origin_count, 3U);
     EXPECT_DOUBLE_EQ(*evaluated->mean_absolute_error_bytes, 0.0);
 }
+
+TEST_F(ForecastEvaluationServiceTest, RejectsArtifactOutsideManifestDirectory) {
+    const auto outside_directory =
+        directory_.parent_path() / (directory_.filename().string() + "-outside");
+    ASSERT_TRUE(std::filesystem::create_directory(outside_directory));
+    const auto artifact = outside_directory / "outside.jsonl";
+
+    const auto report =
+        evaluate_forecast_manifest({.directory = directory_, .artifact_paths = {artifact}});
+
+    ASSERT_FALSE(report.has_value());
+    EXPECT_EQ(report.error().code, ForecastEvaluationErrorCode::catalog_failed);
+    EXPECT_EQ(report.error().artifact_path, artifact);
+
+    std::error_code error;
+    std::filesystem::remove_all(outside_directory, error);
+    EXPECT_FALSE(error) << error.message();
+}
 } // namespace
 } // namespace memoptima::forecast_evaluation

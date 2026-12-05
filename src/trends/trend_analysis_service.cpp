@@ -1,8 +1,8 @@
 #include <memoptima/evidence/evidence_artifact_stream.hpp>
 #include <memoptima/trends/trend_analysis_service.hpp>
 
+#include "evidence_artifact_path.hpp"
 #include "trend_analysis_replay.hpp"
-#include "trend_artifact_path.hpp"
 #include "utc_timestamp_parser.hpp"
 
 #include <algorithm>
@@ -141,7 +141,7 @@ class ReplaySink final : public evidence::ArtifactSink {
 replay_session(const std::filesystem::path &manifest_directory, const TrendEvidenceSession &session,
                TrendAnalyzer &analyzer) {
     const auto relative_path =
-        trend_path::relative_artifact_path(manifest_directory, session.artifact_path);
+        evidence::detail::relative_artifact_path(manifest_directory, session.artifact_path);
     if (!relative_path.has_value()) {
         return service_error(TrendAnalysisErrorCode::evidence_replay_failed, session.artifact_path,
                              "The artifact path is outside the manifest directory.");
