@@ -1604,10 +1604,14 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   share a resource contract for one JSON Lines record. The contract permits at most
   32 MiB in a serialized record, 4,096 retained containers, 4,096 retained discovery warnings,
   12 unavailable metrics per container, 7 legacy unavailable-evidence candidates, 5 legacy
-  findings, 3 evidence items per finding, and 10 members in one JSON object. It also has a
-  maximum number of JSON nodes, a maximum decoded string or member-key length, and named shared
-  constants for every limit. The container limit is the single constant already used by the
-  4,096-identity analysis limit.
+  findings, 3 evidence items per finding, and 10 members in one JSON object. A SAX node is one
+  JSON key or one JSON value, excluding end events. The maximum is 1,048,576 nodes: the largest
+  writer-produced shape has approximately 745,500 nodes (4,096 containers at 175 nodes each,
+  4,096 warnings at 7 nodes each, and sample overhead), leaving approximately 40 percent headroom.
+  The contract also has a maximum decoded string or member-key length and named shared constants
+  for every limit. The container-per-sample limit is shared with the two analysis limits that also
+  apply per sample. Inspector-wide identity limits and manifest-wide epoch or window limits remain
+  intentionally separate.
 
   A scan retains a deterministic lowest-ID set of 4,096 containers. It increments the existing
   `skipped_container_count` for each additional candidate without reading that candidate's cgroup
@@ -1615,13 +1619,16 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   `discovery_warnings_truncated` warning when further warnings occur. Schema-v1 already accepts
   an unknown bounded warning code, so this marker remains readable by v0.11.0 consumers.
 
-  The writer must bound its own text before serialization. The cgroup-v2 mount-root
-  maximum is 274 bytes. The longest supported systemd Docker relative path is 90 bytes, so its
-  resulting `cgroup_path` is at most 365 bytes. This also bounds generated file-open/read details
-  well below the existing 4,096-byte reader limit. Each of the seven cgroup metric files is
-  limited to 16 KiB before parsing. The scanner retains at most 112 KiB of raw cgroup metric text
-  for its one in-progress container, rather than relying on a later JSON limit after reading an
-  unbounded pseudo-file.
+  The writer must bound its own text before serialization. The cgroup-v2 mount-root maximum is
+  274 bytes. It must be valid UTF-8 and its JSON-escaped systemd Docker path must be at most
+  365 bytes; the unescaped relative systemd path is 90 bytes. This bounds container paths and
+  generated file-open/read details below the existing 4,096-byte reader limit. Other untrusted
+  scanner text can contain invalid UTF-8, so JSON serialization uses nlohmann/json's replacement
+  error handler rather than aborting a session. The record budget is measured after this escaping
+  and replacement. Each of the seven cgroup metric files is limited to 16 KiB before parsing. The
+  scanner retains at most 112 KiB of raw cgroup metric text for its one in-progress container,
+  rather than relying on a later JSON limit after reading an unbounded pseudo-file. An oversized
+  file is unavailable; its truncated prefix is never parsed.
 
   The 32 MiB record limit is derived from the largest writer-produced unavailable-metrics shape,
   not from a typical sample. Release measurement of the current serializer gives a fixed 226-byte
@@ -1635,9 +1642,11 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   unbounded allocation.
 
   Release-mode benchmarks validate a peak RSS below 1 GiB for the derived maximum record and
-  record elapsed time. Typical artifacts establish only an operational reference. Two redundant
-  record parses in the evidence-consumer path are removed in the same implementation work so the
-  bounded DOM is not multiplied by avoidable reparsing.
+  record elapsed time. Typical artifacts establish only an operational reference. Once scanner
+  inputs and collection sizes are bounded, ordinary `dump()` followed by a record-size check is a
+  sufficient bounded serializer; a separate streaming serializer is not required. One redundant
+  record parse in traversal is removed in the same implementation work so the bounded DOM is not
+  multiplied by avoidable reparsing.
 
   A streaming SAX preflight validates these limits before construction of an `ordered_json` DOM.
   It also becomes the single strict-JSON pass for nesting depth and duplicate-member detection.
