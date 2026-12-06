@@ -27,7 +27,8 @@ inline constexpr std::string_view kCumulativeEventCounterDescription{
 inline constexpr std::string_view kEventObservationDescription{
     "Lower bounds are summed across compatible consecutive samples. Events before the first "
     "observation are not included. A decrease indicates a recreated cgroup; its new value is "
-    "counted as a lower bound. Counts include descendant cgroups."};
+    "counted as a lower bound. A container restart between samples can hide events from the "
+    "previous cgroup. Counts include descendant cgroups."};
 inline constexpr std::string_view kCompleteEventIntervalsDescription{
     "INTERVALS: intervals in which all four counters were available. An individual counter can be "
     "based on more intervals when another counter was unavailable."};
