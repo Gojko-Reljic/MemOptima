@@ -1576,6 +1576,27 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   unknown diagnostic and finding codes now (deferred because that compatibility tightening needs a
   separate decision).
 
+## ADR-066: Release truthful signal semantics as version 0.11.0
+
+- **Status:** Approved
+- **Decision:** MemOptima's next public release is version `0.11.0`. CMake remains the single
+  source of truth for the generated application version, `memoptima --version`, and the
+  application version written into new evidence artifacts. The evidence and trend-manifest schema
+  versions remain `1`.
+- **Reason:** The release establishes truthful schema-v1 cgroup-signal semantics, distinguishes
+  current observations, cumulative history, interval lower bounds, and context, and changes the
+  related command-line output contracts. It also hardens artifact validation and terminal output
+  trust boundaries without beginning schema version 2 or Intelligence work.
+- **Consequence:** Release preparation installs the v0.11.0 scope document, records verification
+  against the exact release-candidate commit, requires an independent review and owner approval
+  before publication, and creates a signed `v0.11.0` tag only after the approved release pull
+  request is merged.
+- **Alternatives considered:** Ship the new behavior as a patch release (rejected because it
+  changes public CLI output and removes public API); begin schema version 2 before release
+  (rejected because the approved scope deliberately retains schema version 1); or defer release
+  until Intelligence work (rejected because truthful signal semantics are a prerequisite, not an
+  Intelligence feature).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
