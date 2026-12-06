@@ -26,12 +26,14 @@ record lifecycle rules or deliver later records to consumers. If reading then st
 validation-diagnostic limit is reached, the accumulated validation diagnostics are followed by a
 separate `Reading stopped: ...` input diagnostic without a physical line number.
 
-Every schema-v1 free-text value accepted by a reader is at most 4,096 bytes. This includes
-container and discovery-warning `cgroup_path`, warning details, unavailable-metric and unavailable-
-evidence sources and details, legacy finding recommendations, and terminal failure details. The
-existing `application_version` rule remains stricter: one through 64 printable ASCII bytes.
-Readers reject an overlong value as `invalid_value`; schema version remains `1` because the writer
-has always produced values well below this defensive input bound.
+Specific schema-v1 text fields accepted by a reader are at most 4,096 bytes: container and
+discovery-warning `cgroup_path`; discovery-warning `detail` and `code`; unavailable-metric and
+unavailable-evidence `source`, `detail`, and `code`; legacy finding `recommendation` and `code`;
+legacy finding-evidence `code`; and terminal failure `detail`. `failure.code` is instead validated
+against its closed set of known values. The existing `application_version` rule remains stricter:
+one through 64 printable ASCII bytes. Readers reject an overlong bounded value as `invalid_value`;
+schema version remains `1` because the writer has always produced values well below this defensive
+input bound.
 
 ## Record lifecycle
 

@@ -79,6 +79,8 @@ class CgroupMemoryAssessment {
     std::vector<CgroupMetricReadError> unavailable_evidence_;
 };
 
+// Frozen legacy schema-v1 embedded-assessment rules. Used only by the evidence serializer;
+// not evidence and not for new analysis.
 [[nodiscard]] CgroupMemoryAssessment
 assess_cgroup_memory_snapshot(const CgroupMemorySnapshot &snapshot);
 

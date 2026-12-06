@@ -15,13 +15,14 @@ std::string sample_record(std::string discovery_warnings, std::string containers
 }
 
 std::string valid_container(std::string cgroup_path, std::string unavailable_metrics = "[]",
-                            std::string findings = "[]") {
+                            std::string findings = "[]", std::string unavailable_evidence = "[]") {
     return R"({"container_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cgroup_path":")" +
            std::move(cgroup_path) +
            R"(","memory":{"current_bytes":"1","high_bytes":"max","max_bytes":"2","events":{"high":"0","max":"0","oom":"0","oom_kill":"0"},"stat":{"anonymous_bytes":"1","file_backed_bytes":"0"},"swap_current_bytes":"0","psi":{"some":null,"full":null},"unavailable_metrics":)" +
            std::move(unavailable_metrics) +
            R"(},"assessment":{"overall_risk":"low","coverage":"complete","findings":)" +
-           std::move(findings) + R"(,"unavailable_evidence":[]}})";
+           std::move(findings) + R"(,"unavailable_evidence":)" + std::move(unavailable_evidence) +
+           "}}";
 }
 
 bool has_error_at(
@@ -278,6 +279,72 @@ TEST(EvidenceRecordParser, BoundsUntrustedFreeTextAtFourKiB) {
     EXPECT_TRUE(has_error_at(invalid_recommendation,
                              "$.containers[0].assessment.findings[0].recommendation"));
     EXPECT_TRUE(has_error_at(invalid_failure, "$.failure.detail"));
+}
+
+TEST(EvidenceRecordParser, BoundsSchemaV1DiagnosticAndFindingCodesAtFourKiB) {
+    const std::string at_limit(4096U, 'x');
+    const std::string over_limit(4097U, 'x');
+    const auto warning = [](const std::string &code) {
+        return R"([{"code":")" + code + R"(","cgroup_path":"/docker/example","detail":"detail"}])";
+    };
+    const auto diagnostic = [](const std::string &code) {
+        return R"([{"code":")" + code + R"(","source":"source","detail":"detail"}])";
+    };
+    const auto finding = [](const std::string &code) {
+        return R"([{"code":")" + code + R"(","risk":"low","evidence":[],"recommendation":"act"}])";
+    };
+    const auto finding_evidence = [](const std::string &code) {
+        return R"([{"code":"finding","risk":"low","evidence":[{"code":")" + code +
+               R"(","value":"1"}],"recommendation":"act"}])";
+    };
+
+    const auto valid_warning = parse_evidence_record(sample_record(warning(at_limit), "[]"), 1);
+    const auto invalid_warning = parse_evidence_record(sample_record(warning(over_limit), "[]"), 2);
+    const auto valid_metric = parse_evidence_record(
+        sample_record("[]", "[" + valid_container("/docker/example", diagnostic(at_limit)) + "]"),
+        3);
+    const auto invalid_metric = parse_evidence_record(
+        sample_record("[]", "[" + valid_container("/docker/example", diagnostic(over_limit)) + "]"),
+        4);
+    const auto valid_unavailable_evidence = parse_evidence_record(
+        sample_record(
+            "[]", "[" + valid_container("/docker/example", "[]", "[]", diagnostic(at_limit)) + "]"),
+        5);
+    const auto invalid_unavailable_evidence = parse_evidence_record(
+        sample_record("[]",
+                      "[" + valid_container("/docker/example", "[]", "[]", diagnostic(over_limit)) +
+                          "]"),
+        6);
+    const auto valid_finding = parse_evidence_record(
+        sample_record("[]",
+                      "[" + valid_container("/docker/example", "[]", finding(at_limit)) + "]"),
+        7);
+    const auto invalid_finding = parse_evidence_record(
+        sample_record("[]",
+                      "[" + valid_container("/docker/example", "[]", finding(over_limit)) + "]"),
+        8);
+    const auto valid_finding_evidence = parse_evidence_record(
+        sample_record(
+            "[]", "[" + valid_container("/docker/example", "[]", finding_evidence(at_limit)) + "]"),
+        9);
+    const auto invalid_finding_evidence = parse_evidence_record(
+        sample_record("[]",
+                      "[" + valid_container("/docker/example", "[]", finding_evidence(over_limit)) +
+                          "]"),
+        10);
+
+    EXPECT_TRUE(valid_warning.has_value());
+    EXPECT_TRUE(valid_metric.has_value());
+    EXPECT_TRUE(valid_unavailable_evidence.has_value());
+    EXPECT_TRUE(valid_finding.has_value());
+    EXPECT_TRUE(valid_finding_evidence.has_value());
+    EXPECT_TRUE(has_error_at(invalid_warning, "$.discovery_warnings[0].code"));
+    EXPECT_TRUE(has_error_at(invalid_metric, "$.containers[0].memory.unavailable_metrics[0].code"));
+    EXPECT_TRUE(has_error_at(invalid_unavailable_evidence,
+                             "$.containers[0].assessment.unavailable_evidence[0].code"));
+    EXPECT_TRUE(has_error_at(invalid_finding, "$.containers[0].assessment.findings[0].code"));
+    EXPECT_TRUE(has_error_at(invalid_finding_evidence,
+                             "$.containers[0].assessment.findings[0].evidence[0].code"));
 }
 
 TEST(EvidenceRecordParser, RejectsMalformedWarningsAndFindingEvidence) {

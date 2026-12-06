@@ -1555,6 +1555,27 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   or invalidate every counter in the pair (rejected because an independent available counter can
   still provide a valid lower bound).
 
+## ADR-065: Amend ADR-057 code-field bounds
+
+- **Status:** Approved
+- **Decision:** This decision amends ADR-057. The 4,096-byte schema-v1 input bound also applies to
+  `discovery_warnings[].code`, `unavailable_metrics[].code`,
+  `assessment.unavailable_evidence[].code`, `assessment.findings[].code`, and
+  `assessment.findings[].evidence[].code`. The closed `failure.code` enum remains validated by
+  membership and does not receive a separate length bound.
+- **Reason:** These artifact-controlled code strings are retained by readers and could otherwise
+  evade the same defensive text-size policy applied to the diagnostics and findings that contain
+  them. The evidence writer produces short stable codes, so the bound preserves writer output.
+- **Consequence:** Readers reject an overlong listed code as `invalid_value` without changing
+  schema version 1. Documentation names every bounded field explicitly rather than claiming that
+  all free text is bounded. Closed-enum validation for the other code fields is deferred to a
+  separate compatibility decision.
+- **Alternatives considered:** Treat every present or future text field as bounded (rejected
+  because the assertion would become inaccurate as the schema evolves); bound `failure.code` by
+  length as well as membership (rejected because its closed enum is already stricter); or reject
+  unknown diagnostic and finding codes now (deferred because that compatibility tightening needs a
+  separate decision).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
