@@ -1531,6 +1531,30 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   decomposed text needlessly unreadable); or escape all `Cn` scalars (rejected because that requires
   a broader version-specific assignment policy than this boundary needs).
 
+## ADR-064: Amend ADR-056 counter-reset lower bounds
+
+- **Status:** Approved
+- **Decision:** This decision amends the counter-delta contract in ADR-056. For a compatible pair
+  whose available counter decreases, evidence inspection records a reset observation and adds the
+  newer counter value to that counter's lower-bound sum, with the same checked unsigned addition
+  used for a positive delta. A decrease indicates that the observed cgroup was recreated during the
+  interval `(t1, t2]`; every event represented by the new counter value therefore occurred in that
+  interval. A zero delta still reports no observed increment, not absence of events.
+- **Limit:** Schema version 1 cannot detect a container restart when a counter does not decrease,
+  including `0 -> 0`. Such a restart can hide events recorded by the previous cgroup. Capturing a
+  cgroup-directory inode or another generation identity is deferred to a future schema version.
+- **Reason:** Returning no contribution for a decreasing counter discards interval evidence that
+  the newer cgroup counter directly provides. Counting its value preserves a conservative lower
+  bound while retaining reset visibility in the inspection result.
+- **Consequence:** `inspect evidence` reports the newer value as part of the lower bound after a
+  detected decrease and explains this behavior in its shared event-observation note. Tests cover a
+  decrease followed by growth, an undetectable equal-value restart, and overflow while adding the
+  newer value.
+- **Alternatives considered:** Contribute zero after a decrease (rejected because it discards
+  direct interval evidence); calculate a negative delta (rejected because counters are unsigned);
+  or invalidate every counter in the pair (rejected because an independent available counter can
+  still provide a valid lower bound).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
