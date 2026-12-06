@@ -167,9 +167,14 @@ TEST(ContainerObservationsFormatter, FormatsTheNeutralDetailedObservationReport)
     EXPECT_LT(context, availability);
     EXPECT_NE(output.find("Above memory.high:   yes"), std::string::npos);
     EXPECT_NE(output.find("oom_kill:"), std::string::npos);
-    EXPECT_NE(output.find("Memory reclaim at the limit failed"), std::string::npos);
-    EXPECT_NE(output.find("Usage reached memory.max and triggered reclaim"), std::string::npos);
-    EXPECT_NE(output.find("Processes were throttled or directed to reclaim memory"),
+    EXPECT_NE(output.find("Counts processes in this cgroup tree killed by any OOM killer"),
+              std::string::npos);
+    EXPECT_NE(output.find("Counts memory-limit reclaim attempts that could not satisfy an "
+                          "allocation."),
+              std::string::npos);
+    EXPECT_NE(output.find("Counts occasions when usage reaches memory.max and triggers reclaim"),
+              std::string::npos);
+    EXPECT_NE(output.find("Counts throttling or direct reclaim above memory.high."),
               std::string::npos);
     EXPECT_NE(
         output.find("File-backed memory includes filesystem cache, tmpfs, and shared memory."),
@@ -181,6 +186,34 @@ TEST(ContainerObservationsFormatter, FormatsTheNeutralDetailedObservationReport)
     for (const std::string_view forbidden :
          {"risk", "critical", "moderate", "severity", "healthy", "safe"}) {
         EXPECT_EQ(output.find(forbidden), std::string::npos);
+    }
+}
+
+TEST(ContainerObservationsFormatter, UsesCounterDefinitionsIndependentOfCounterValues) {
+    const std::string zero_id(64U, '1');
+    const std::string nonzero_id(64U, '2');
+    const std::string zero_output =
+        format_container_observation_detail(summarize_docker_container_observation(make_container(
+                                                zero_id, 0U, std::nullopt, std::nullopt, 0U, 0U)),
+                                            kScanObservationWindow);
+    const std::string nonzero_output = format_container_observation_detail(
+        summarize_docker_container_observation(
+            make_container(nonzero_id, 1U, std::nullopt, std::nullopt, 3U, 2U)),
+        kScanObservationWindow);
+
+    for (const std::string_view description :
+         {"Counts processes in this cgroup tree killed by any OOM killer, including host-wide OOM.",
+          "Counts memory-limit reclaim attempts that could not satisfy an allocation.",
+          "Counts occasions when usage reaches memory.max and triggers reclaim; this can be normal "
+          "at the limit.",
+          "Counts throttling or direct reclaim above memory.high."}) {
+        EXPECT_NE(zero_output.find(description), std::string::npos);
+        EXPECT_NE(nonzero_output.find(description), std::string::npos);
+    }
+
+    for (const std::string_view forbidden : {"were killed", "failed"}) {
+        EXPECT_EQ(zero_output.find(forbidden), std::string::npos);
+        EXPECT_EQ(nonzero_output.find(forbidden), std::string::npos);
     }
 }
 

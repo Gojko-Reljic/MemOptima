@@ -168,7 +168,7 @@ void diagnostic(const Json &value, std::string path, std::uint64_t line,
         if (value.contains(key) && !value.at(key).is_string())
             add_error(errors, line, path + "." + key, EvidenceValidationErrorCode::wrong_type,
                       "Expected a string.");
-    for (const auto key : {"source", "detail"})
+    for (const auto key : {"code", "source", "detail"})
         if (value.contains(key) && value.at(key).is_string())
             bounded_free_text_field({.object = value,
                                      .key = key,
@@ -232,7 +232,7 @@ void warning(const Json &value, std::string path, std::uint64_t line,
         if (value.contains(key) && !value.at(key).is_string())
             add_error(errors, line, path + "." + key, EvidenceValidationErrorCode::wrong_type,
                       "Expected a string.");
-    for (const auto key : {"cgroup_path", "detail"})
+    for (const auto key : {"code", "cgroup_path", "detail"})
         if (value.contains(key) && value.at(key).is_string())
             bounded_free_text_field({.object = value,
                                      .key = key,
@@ -586,6 +586,13 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
                                     add_error(errors, line_number, finding_path + "." + key,
                                               EvidenceValidationErrorCode::wrong_type,
                                               "Expected a string.");
+                            if (finding.contains("code") && finding.at("code").is_string())
+                                bounded_free_text_field(
+                                    {.object = finding,
+                                     .key = "code",
+                                     .path = detail::append_json_member(finding_path, "code"),
+                                     .line = line_number},
+                                    errors);
                             if (finding.contains("recommendation") &&
                                 finding.at("recommendation").is_string())
                                 bounded_free_text_field({.object = finding,
@@ -625,6 +632,14 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
                                         add_error(errors, line_number, evidence_path + ".code",
                                                   EvidenceValidationErrorCode::wrong_type,
                                                   "Expected a string.");
+                                    if (evidence.contains("code") &&
+                                        evidence.at("code").is_string())
+                                        bounded_free_text_field({.object = evidence,
+                                                                 .key = "code",
+                                                                 .path = detail::append_json_member(
+                                                                     evidence_path, "code"),
+                                                                 .line = line_number},
+                                                                errors);
                                     if (evidence.contains("value") &&
                                         evidence.at("value").is_null())
                                         add_error(errors, line_number, evidence_path + ".value",

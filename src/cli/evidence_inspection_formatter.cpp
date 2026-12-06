@@ -107,11 +107,11 @@ std::string format_evidence_inspection(const EvidenceInspectionSummary &summary)
         output += render_table(kEventColumns, event_rows);
         output += "\n" + std::string{kEventObservationDescription} + '\n';
         output += std::string{kCompleteEventIntervalsDescription} + '\n';
+        output +=
+            "\nThis artifact also contains embedded point-in-time assessments written under the "
+            "legacy schema-v1 rules. They are not used as evidence and are not summarized here.\n";
     }
 
-    output +=
-        "\nThis artifact also contains embedded point-in-time assessments written under the legacy "
-        "schema-v1 rules. They are not used as evidence and are not summarized here.\n";
     if (summary.incomplete)
         output += "\nWarning: Incomplete: terminal session_end record is missing.\n";
     return output;

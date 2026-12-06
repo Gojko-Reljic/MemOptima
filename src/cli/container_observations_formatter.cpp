@@ -96,16 +96,16 @@ evidence_status_name(ContainerObservationEvidenceStatus status) noexcept {
 
 [[nodiscard]] std::string_view event_description(std::string_view event_name) noexcept {
     if (event_name == "oom_kill") {
-        return "Processes in this cgroup tree were killed by an OOM killer; the cause may be "
-               "this cgroup's limit or host-wide memory pressure.";
+        return "Counts processes in this cgroup tree killed by any OOM killer, including host-wide "
+               "OOM.";
     }
     if (event_name == "oom")
-        return "Memory reclaim at the limit failed and an allocation could not be satisfied.";
+        return "Counts memory-limit reclaim attempts that could not satisfy an allocation.";
     if (event_name == "max") {
-        return "Usage reached memory.max and triggered reclaim; this can be normal at the "
-               "limit.";
+        return "Counts occasions when usage reaches memory.max and triggers reclaim; this can be "
+               "normal at the limit.";
     }
-    return "Processes were throttled or directed to reclaim memory above memory.high.";
+    return "Counts throttling or direct reclaim above memory.high.";
 }
 
 void append_event(std::ostringstream &output, const std::string_view name,

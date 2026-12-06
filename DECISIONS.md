@@ -1531,6 +1531,51 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   decomposed text needlessly unreadable); or escape all `Cn` scalars (rejected because that requires
   a broader version-specific assignment policy than this boundary needs).
 
+## ADR-064: Amend ADR-056 counter-reset lower bounds
+
+- **Status:** Approved
+- **Decision:** This decision amends the counter-delta contract in ADR-056. For a compatible pair
+  whose available counter decreases, evidence inspection records a reset observation and adds the
+  newer counter value to that counter's lower-bound sum, with the same checked unsigned addition
+  used for a positive delta. A decrease indicates that the observed cgroup was recreated during the
+  interval `(t1, t2]`; every event represented by the new counter value therefore occurred in that
+  interval. A zero delta still reports no observed increment, not absence of events.
+- **Limit:** Schema version 1 cannot detect a container restart when a counter does not decrease,
+  including `0 -> 0`. Such a restart can hide events recorded by the previous cgroup. Capturing a
+  cgroup-directory inode or another generation identity is deferred to a future schema version.
+- **Reason:** Returning no contribution for a decreasing counter discards interval evidence that
+  the newer cgroup counter directly provides. Counting its value preserves a conservative lower
+  bound while retaining reset visibility in the inspection result.
+- **Consequence:** `inspect evidence` reports the newer value as part of the lower bound after a
+  detected decrease and explains this behavior in its shared event-observation note. Tests cover a
+  decrease followed by growth, an undetectable equal-value restart, and overflow while adding the
+  newer value.
+- **Alternatives considered:** Contribute zero after a decrease (rejected because it discards
+  direct interval evidence); calculate a negative delta (rejected because counters are unsigned);
+  or invalidate every counter in the pair (rejected because an independent available counter can
+  still provide a valid lower bound).
+
+## ADR-065: Amend ADR-057 code-field bounds
+
+- **Status:** Approved
+- **Decision:** This decision amends ADR-057. The 4,096-byte schema-v1 input bound also applies to
+  `discovery_warnings[].code`, `unavailable_metrics[].code`,
+  `assessment.unavailable_evidence[].code`, `assessment.findings[].code`, and
+  `assessment.findings[].evidence[].code`. The closed `failure.code` enum remains validated by
+  membership and does not receive a separate length bound.
+- **Reason:** These artifact-controlled code strings are retained by readers and could otherwise
+  evade the same defensive text-size policy applied to the diagnostics and findings that contain
+  them. The evidence writer produces short stable codes, so the bound preserves writer output.
+- **Consequence:** Readers reject an overlong listed code as `invalid_value` without changing
+  schema version 1. Documentation names every bounded field explicitly rather than claiming that
+  all free text is bounded. Closed-enum validation for the other code fields is deferred to a
+  separate compatibility decision.
+- **Alternatives considered:** Treat every present or future text field as bounded (rejected
+  because the assertion would become inaccurate as the schema evolves); bound `failure.code` by
+  length as well as membership (rejected because its closed enum is already stricter); or reject
+  unknown diagnostic and finding codes now (deferred because that compatibility tightening needs a
+  separate decision).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

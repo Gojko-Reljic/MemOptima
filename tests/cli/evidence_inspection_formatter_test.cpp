@@ -101,8 +101,9 @@ TEST(EvidenceInspectionFormatter, FormatsTheCompleteNeutralReport) {
         "aaaaaaaaaaaa  /docker/a         >= 2           0      >= 120            0          2  "
         "0\n\n"
         "Lower bounds are summed across compatible consecutive samples. Events before the first "
-        "observation are not included. A decrease contributes no count. Counts include descendant "
-        "cgroups.\n"
+        "observation are not included. A decrease indicates a recreated cgroup; its new value is "
+        "counted as a lower bound. A container restart between samples can hide events from the "
+        "previous cgroup. Counts include descendant cgroups.\n"
         "INTERVALS: intervals in which all four counters were available. An individual counter can "
         "be based on more intervals when another counter was unavailable.\n\n"
         "This artifact also contains embedded point-in-time assessments written under the legacy "
@@ -174,6 +175,7 @@ TEST(EvidenceInspectionFormatter, OmitsEventTableWhenNoContainersExist) {
 
     EXPECT_NE(output.find("Containers\n  None\n"), std::string::npos);
     EXPECT_EQ(output.find("Event observations during this session"), std::string::npos);
+    EXPECT_EQ(output.find("embedded point-in-time assessments"), std::string::npos);
 }
 
 TEST(EvidenceInspectionFormatter, KeepsTheEventTableWhenNoCounterHasAnInterval) {

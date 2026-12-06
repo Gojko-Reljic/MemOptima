@@ -244,15 +244,14 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
             return failure(line_number, "event interval count cannot be aggregated safely.");
         }
         ++summary.compatible_interval_count;
+        const std::uint64_t contribution = *current < *previous ? *current : *current - *previous;
         if (*current < *previous) {
             saw_reset = true;
-            return {};
         }
-        const std::uint64_t difference = *current - *previous;
-        if (difference > std::numeric_limits<std::uint64_t>::max() - summary.lower_bound) {
+        if (contribution > std::numeric_limits<std::uint64_t>::max() - summary.lower_bound) {
             return failure(line_number, "event lower bound cannot be aggregated safely.");
         }
-        summary.lower_bound += difference;
+        summary.lower_bound += contribution;
         return {};
     }
 
