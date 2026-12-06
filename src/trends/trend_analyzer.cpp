@@ -1,5 +1,7 @@
 #include <memoptima/trends/trend_analyzer.hpp>
 
+#include <memoptima/sampling/output_contract.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -11,7 +13,6 @@
 namespace memoptima::trends {
 namespace {
 
-constexpr std::size_t kMaximumSampleIdentities = 4096U;
 constexpr std::size_t kMaximumActiveEpochs = 4096U;
 constexpr std::size_t kMaximumEpochResults = 4096U;
 std::optional<TrendContinuityBreakReason> continuity_break(const TrendEpochResult &result,
@@ -130,7 +131,7 @@ TrendAnalyzer::observe(const TrendObservation &observation) {
             TrendAnalyzerErrorCode::duplicate_observation,
             "The container identity already has an observation in this sample."});
     }
-    if (sample_identities_.size() >= kMaximumSampleIdentities) {
+    if (sample_identities_.size() >= sampling::kSamplingMaximumContainersPerSample) {
         return std::unexpected(TrendAnalyzerError{TrendAnalyzerErrorCode::resource_limit_exceeded,
                                                   "The sample identity limit was reached."});
     }

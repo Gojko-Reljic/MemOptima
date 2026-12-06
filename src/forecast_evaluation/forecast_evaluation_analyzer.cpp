@@ -1,5 +1,7 @@
 #include <memoptima/forecast_evaluation/forecast_evaluation_analyzer.hpp>
 
+#include <memoptima/sampling/output_contract.hpp>
+
 #include "forecast_evaluation/evaluated_metrics.hpp"
 
 #include <algorithm>
@@ -35,7 +37,6 @@ evaluated_metrics(const ForecastEvaluationRow &row) {
 
 namespace memoptima::forecast_evaluation {
 namespace {
-constexpr std::size_t kMaximumSampleIdentities = 4096U;
 constexpr std::size_t kMaximumActiveEpochs = 1024U;
 constexpr std::size_t kMaximumResultEpochs = 4096U;
 constexpr std::size_t kMaximumOriginsPerEpoch = 256U;
@@ -382,7 +383,7 @@ ForecastEvaluationAnalyzer::observe(const Observation &observation) {
             .code = ForecastEvaluationAnalyzerErrorCode::duplicate_observation,
             .detail = "The container identity already has an observation in this sample."});
     }
-    if (sample_identities_.size() > kMaximumSampleIdentities) {
+    if (sample_identities_.size() > sampling::kSamplingMaximumContainersPerSample) {
         return std::unexpected(ForecastEvaluationAnalyzerError{
             .code = ForecastEvaluationAnalyzerErrorCode::resource_limit_exceeded,
             .detail = "The sample identity limit was reached."});

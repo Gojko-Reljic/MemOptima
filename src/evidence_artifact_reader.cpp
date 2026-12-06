@@ -176,7 +176,7 @@ traverse_evidence_artifact_beneath(const std::filesystem::path &root,
                                    const std::filesystem::path &relative_path,
                                    EvidenceArtifactRecordSink &sink) {
     auto input =
-        open_evidence_input_beneath(root, relative_path, sampling::kSamplingOutputMaximumBytes,
+        open_evidence_input_beneath(root, relative_path, sampling::kSamplingRecordMaximumBytes,
                                     sampling::kSamplingOutputMaximumBytes);
     if (!input.has_value()) {
         return error(input.error().detail);

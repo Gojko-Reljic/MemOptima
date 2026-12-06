@@ -34,7 +34,7 @@ class EvidenceInputReader {
   public:
     [[nodiscard]] static std::expected<EvidenceInputReader, EvidenceInputError>
     open(const std::filesystem::path &path,
-         std::uint64_t maximum_line_bytes = sampling::kSamplingOutputMaximumBytes,
+         std::uint64_t maximum_line_bytes = sampling::kSamplingRecordMaximumBytes,
          std::uint64_t maximum_total_bytes = sampling::kSamplingOutputMaximumBytes);
 
     EvidenceInputReader(const EvidenceInputReader &) = delete;
