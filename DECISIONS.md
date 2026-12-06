@@ -1601,16 +1601,43 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 
 - **Status:** Approved
 - **Decision:** Evidence schema version 1 remains unchanged. Evidence readers and writers will
-  share a resource contract for one JSON Lines record. The contract has a record-byte budget,
-  collection-cardinality limits, a maximum number of JSON nodes, a maximum object-member count,
-  and a maximum decoded string or member-key length. The container limit is a single shared
-  constant aligned with the existing 4,096-identity analysis limit. Limits for warnings,
-  unavailable metrics, legacy findings, and finding evidence are likewise named shared constants.
+  share a resource contract for one JSON Lines record. The contract permits at most
+  32 MiB in a serialized record, 4,096 retained containers, 4,096 retained discovery warnings,
+  12 unavailable metrics per container, 7 legacy unavailable-evidence candidates, 5 legacy
+  findings, 3 evidence items per finding, and 10 members in one JSON object. It also has a
+  maximum number of JSON nodes, a maximum decoded string or member-key length, and named shared
+  constants for every limit. The container limit is the single constant already used by the
+  4,096-identity analysis limit.
 
-  The exact numeric limits are derived before implementation from the maximum permitted field
-  sizes, collection cardinalities, and fixed JSON overhead of a schema-v1 record. Release-mode
-  benchmarks validate that the derived limits meet the memory and runtime budget; typical
-  artifacts do not determine the limits.
+  A scan retains a deterministic lowest-ID set of 4,096 containers. It increments the existing
+  `skipped_container_count` for each additional candidate without reading that candidate's cgroup
+  files. A scan retains at most 4,095 ordinary warnings and appends one
+  `discovery_warnings_truncated` warning when further warnings occur. Schema-v1 already accepts
+  an unknown bounded warning code, so this marker remains readable by v0.11.0 consumers.
+
+  The writer must bound its own text before serialization. The cgroup-v2 mount-root
+  maximum is 274 bytes. The longest supported systemd Docker relative path is 90 bytes, so its
+  resulting `cgroup_path` is at most 365 bytes. This also bounds generated file-open/read details
+  well below the existing 4,096-byte reader limit. Each of the seven cgroup metric files is
+  limited to 16 KiB before parsing. The scanner retains at most 112 KiB of raw cgroup metric text
+  for its one in-progress container, rather than relying on a later JSON limit after reading an
+  unbounded pseudo-file.
+
+  The 32 MiB record limit is derived from the largest writer-produced unavailable-metrics shape,
+  not from a typical sample. Release measurement of the current serializer gives a fixed 226-byte
+  sample record and `1,980 + 17 * P` bytes for each of 4,096 containers, where `P` is the emitted
+  cgroup-path length. The 17 path-bearing fields are the container path, 12 unavailable-metric
+  diagnostic details, and four distinct deduplicated legacy unavailable-evidence details. At
+  `P = 365`, the record is 33,525,986 bytes; at `P = 366`, it is 33,595,618 bytes and exceeds
+  32 MiB. This calculation has no discovery warnings: a combination of individually bounded
+  containers and warnings can still exceed the record budget. The record budget is therefore an
+  independent hard boundary; a combination that cannot fit ends the session rather than causing
+  unbounded allocation.
+
+  Release-mode benchmarks validate a peak RSS below 1 GiB for the derived maximum record and
+  record elapsed time. Typical artifacts establish only an operational reference. Two redundant
+  record parses in the evidence-consumer path are removed in the same implementation work so the
+  bounded DOM is not multiplied by avoidable reparsing.
 
   A streaming SAX preflight validates these limits before construction of an `ordered_json` DOM.
   It also becomes the single strict-JSON pass for nesting depth and duplicate-member detection.
@@ -1631,7 +1658,9 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   of an untrusted JSON DOM. A malicious large array can consume memory while it is parsed and while
   validation diagnostics are accumulated, before post-parse cardinality checks or final diagnostic
   truncation can help. The writer must share the reader's contract so it never emits an artifact
-  that a current reader rejects for its own resource limits.
+  that a current reader rejects for its own resource limits. The writer previously had no bound on
+  its cgroup root, scanner cardinalities, or cgroup metric-file input, so it could produce a
+  schema-v1 record that its reader later rejected.
 - **Consequence:** Resource-limit enforcement applies uniformly to `inspect`, `trends`, forecast
   commands, and future evidence consumers. Schema-v1 input that exceeds the new hard resource
   boundary is intentionally rejected. The release remains eligible for a patch version only while
