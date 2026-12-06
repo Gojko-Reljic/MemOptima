@@ -1597,6 +1597,55 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   until Intelligence work (rejected because truthful signal semantics are a prerequisite, not an
   Intelligence feature).
 
+## ADR-067: Bound evidence-record resources before DOM construction
+
+- **Status:** Approved
+- **Decision:** Evidence schema version 1 remains unchanged. Evidence readers and writers will
+  share a resource contract for one JSON Lines record. The contract has a record-byte budget,
+  collection-cardinality limits, a maximum number of JSON nodes, a maximum object-member count,
+  and a maximum decoded string or member-key length. The container limit is a single shared
+  constant aligned with the existing 4,096-identity analysis limit. Limits for warnings,
+  unavailable metrics, legacy findings, and finding evidence are likewise named shared constants.
+
+  The exact numeric limits are derived before implementation from the maximum permitted field
+  sizes, collection cardinalities, and fixed JSON overhead of a schema-v1 record. Release-mode
+  benchmarks validate that the derived limits meet the memory and runtime budget; typical
+  artifacts do not determine the limits.
+
+  A streaming SAX preflight validates these limits before construction of an `ordered_json` DOM.
+  It also becomes the single strict-JSON pass for nesting depth and duplicate-member detection.
+  The existing parser callback is not sufficient because discarding a value does not stop parsing.
+  A resource rejection uses the existing public validation category `invalid_value` and stable
+  detail text; it does not add a public error-enum value.
+
+  Validation diagnostics remain limited to 20 in their existing order, but the collector stops
+  allocating new diagnostics once the limit is reached. The writer enforces the same record budget
+  incrementally during serialization, rather than after constructing an unbounded temporary
+  string. If a sample cannot fit, it closes the session as `failed` with the existing compatible
+  `output_size_limit_reached` failure code and a detail that identifies the per-record limit.
+
+  A top-level `std::bad_alloc` catch may translate an otherwise uncaught exception into a runtime
+  error, but it is only a final defensive boundary. Correctness depends on the preceding resource
+  limits because Linux memory overcommit can invoke the OOM killer before C++ throws `bad_alloc`.
+- **Reason:** A 512 MiB aggregate artifact limit does not bound one record or the memory expansion
+  of an untrusted JSON DOM. A malicious large array can consume memory while it is parsed and while
+  validation diagnostics are accumulated, before post-parse cardinality checks or final diagnostic
+  truncation can help. The writer must share the reader's contract so it never emits an artifact
+  that a current reader rejects for its own resource limits.
+- **Consequence:** Resource-limit enforcement applies uniformly to `inspect`, `trends`, forecast
+  commands, and future evidence consumers. Schema-v1 input that exceeds the new hard resource
+  boundary is intentionally rejected. The release remains eligible for a patch version only while
+  it preserves public enum values, command names, exit codes, and schema-v1 failure-code values;
+  adding a public resource-limit enum or a new failure code requires a separately approved minor
+  version decision.
+- **Alternatives considered:** Retain the 512 MiB aggregate limit as both the artifact and
+  per-record limit (rejected because it permits unbounded DOM expansion); cap arrays after DOM
+  parsing (rejected because allocations have already occurred); choose limits from typical
+  benchmarks (rejected because they do not bound a maximal writer-produced record); add only a
+  `bad_alloc` catch (rejected because it cannot reliably run under Linux overcommit); or introduce
+  a new public `resource_limit_exceeded` result and a new terminal failure code now (deferred to
+  avoid an unnecessary schema/API compatibility break in the security hardening release).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
