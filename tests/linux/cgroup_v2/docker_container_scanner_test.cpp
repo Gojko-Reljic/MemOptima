@@ -1,5 +1,7 @@
 #include "linux/cgroup_v2/docker_container_scanner_impl.hpp"
 
+#include <memoptima/sampling/output_contract.hpp>
+
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -29,6 +31,12 @@ class DockerContainerScannerTest : public testing::Test {
 
     [[nodiscard]] static std::string container_id(char character) {
         return std::string(64, character);
+    }
+
+    [[nodiscard]] static std::string indexed_container_id(std::size_t value) {
+        std::string id = std::to_string(value);
+        id.insert(0U, 64U - id.size(), '0');
+        return id;
     }
 
     void create_cgroup(const std::filesystem::path &relative_path, std::uint64_t current_memory) {
@@ -140,6 +148,40 @@ TEST_F(DockerContainerScannerTest, PreservesAContainerWithPartiallyUnavailableMe
     EXPECT_TRUE(result.containers.front().memory.current_memory.has_value());
     EXPECT_FALSE(result.containers.front().memory.pressure.some.has_value());
     EXPECT_TRUE(result.warnings.empty());
+}
+
+TEST_F(DockerContainerScannerTest, RetainsOnlyTheLowestIdentifiersBeforeReadingMetrics) {
+    const std::filesystem::path docker_directory = root_ / "docker";
+    std::filesystem::create_directories(docker_directory);
+    for (std::size_t index{}; index <= sampling::kSamplingMaximumContainersPerSample; ++index) {
+        std::filesystem::create_directory(docker_directory / indexed_container_id(index));
+    }
+
+    const DockerContainerScanResult result = scan_rootful_docker_containers_from_root(root_);
+
+    ASSERT_EQ(result.containers.size(), sampling::kSamplingMaximumContainersPerSample);
+    EXPECT_EQ(result.skipped_container_count, 1U);
+    EXPECT_EQ(result.containers.front().container_id.value(), indexed_container_id(0U));
+    EXPECT_EQ(result.containers.back().container_id.value(),
+              indexed_container_id(sampling::kSamplingMaximumContainersPerSample - 1U));
+}
+
+TEST_F(DockerContainerScannerTest, TruncatesDiscoveryWarningsWithOneExplicitMarker) {
+    const std::filesystem::path docker_directory = root_ / "docker";
+    std::filesystem::create_directories(docker_directory);
+    for (std::size_t index{}; index < sampling::kSamplingMaximumDiscoveryWarningsPerSample;
+         ++index) {
+        std::filesystem::create_directory(docker_directory /
+                                          ("not-a-container-" + std::to_string(index)));
+    }
+
+    const DockerContainerScanResult result = scan_rootful_docker_containers_from_root(root_);
+
+    EXPECT_TRUE(result.containers.empty());
+    EXPECT_EQ(result.skipped_container_count, sampling::kSamplingMaximumDiscoveryWarningsPerSample);
+    ASSERT_EQ(result.warnings.size(), sampling::kSamplingMaximumDiscoveryWarningsPerSample);
+    EXPECT_EQ(result.warnings.back().code,
+              DockerContainerScanWarningCode::discovery_warnings_truncated);
 }
 
 } // namespace

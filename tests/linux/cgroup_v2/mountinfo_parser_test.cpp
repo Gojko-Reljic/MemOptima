@@ -1,8 +1,11 @@
 #include "linux/cgroup_v2/mountinfo_parser.hpp"
 
+#include <memoptima/sampling/output_contract.hpp>
+
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <string>
 #include <string_view>
 
 namespace memoptima::linux::detail {
@@ -56,6 +59,42 @@ TEST(MountInfoParser, RejectsInvalidEscapeSequence) {
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, MountInfoParseErrorCode::invalid_escape_sequence);
+}
+
+TEST(MountInfoParser, AcceptsTheLongestSupportedCgroupRoot) {
+    const std::string root = "/" + std::string(sampling::kSamplingMaximumCgroupRootBytes - 1U, 'a');
+    const auto result =
+        parse_cgroup_v2_mount_point("32 21 0:28 / " + root + " rw - cgroup2 cgroup rw\n");
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, root);
+}
+
+TEST(MountInfoParser, RejectsACgroupRootBeyondTheEvidenceOutputLimit) {
+    const std::string root = "/" + std::string(sampling::kSamplingMaximumCgroupRootBytes, 'a');
+    const auto result =
+        parse_cgroup_v2_mount_point("32 21 0:28 / " + root + " rw - cgroup2 cgroup rw\n");
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, MountInfoParseErrorCode::invalid_format);
+}
+
+TEST(MountInfoParser, RejectsACgroupRootWhoseJsonEscapedPathExceedsTheLimit) {
+    std::string root = "/" + std::string(sampling::kSamplingMaximumCgroupRootBytes - 1U, 'a');
+    root.back() = '"';
+    const auto result =
+        parse_cgroup_v2_mount_point("32 21 0:28 / " + root + " rw - cgroup2 cgroup rw\n");
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, MountInfoParseErrorCode::invalid_format);
+}
+
+TEST(MountInfoParser, RejectsAnInvalidUtf8CgroupRoot) {
+    const auto result =
+        parse_cgroup_v2_mount_point("32 21 0:28 / /sys/fs/cgroup\\377 rw - cgroup2 cgroup rw\n");
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, MountInfoParseErrorCode::invalid_format);
 }
 
 TEST(MountInfoParser, RejectsWhenNoUnifiedCgroupV2RootExists) {

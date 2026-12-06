@@ -1,4 +1,5 @@
 #include <memoptima/linux/cgroup_memory_reader.hpp>
+#include <memoptima/sampling/output_contract.hpp>
 
 #include "linux/cgroup_v2/cgroup_memory_parser.hpp"
 #include "linux/cgroup_v2/cgroup_memory_reader_impl.hpp"
@@ -37,7 +38,14 @@ read_file(const std::filesystem::path &path, std::string_view source_name) {
         return std::unexpected(make_error(CgroupMetricReadErrorCode::file_open_failed, source_name,
                                           "Unable to open " + path.string() + '.'));
     }
-    std::string contents{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    std::string contents(sampling::kSamplingMaximumCgroupMetricFileBytes + 1U, '\0');
+    file.read(contents.data(), static_cast<std::streamsize>(contents.size()));
+    contents.resize(static_cast<std::size_t>(file.gcount()));
+    if (contents.size() > sampling::kSamplingMaximumCgroupMetricFileBytes) {
+        return std::unexpected(make_error(CgroupMetricReadErrorCode::file_read_failed, source_name,
+                                          "Unable to read " + path.string() +
+                                              ": the file exceeds the 16384-byte limit."));
+    }
     if (file.bad()) {
         return std::unexpected(make_error(CgroupMetricReadErrorCode::file_read_failed, source_name,
                                           "Unable to read " + path.string() + '.'));

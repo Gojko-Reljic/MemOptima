@@ -27,4 +27,8 @@ inline constexpr std::size_t kSamplingMaximumJsonObjectMembers = 10U;
 inline constexpr std::size_t kSamplingMaximumDecodedJsonStringBytes = 4096U;
 inline constexpr std::size_t kSamplingMaximumDecodedJsonKeyBytes = 64U;
 
+// Bounds scanner-produced paths and diagnostics before JSON serialization.
+inline constexpr std::size_t kSamplingMaximumCgroupRootBytes = 274U;
+inline constexpr std::size_t kSamplingMaximumSerializedCgroupPathBytes = 365U;
+
 } // namespace memoptima::sampling

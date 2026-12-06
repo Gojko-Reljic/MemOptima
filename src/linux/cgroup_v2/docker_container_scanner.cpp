@@ -1,4 +1,5 @@
 #include <memoptima/linux/docker_container_scanner.hpp>
+#include <memoptima/sampling/output_contract.hpp>
 
 #include "linux/cgroup_v2/cgroup_memory_reader_impl.hpp"
 #include "linux/cgroup_v2/docker_container_scanner_impl.hpp"
@@ -25,7 +26,8 @@ struct DockerCgroupLocation {
 };
 
 struct DiscoveredContainer {
-    DockerContainerMemorySnapshot snapshot;
+    DockerContainerId container_id;
+    std::filesystem::path relative_cgroup_path;
     DockerCgroupLayout layout;
 };
 
@@ -59,6 +61,21 @@ constexpr std::array kDockerCgroupLocations{
     return {.code = code, .cgroup_path = path, .detail = std::move(detail)};
 }
 
+void append_warning(std::vector<DockerContainerScanWarning> &warnings,
+                    DockerContainerScanWarning warning) {
+    const std::size_t maximum_ordinary_warnings =
+        sampling::kSamplingMaximumDiscoveryWarningsPerSample - 1U;
+    if (warnings.size() < maximum_ordinary_warnings) {
+        warnings.push_back(std::move(warning));
+        return;
+    }
+    if (warnings.size() == maximum_ordinary_warnings) {
+        warnings.push_back(make_warning(
+            DockerContainerScanWarningCode::discovery_warnings_truncated, warning.cgroup_path,
+            "Further Docker cgroup discovery warnings were omitted."));
+    }
+}
+
 void add_candidate(const std::filesystem::path &cgroup_root,
                    const std::filesystem::path &relative_cgroup_path, DockerCgroupLayout layout,
                    std::string_view container_id_text,
@@ -66,32 +83,45 @@ void add_candidate(const std::filesystem::path &cgroup_root,
                    std::size_t &skipped_container_count,
                    std::vector<DockerContainerScanWarning> &warnings) {
     const std::filesystem::path absolute_cgroup_path = cgroup_root / relative_cgroup_path;
-    const auto container_id = DockerContainerId::parse(container_id_text);
+    auto container_id = DockerContainerId::parse(container_id_text);
     if (!container_id.has_value()) {
         ++skipped_container_count;
-        warnings.push_back(make_warning(
-            DockerContainerScanWarningCode::invalid_container_identifier, absolute_cgroup_path,
-            "Skipping cgroup directory because its Docker container ID is invalid: " +
-                container_id.error().detail));
+        append_warning(
+            warnings,
+            make_warning(DockerContainerScanWarningCode::invalid_container_identifier,
+                         absolute_cgroup_path,
+                         "Skipping cgroup directory because its Docker container ID is invalid: " +
+                             container_id.error().detail));
         return;
     }
-
-    DockerContainerMemorySnapshot snapshot{
-        .container_id = *container_id,
-        .cgroup_path = absolute_cgroup_path,
-        .memory = read_cgroup_memory_snapshot_from_root(cgroup_root, relative_cgroup_path),
-    };
     const auto existing = containers.find(container_id->value());
     if (existing == containers.end()) {
-        containers.emplace(container_id->value(), DiscoveredContainer{std::move(snapshot), layout});
+        if (containers.size() < sampling::kSamplingMaximumContainersPerSample) {
+            const std::string normalized_id = container_id->value();
+            containers.emplace(normalized_id, DiscoveredContainer{std::move(*container_id),
+                                                                  relative_cgroup_path, layout});
+            return;
+        }
+
+        ++skipped_container_count;
+        const auto largest = std::prev(containers.end());
+        if (container_id->value() < largest->first) {
+            containers.erase(largest);
+            const std::string normalized_id = container_id->value();
+            containers.emplace(normalized_id, DiscoveredContainer{std::move(*container_id),
+                                                                  relative_cgroup_path, layout});
+        }
         return;
     }
 
-    warnings.push_back(make_warning(
-        DockerContainerScanWarningCode::duplicate_container_identifier, absolute_cgroup_path,
-        "The Docker container ID is present in more than one standard cgroup location."));
+    append_warning(
+        warnings,
+        make_warning(
+            DockerContainerScanWarningCode::duplicate_container_identifier, absolute_cgroup_path,
+            "The Docker container ID is present in more than one standard cgroup location."));
     if (is_higher_priority(layout, existing->second.layout)) {
-        existing->second = DiscoveredContainer{std::move(snapshot), layout};
+        existing->second =
+            DiscoveredContainer{std::move(*container_id), relative_cgroup_path, layout};
     }
 }
 
@@ -104,9 +134,11 @@ void scan_location(const std::filesystem::path &cgroup_root, const DockerCgroupL
     std::error_code error;
     const bool exists = std::filesystem::exists(absolute_parent_path, error);
     if (error) {
-        warnings.push_back(make_warning(
-            DockerContainerScanWarningCode::cgroup_directory_open_failed, absolute_parent_path,
-            "Unable to check the Docker cgroup directory: " + error.message()));
+        append_warning(
+            warnings,
+            make_warning(DockerContainerScanWarningCode::cgroup_directory_open_failed,
+                         absolute_parent_path,
+                         "Unable to check the Docker cgroup directory: " + error.message()));
         return;
     }
     if (!exists) {
@@ -116,9 +148,11 @@ void scan_location(const std::filesystem::path &cgroup_root, const DockerCgroupL
     found_layout = true;
     std::filesystem::directory_iterator iterator{absolute_parent_path, error};
     if (error) {
-        warnings.push_back(make_warning(
-            DockerContainerScanWarningCode::cgroup_directory_open_failed, absolute_parent_path,
-            "Unable to open the Docker cgroup directory: " + error.message()));
+        append_warning(
+            warnings,
+            make_warning(DockerContainerScanWarningCode::cgroup_directory_open_failed,
+                         absolute_parent_path,
+                         "Unable to open the Docker cgroup directory: " + error.message()));
         return;
     }
 
@@ -129,9 +163,11 @@ void scan_location(const std::filesystem::path &cgroup_root, const DockerCgroupL
         std::error_code entry_error;
         const bool is_directory = entry.is_directory(entry_error);
         if (entry_error) {
-            warnings.push_back(make_warning(
-                DockerContainerScanWarningCode::cgroup_directory_read_failed, entry_path,
-                "Unable to inspect a Docker cgroup directory entry: " + entry_error.message()));
+            append_warning(
+                warnings, make_warning(DockerContainerScanWarningCode::cgroup_directory_read_failed,
+                                       entry_path,
+                                       "Unable to inspect a Docker cgroup directory entry: " +
+                                           entry_error.message()));
         } else if (is_directory) {
             const std::string name = entry.path().filename().string();
             if (location.layout == DockerCgroupLayout::systemd) {
@@ -148,9 +184,11 @@ void scan_location(const std::filesystem::path &cgroup_root, const DockerCgroupL
 
         iterator.increment(error);
         if (error) {
-            warnings.push_back(make_warning(
-                DockerContainerScanWarningCode::cgroup_directory_read_failed, absolute_parent_path,
-                "Unable to continue reading the Docker cgroup directory: " + error.message()));
+            append_warning(
+                warnings, make_warning(DockerContainerScanWarningCode::cgroup_directory_read_failed,
+                                       absolute_parent_path,
+                                       "Unable to continue reading the Docker cgroup directory: " +
+                                           error.message()));
             break;
         }
     }
@@ -171,15 +209,22 @@ scan_rootful_docker_containers_from_root(const std::filesystem::path &cgroup_roo
     }
 
     if (!found_layout) {
-        warnings.push_back(
-            make_warning(DockerContainerScanWarningCode::docker_cgroup_layout_not_found,
-                         cgroup_root, "No standard rootful Docker cgroup v2 layout was found."));
+        append_warning(warnings,
+                       make_warning(DockerContainerScanWarningCode::docker_cgroup_layout_not_found,
+                                    cgroup_root,
+                                    "No standard rootful Docker cgroup v2 layout was found."));
     }
 
     std::vector<DockerContainerMemorySnapshot> containers;
     containers.reserve(discovered.size());
-    for (auto &[container_id, container] : discovered) {
-        containers.push_back(std::move(container.snapshot));
+    for (const auto &entry : discovered) {
+        const DiscoveredContainer &container = entry.second;
+        containers.push_back({
+            .container_id = container.container_id,
+            .cgroup_path = cgroup_root / container.relative_cgroup_path,
+            .memory =
+                read_cgroup_memory_snapshot_from_root(cgroup_root, container.relative_cgroup_path),
+        });
     }
     return {
         .containers = std::move(containers),

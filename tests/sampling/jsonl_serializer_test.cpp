@@ -127,6 +127,37 @@ TEST(SamplingJsonlSerializer, PreservesRawEvidenceAndPartialDataInSampleRecord) 
     EXPECT_EQ(container.at("assessment").at("coverage"), "partial");
 }
 
+TEST(SamplingJsonlSerializer, ReplacesInvalidUtf8InDiscoveryWarnings) {
+    const auto sequence = SamplingCount::create(1);
+    ASSERT_TRUE(sequence.has_value());
+    const DockerContainerScanWarning warning{
+        .code = DockerContainerScanWarningCode::discovery_warnings_truncated,
+        .cgroup_path = "/sys/fs/cgroup/docker/\xFF",
+        .detail = "Further warnings were omitted.\xFF",
+    };
+    const SamplingEvidenceSample sample = SamplingEvidenceSample::create(
+        *sequence, std::chrono::seconds{0}, std::chrono::system_clock::time_point{},
+        std::chrono::milliseconds{0}, {}, 0, {warning});
+
+    const auto serialized = serialize_sample(sample);
+
+    ASSERT_TRUE(serialized.has_value());
+    const Json record = Json::parse(*serialized);
+    EXPECT_EQ(record.at("discovery_warnings").front().at("code"), "discovery_warnings_truncated");
+    EXPECT_NE(record.at("discovery_warnings")
+                  .front()
+                  .at("cgroup_path")
+                  .get<std::string>()
+                  .find("\xEF\xBF\xBD"),
+              std::string::npos);
+    EXPECT_NE(record.at("discovery_warnings")
+                  .front()
+                  .at("detail")
+                  .get<std::string>()
+                  .find("\xEF\xBF\xBD"),
+              std::string::npos);
+}
+
 TEST(SamplingJsonlSerializer, SerializesCompletedAndFailedSessionEndRecords) {
     const auto ended_at = std::chrono::system_clock::time_point{std::chrono::milliseconds{1000}};
 
