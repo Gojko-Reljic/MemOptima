@@ -175,6 +175,7 @@ TEST(EvidenceInspectionFormatter, OmitsEventTableWhenNoContainersExist) {
 
     EXPECT_NE(output.find("Containers\n  None\n"), std::string::npos);
     EXPECT_EQ(output.find("Event observations during this session"), std::string::npos);
+    EXPECT_EQ(output.find("embedded point-in-time assessments"), std::string::npos);
 }
 
 TEST(EvidenceInspectionFormatter, KeepsTheEventTableWhenNoCounterHasAnInterval) {
