@@ -204,12 +204,54 @@ TEST(EvidenceInspector, DerivesPerCounterLowerBoundsAndResetObservations) {
     EXPECT_EQ(summary.oom_events, (EvidenceInspectionEventCounterSummary{
                                       .lower_bound = 0U, .compatible_interval_count = 2U}));
     EXPECT_EQ(summary.max_events, (EvidenceInspectionEventCounterSummary{
-                                      .lower_bound = 10U, .compatible_interval_count = 2U}));
+                                      .lower_bound = 13U, .compatible_interval_count = 2U}));
     EXPECT_EQ(summary.high_events, (EvidenceInspectionEventCounterSummary{
                                        .lower_bound = 1U, .compatible_interval_count = 1U}));
     EXPECT_EQ(summary.complete_event_interval_count, 1U);
     EXPECT_EQ(summary.reset_observation_count, 1U);
     EXPECT_TRUE(summary.oom_kills.has_interval_evidence());
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceInspector, AddsTheNewCounterValueAfterResetBeforeLaterGrowth) {
+    const std::string id(64, 'b');
+    const auto path = write_artifact(
+        "reset-then-growth", {sample(1, "2026-11-13T12:00:00.000Z",
+                                     Json::array({container(id, "/docker/g", 1, 0, 0, 0, 5)})),
+                              sample(2, "2026-11-13T12:00:01.000Z",
+                                     Json::array({container(id, "/docker/g", 1, 0, 0, 0, 2)})),
+                              sample(3, "2026-11-13T12:00:02.000Z",
+                                     Json::array({container(id, "/docker/g", 1, 0, 0, 0, 4)}))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_TRUE(inspected.has_value());
+    ASSERT_EQ(inspected->containers.size(), 1U);
+    EXPECT_EQ(inspected->containers.front().oom_kills,
+              (EvidenceInspectionEventCounterSummary{.lower_bound = 4U,
+                                                     .compatible_interval_count = 2U}));
+    EXPECT_EQ(inspected->containers.front().reset_observation_count, 1U);
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceInspector, CannotDetectAnEqualCounterRestart) {
+    const std::string id(64, 'c');
+    // A cgroup recreated between these samples can have recorded events before returning to zero.
+    const auto path =
+        write_artifact("undetectable-equal-reset",
+                       {sample(1, "2026-11-13T12:00:00.000Z",
+                               Json::array({container(id, "/docker/h", 1, 0, 0, 0, 0)})),
+                        sample(2, "2026-11-13T12:00:01.000Z",
+                               Json::array({container(id, "/docker/h", 1, 0, 0, 0, 0)}))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_TRUE(inspected.has_value());
+    ASSERT_EQ(inspected->containers.size(), 1U);
+    EXPECT_EQ(inspected->containers.front().oom_kills,
+              (EvidenceInspectionEventCounterSummary{.lower_bound = 0U,
+                                                     .compatible_interval_count = 1U}));
+    EXPECT_EQ(inspected->containers.front().reset_observation_count, 0U);
     std::filesystem::remove(path);
 }
 
@@ -330,6 +372,26 @@ TEST(EvidenceInspector, RejectsEventLowerBoundOverflow) {
                                   Json::array({container(id, "/docker/e", 1, 0, 0, 0, 0)})),
                            sample(4, "2026-11-13T12:00:03.000Z",
                                   Json::array({container(id, "/docker/e", 1, 0, 0, 0, maximum)}))});
+
+    const auto inspected = inspect_evidence_artifact(path);
+
+    ASSERT_FALSE(inspected.has_value());
+    EXPECT_NE(inspected.error().detail.find("event lower bound cannot be aggregated safely"),
+              std::string::npos);
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceInspector, RejectsEventLowerBoundOverflowWhenAddingAResetValue) {
+    const std::string id(64, 'd');
+    const auto maximum = std::numeric_limits<std::uint64_t>::max();
+    const auto path = write_artifact(
+        "reset-event-overflow",
+        {sample(1, "2026-11-13T12:00:00.000Z",
+                Json::array({container(id, "/docker/i", 1, 0, 0, 0, 0)})),
+         sample(2, "2026-11-13T12:00:01.000Z",
+                Json::array({container(id, "/docker/i", 1, 0, 0, 0, maximum)})),
+         sample(3, "2026-11-13T12:00:02.000Z",
+                Json::array({container(id, "/docker/i", 1, 0, 0, 0, maximum - 1U)}))});
 
     const auto inspected = inspect_evidence_artifact(path);
 
