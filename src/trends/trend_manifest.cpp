@@ -187,6 +187,10 @@ parse_trend_manifest(std::string_view text, const std::filesystem::path &directo
                         TrendManifestParseErrorCode::duplicate_key,
                         detail::append_json_member(duplicate.object_path, duplicate.key),
                         "The key occurs more than once in this object.");
+                },
+                [&](const detail::StrictJsonResourceLimitExceeded &limit) {
+                    return parse_error(TrendManifestParseErrorCode::invalid_json, "$",
+                                       limit.detail);
                 }},
             parsed_json.error());
     }

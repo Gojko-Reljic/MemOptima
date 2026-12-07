@@ -73,6 +73,11 @@ void verify_strict_json_invariants(const std::uint8_t *const data, const std::si
                                       if (ordinary.is_discarded()) {
                                           invariant_failure();
                                       }
+                                  },
+                                  [&](const detail::StrictJsonResourceLimitExceeded &) {
+                                      if (ordinary.is_discarded()) {
+                                          invariant_failure();
+                                      }
                                   }},
                strict.error());
 }
