@@ -236,10 +236,12 @@ class StrictJsonSax final : public nlohmann::json_sax<Json> {
         return true;
     }
     bool consume(ContainerFrame &child) {
-        if (!frames_.empty() && frames_.back().kind == ContainerKind::array &&
-            frames_.back().maximum_array_items.has_value() &&
-            frames_.back().next_array_index == *frames_.back().maximum_array_items)
-            return fail("A JSON array exceeds the configured item limit.");
+        if (!frames_.empty() && frames_.back().kind == ContainerKind::array) {
+            const ContainerFrame &array = frames_.back();
+            if (array.maximum_array_items.has_value() &&
+                array.next_array_index == *array.maximum_array_items)
+                return fail("A JSON array exceeds the configured item limit.");
+        }
         consume_value(frames_, child);
         return true;
     }

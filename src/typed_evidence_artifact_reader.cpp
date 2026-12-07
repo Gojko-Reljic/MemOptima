@@ -110,9 +110,9 @@ class TypedRecordAdapter final : public EvidenceArtifactRecordSink {
 
     std::expected<void, EvidenceArtifactTraversalError>
     consume(const EvidenceArtifactRecord &record) override {
-        // The traversal layer has already validated this canonical JSON, so this adapter can
-        // project only the trend fields without duplicating the full schema validator.
-        const Json value = Json::parse(record.canonical_json);
+        // The traversal layer has already validated this DOM, so this adapter can project only
+        // the trend fields without parsing or duplicating the full schema validator.
+        const Json &value = record.value;
         if (record.type == EvidenceRecordType::session_start) {
             const auto started_at =
                 parse_timestamp(value.at("started_at_utc"), record.line_number, "started_at_utc");

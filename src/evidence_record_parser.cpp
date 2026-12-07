@@ -2,6 +2,7 @@
 #include <memoptima/sampling/output_contract.hpp>
 
 #include "docker_container_id_syntax.hpp"
+#include "evidence_record_parser_internal.hpp"
 #include "strict_json_parser.hpp"
 
 #include <nlohmann/json.hpp>
@@ -272,8 +273,8 @@ error(std::uint64_t line_number, std::string path, EvidenceValidationErrorCode c
 
 } // namespace
 
-std::expected<ParsedEvidenceRecord, std::vector<EvidenceValidationError>>
-parse_evidence_record(std::string_view line, std::uint64_t line_number) {
+std::expected<detail::ValidatedEvidenceRecord, std::vector<EvidenceValidationError>>
+detail::parse_validated_evidence_record(std::string_view line, std::uint64_t line_number) {
     auto parsed_json = detail::parse_strict_json(line, evidence_json_limits());
     if (!parsed_json.has_value()) {
         return std::visit(
@@ -298,7 +299,7 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
                 }},
             parsed_json.error());
     }
-    const Json value = std::move(*parsed_json);
+    Json value = std::move(*parsed_json);
     if (!value.is_object()) {
         return error(line_number, "$", EvidenceValidationErrorCode::root_not_object,
                      "The JSON root must be an object.");
@@ -678,7 +679,21 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
     }
     if (!errors.empty())
         return std::unexpected(std::move(errors));
-    return ParsedEvidenceRecord{.type = parsed_type, .canonical_json = value.dump()};
+    return ValidatedEvidenceRecord{
+        .type = parsed_type,
+        .value = std::move(value),
+    };
+}
+
+std::expected<ParsedEvidenceRecord, std::vector<EvidenceValidationError>>
+parse_evidence_record(std::string_view line, std::uint64_t line_number) {
+    auto parsed = detail::parse_validated_evidence_record(line, line_number);
+    if (!parsed.has_value())
+        return std::unexpected(std::move(parsed.error()));
+    return ParsedEvidenceRecord{
+        .type = parsed->type,
+        .canonical_json = parsed->value.dump(),
+    };
 }
 
 } // namespace memoptima
