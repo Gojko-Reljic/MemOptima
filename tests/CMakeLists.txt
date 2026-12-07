@@ -76,6 +76,18 @@ add_executable(memoptima_core_tests
 
 add_dependencies(memoptima_core_tests memoptima_unicode_terminal_policy_data)
 
+add_executable(memoptima_evidence_record_resource_benchmark
+    sampling/evidence_record_resource_benchmark.cpp
+)
+target_link_libraries(memoptima_evidence_record_resource_benchmark
+    PRIVATE
+        memoptima_build_options
+        memoptima_core
+)
+set_target_properties(memoptima_evidence_record_resource_benchmark PROPERTIES
+    CXX_EXTENSIONS OFF
+)
+
 target_include_directories(memoptima_core_tests
     PRIVATE
         "${PROJECT_SOURCE_DIR}/src"
