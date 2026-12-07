@@ -1,4 +1,5 @@
 #include <memoptima/evidence_record_parser.hpp>
+#include <memoptima/sampling/output_contract.hpp>
 
 #include "docker_container_id_syntax.hpp"
 #include "strict_json_parser.hpp"
@@ -21,10 +22,27 @@ using Json = nlohmann::ordered_json;
 
 // Bounds untrusted text retained by readers and later rendered by CLI formatters.
 constexpr std::size_t kMaximumFreeTextBytes = 4096U;
+constexpr std::size_t kMaximumValidationErrors = 20U;
+
+[[nodiscard]] detail::StrictJsonResourceLimits evidence_json_limits() {
+    return {
+        .maximum_nodes = sampling::kSamplingMaximumJsonNodesPerRecord,
+        .maximum_object_members = sampling::kSamplingMaximumJsonObjectMembers,
+        .maximum_decoded_string_bytes = sampling::kSamplingMaximumDecodedJsonStringBytes,
+        .maximum_key_bytes = sampling::kSamplingMaximumDecodedJsonKeyBytes,
+        .maximum_containers = sampling::kSamplingMaximumContainersPerSample,
+        .maximum_discovery_warnings = sampling::kSamplingMaximumDiscoveryWarningsPerSample,
+        .maximum_unavailable_metrics = 12U,
+        .maximum_unavailable_evidence = 7U,
+        .maximum_findings = 5U,
+        .maximum_finding_evidence = 3U,
+    };
+}
 
 void add_error(std::vector<EvidenceValidationError> &errors, std::uint64_t line, std::string path,
                EvidenceValidationErrorCode code, std::string detail) {
-    errors.push_back({line, std::move(path), code, std::move(detail)});
+    if (errors.size() < kMaximumValidationErrors)
+        errors.push_back({line, std::move(path), code, std::move(detail)});
 }
 
 bool exact_keys(const Json &value, std::initializer_list<std::string_view> keys,
@@ -256,7 +274,7 @@ error(std::uint64_t line_number, std::string path, EvidenceValidationErrorCode c
 
 std::expected<ParsedEvidenceRecord, std::vector<EvidenceValidationError>>
 parse_evidence_record(std::string_view line, std::uint64_t line_number) {
-    auto parsed_json = detail::parse_strict_json(line);
+    auto parsed_json = detail::parse_strict_json(line, evidence_json_limits());
     if (!parsed_json.has_value()) {
         return std::visit(
             detail::Overloaded{
@@ -273,6 +291,10 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
                                  detail::append_json_member(duplicate.object_path, duplicate.key),
                                  EvidenceValidationErrorCode::duplicate_key,
                                  "The key occurs more than once in this object.");
+                },
+                [&](const detail::StrictJsonResourceLimitExceeded &limit) {
+                    return error(line_number, "$", EvidenceValidationErrorCode::invalid_value,
+                                 limit.detail);
                 }},
             parsed_json.error());
     }
@@ -654,9 +676,6 @@ parse_evidence_record(std::string_view line, std::uint64_t line_number) {
                 }
             }
     }
-    if (!errors.empty())
-        if (errors.size() > 20)
-            errors.resize(20);
     if (!errors.empty())
         return std::unexpected(std::move(errors));
     return ParsedEvidenceRecord{.type = parsed_type, .canonical_json = value.dump()};
