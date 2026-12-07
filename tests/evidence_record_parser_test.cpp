@@ -1,4 +1,5 @@
 #include <memoptima/evidence_record_parser.hpp>
+#include <memoptima/sampling/output_contract.hpp>
 
 #include <gtest/gtest.h>
 
@@ -23,6 +24,28 @@ std::string valid_container(std::string cgroup_path, std::string unavailable_met
            R"(},"assessment":{"overall_risk":"low","coverage":"complete","findings":)" +
            std::move(findings) + R"(,"unavailable_evidence":)" + std::move(unavailable_evidence) +
            "}}";
+}
+
+std::string array_with_items(std::size_t count) {
+    std::string array{"["};
+    for (std::size_t index{}; index < count; ++index) {
+        if (index != 0U)
+            array += ',';
+        array += '0';
+    }
+    array += ']';
+    return array;
+}
+
+std::string object_with_members(std::size_t count) {
+    std::string object{"{"};
+    for (std::size_t index{}; index < count; ++index) {
+        if (index != 0U)
+            object += ',';
+        object += R"("member)" + std::to_string(index) + R"(":0)";
+    }
+    object += '}';
+    return object;
 }
 
 TEST(EvidenceRecordParser, ParsesSupportedRootRecords) {
@@ -59,6 +82,35 @@ TEST(EvidenceRecordParser, RetainsAtMostTwentySchemaValidationDiagnostics) {
 
     ASSERT_FALSE(parsed.has_value());
     EXPECT_EQ(parsed.error().size(), 20U);
+}
+
+TEST(EvidenceRecordParser, RejectsResourceLimitsBeforeSchemaValidation) {
+    const auto too_many_containers = parse_evidence_record(
+        sample_record("[]", array_with_items(sampling::kSamplingMaximumContainersPerSample + 1U)),
+        1);
+    const auto too_many_object_members = parse_evidence_record(
+        object_with_members(sampling::kSamplingMaximumJsonObjectMembers + 1U), 2);
+    const auto too_long_string = parse_evidence_record(
+        R"({"text":")" + std::string(sampling::kSamplingMaximumDecodedJsonStringBytes + 1U, 'x') +
+            R"("})",
+        3);
+    const auto too_long_key = parse_evidence_record(
+        R"({")" + std::string(sampling::kSamplingMaximumDecodedJsonKeyBytes + 1U, 'x') + R"(":0})",
+        4);
+
+    const auto has_resource_error = [](const auto &result, std::string_view detail) {
+        return !result.has_value() && result.error().size() == 1U &&
+               result.error().front().code == EvidenceValidationErrorCode::invalid_value &&
+               result.error().front().json_path == "$" && result.error().front().detail == detail;
+    };
+    EXPECT_TRUE(
+        has_resource_error(too_many_containers, "A JSON array exceeds the configured item limit."));
+    EXPECT_TRUE(has_resource_error(too_many_object_members,
+                                   "A JSON object exceeds the configured member limit."));
+    EXPECT_TRUE(
+        has_resource_error(too_long_string, "A decoded JSON string exceeds the configured limit."));
+    EXPECT_TRUE(has_resource_error(too_long_key,
+                                   "A decoded JSON member key exceeds the configured limit."));
 }
 
 TEST(EvidenceRecordParser, RejectsDuplicateKeysWithPrecisePaths) {
