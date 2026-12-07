@@ -118,6 +118,11 @@ SamplingJsonlWriter::write_record(std::string_view record, std::uint64_t reserve
                                      "The JSON Lines record is too large to represent."));
     }
 
+    if (record.size() > kSamplingRecordMaximumBytes) {
+        return std::unexpected(
+            error(SamplingJsonlWriterErrorCode::output_size_limit_reached,
+                  "The JSON Lines record exceeds the configured per-record size limit."));
+    }
     const std::uint64_t record_size = static_cast<std::uint64_t>(record.size()) + 1;
     if (!fits_with_reservation({.committed_size = committed_size_bytes_,
                                 .record_size = record_size,
