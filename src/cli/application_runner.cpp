@@ -34,6 +34,7 @@
 #include <expected>
 #include <filesystem>
 #include <iostream>
+#include <new>
 #include <optional>
 #include <span>
 #include <string>
@@ -587,6 +588,16 @@ constexpr std::array kCommands{
 };
 
 } // namespace
+
+int run_application_with_runtime_error_boundary(int argument_count, char *arguments[],
+                                                const ApplicationEntrypoint entrypoint) {
+    try {
+        return entrypoint(argument_count, arguments);
+    } catch (const std::bad_alloc &) {
+        report_runtime_error("insufficient memory to complete the operation.", {});
+        return kExitRuntimeError;
+    }
+}
 
 int run_application(int argument_count, char *argv[]) {
     std::vector<std::string_view> command_arguments;
