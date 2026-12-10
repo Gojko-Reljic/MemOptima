@@ -1597,6 +1597,93 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   until Intelligence work (rejected because truthful signal semantics are a prerequisite, not an
   Intelligence feature).
 
+## ADR-067: Bound evidence-record resources before DOM construction
+
+- **Status:** Approved
+- **Decision:** Evidence schema version 1 remains unchanged. Evidence readers and writers will
+  share a resource contract for one JSON Lines record. The contract permits at most
+  32 MiB in a serialized record, 4,096 retained containers, 4,096 retained discovery warnings,
+  12 unavailable metrics per container, 7 legacy unavailable-evidence candidates, 5 legacy
+  findings, 3 evidence items per finding, and 10 members in one JSON object. A SAX node is one
+  JSON key or one JSON value, excluding end events. The maximum is 1,048,576 nodes: the largest
+  writer-produced shape has approximately 745,500 nodes (4,096 containers at 175 nodes each,
+  4,096 warnings at 7 nodes each, and sample overhead), leaving approximately 40 percent headroom.
+  The contract also has a maximum decoded string or member-key length and named shared constants
+  for every limit. The container-per-sample limit is shared with the two analysis limits that also
+  apply per sample. Inspector-wide identity limits and manifest-wide epoch or window limits remain
+  intentionally separate.
+
+  A scan retains a deterministic lowest-ID set of 4,096 containers. It increments the existing
+  `skipped_container_count` for each additional candidate without reading that candidate's cgroup
+  files. A scan retains at most 4,095 ordinary warnings and appends one
+  `discovery_warnings_truncated` warning when further warnings occur. Schema-v1 already accepts
+  an unknown bounded warning code, so this marker remains readable by v0.11.0 consumers.
+
+  The writer must bound its own text before serialization. The cgroup-v2 mount-root maximum is
+  274 bytes. It must be valid UTF-8 and its JSON-escaped systemd Docker path must be at most
+  365 bytes; the unescaped relative systemd path is 90 bytes. This bounds container paths and
+  generated file-open/read details below the existing 4,096-byte reader limit. Other untrusted
+  scanner text can contain invalid UTF-8, so JSON serialization uses nlohmann/json's replacement
+  error handler rather than aborting a session. The record budget is measured after this escaping
+  and replacement. Each of the seven cgroup metric files is limited to 16 KiB before parsing. The
+  scanner retains at most 112 KiB of raw cgroup metric text for its one in-progress container,
+  rather than relying on a later JSON limit after reading an unbounded pseudo-file. An oversized
+  file is unavailable; its truncated prefix is never parsed.
+
+  The 32 MiB record limit is derived from the largest writer-produced unavailable-metrics shape,
+  not from a typical sample. Release measurement of the current serializer gives a fixed 226-byte
+  sample record and `1,980 + 17 * P` bytes for each of 4,096 containers, where `P` is the emitted
+  cgroup-path length. The 17 path-bearing fields are the container path, 12 unavailable-metric
+  diagnostic details, and four distinct deduplicated legacy unavailable-evidence details. At
+  `P = 365`, the record is 33,525,986 bytes; at `P = 366`, it is 33,595,618 bytes and exceeds
+  32 MiB. This calculation has no discovery warnings: a combination of individually bounded
+  containers and warnings can still exceed the record budget. The record budget is therefore an
+  independent hard boundary; a combination that cannot fit ends the session rather than causing
+  unbounded allocation.
+
+  Release-mode benchmarks validate a peak RSS below 1 GiB for the derived maximum record and
+  record elapsed time. Typical artifacts establish only an operational reference. Once scanner
+  inputs and collection sizes are bounded, ordinary `dump()` followed by a record-size check is a
+  sufficient bounded serializer; a separate streaming serializer is not required. One redundant
+  record parse in traversal is removed in the same implementation work so the bounded DOM is not
+  multiplied by avoidable reparsing.
+
+  A streaming SAX preflight validates these limits before construction of an `ordered_json` DOM.
+  It also becomes the single strict-JSON pass for nesting depth and duplicate-member detection.
+  The existing parser callback is not sufficient because discarding a value does not stop parsing.
+  A resource rejection uses the existing public validation category `invalid_value` and stable
+  detail text; it does not add a public error-enum value.
+
+  Validation diagnostics remain limited to 20 in their existing order, but the collector stops
+  allocating new diagnostics once the limit is reached. The writer enforces the same record budget
+  incrementally during serialization, rather than after constructing an unbounded temporary
+  string. If a sample cannot fit, it closes the session as `failed` with the existing compatible
+  `output_size_limit_reached` failure code and a detail that identifies the per-record limit.
+
+  A top-level `std::bad_alloc` catch may translate an otherwise uncaught exception into a runtime
+  error, but it is only a final defensive boundary. Correctness depends on the preceding resource
+  limits because Linux memory overcommit can invoke the OOM killer before C++ throws `bad_alloc`.
+- **Reason:** A 512 MiB aggregate artifact limit does not bound one record or the memory expansion
+  of an untrusted JSON DOM. A malicious large array can consume memory while it is parsed and while
+  validation diagnostics are accumulated, before post-parse cardinality checks or final diagnostic
+  truncation can help. The writer must share the reader's contract so it never emits an artifact
+  that a current reader rejects for its own resource limits. The writer previously had no bound on
+  its cgroup root, scanner cardinalities, or cgroup metric-file input, so it could produce a
+  schema-v1 record that its reader later rejected.
+- **Consequence:** Resource-limit enforcement applies uniformly to `inspect`, `trends`, forecast
+  commands, and future evidence consumers. Schema-v1 input that exceeds the new hard resource
+  boundary is intentionally rejected. The release remains eligible for a patch version only while
+  it preserves public enum values, command names, exit codes, and schema-v1 failure-code values;
+  adding a public resource-limit enum or a new failure code requires a separately approved minor
+  version decision.
+- **Alternatives considered:** Retain the 512 MiB aggregate limit as both the artifact and
+  per-record limit (rejected because it permits unbounded DOM expansion); cap arrays after DOM
+  parsing (rejected because allocations have already occurred); choose limits from typical
+  benchmarks (rejected because they do not bound a maximal writer-produced record); add only a
+  `bad_alloc` catch (rejected because it cannot reliably run under Linux overcommit); or introduce
+  a new public `resource_limit_exceeded` result and a new terminal failure code now (deferred to
+  avoid an unnecessary schema/API compatibility break in the security hardening release).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

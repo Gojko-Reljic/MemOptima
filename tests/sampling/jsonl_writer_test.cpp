@@ -4,6 +4,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -86,6 +87,25 @@ TEST_F(JsonlWriterTest, RejectsLineBreaksAndPreservesTerminalSpace) {
     const auto exhausted = writer->write_record("{}", kSamplingOutputMaximumBytes - 3);
     ASSERT_FALSE(exhausted.has_value());
     EXPECT_EQ(exhausted.error().code, SamplingJsonlWriterErrorCode::output_size_limit_reached);
+}
+
+TEST_F(JsonlWriterTest, RejectsARecordBeyondThePerRecordLimitWithoutWritingIt) {
+    auto writer = SamplingJsonlWriter::create(output_path());
+    ASSERT_TRUE(writer.has_value());
+    std::string record(static_cast<std::size_t>(kSamplingRecordMaximumBytes), 'x');
+    record.push_back('x');
+
+    const auto oversized = writer->write_record(record);
+
+    ASSERT_FALSE(oversized.has_value());
+    EXPECT_EQ(oversized.error().code, SamplingJsonlWriterErrorCode::output_size_limit_reached);
+    EXPECT_EQ(oversized.error().detail,
+              "The JSON Lines record exceeds the configured per-record size limit.");
+    EXPECT_EQ(writer->committed_size_bytes(), 0U);
+    record.pop_back();
+    ASSERT_TRUE(writer->write_record(record).has_value());
+    EXPECT_EQ(writer->committed_size_bytes(), kSamplingRecordMaximumBytes + 1U);
+    ASSERT_TRUE(writer->close().has_value());
 }
 
 } // namespace

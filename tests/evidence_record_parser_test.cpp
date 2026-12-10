@@ -1,4 +1,5 @@
 #include <memoptima/evidence_record_parser.hpp>
+#include <memoptima/sampling/output_contract.hpp>
 
 #include <gtest/gtest.h>
 
@@ -25,14 +26,26 @@ std::string valid_container(std::string cgroup_path, std::string unavailable_met
            "}}";
 }
 
-bool has_error_at(
-    const std::expected<ParsedEvidenceRecord, std::vector<EvidenceValidationError>> &result,
-    std::string_view path) {
-    return !result.has_value() && std::ranges::any_of(result.error(), [path](const auto &error) {
-        return error.json_path == path &&
-               error.code == EvidenceValidationErrorCode::invalid_value &&
-               error.detail == "Expected at most 4096 bytes.";
-    });
+std::string array_with_items(std::size_t count) {
+    std::string array{"["};
+    for (std::size_t index{}; index < count; ++index) {
+        if (index != 0U)
+            array += ',';
+        array += '0';
+    }
+    array += ']';
+    return array;
+}
+
+std::string object_with_members(std::size_t count) {
+    std::string object{"{"};
+    for (std::size_t index{}; index < count; ++index) {
+        if (index != 0U)
+            object += ',';
+        object += R"("member)" + std::to_string(index) + R"(":0)";
+    }
+    object += '}';
+    return object;
 }
 
 TEST(EvidenceRecordParser, ParsesSupportedRootRecords) {
@@ -62,6 +75,42 @@ TEST(EvidenceRecordParser, ReportsPreciseRootValidationErrors) {
               EvidenceValidationErrorCode::unsupported_schema_version);
     EXPECT_EQ(unknown_type.error().front().json_path, "$.record_type");
     EXPECT_EQ(unknown_type.error().front().code, EvidenceValidationErrorCode::invalid_record_type);
+}
+
+TEST(EvidenceRecordParser, RetainsAtMostTwentySchemaValidationDiagnostics) {
+    const auto parsed = parse_evidence_record(sample_record("[]", "[{},{},{},{},{},{}]"), 8);
+
+    ASSERT_FALSE(parsed.has_value());
+    EXPECT_EQ(parsed.error().size(), 20U);
+}
+
+TEST(EvidenceRecordParser, RejectsResourceLimitsBeforeSchemaValidation) {
+    const auto too_many_containers = parse_evidence_record(
+        sample_record("[]", array_with_items(sampling::kSamplingMaximumContainersPerSample + 1U)),
+        1);
+    const auto too_many_object_members = parse_evidence_record(
+        object_with_members(sampling::kSamplingMaximumJsonObjectMembers + 1U), 2);
+    const auto too_long_string = parse_evidence_record(
+        R"({"text":")" + std::string(sampling::kSamplingMaximumDecodedJsonStringBytes + 1U, 'x') +
+            R"("})",
+        3);
+    const auto too_long_key = parse_evidence_record(
+        R"({")" + std::string(sampling::kSamplingMaximumDecodedJsonKeyBytes + 1U, 'x') + R"(":0})",
+        4);
+
+    const auto has_resource_error = [](const auto &result, std::string_view detail) {
+        return !result.has_value() && result.error().size() == 1U &&
+               result.error().front().code == EvidenceValidationErrorCode::invalid_value &&
+               result.error().front().json_path == "$" && result.error().front().detail == detail;
+    };
+    EXPECT_TRUE(
+        has_resource_error(too_many_containers, "A JSON array exceeds the configured item limit."));
+    EXPECT_TRUE(has_resource_error(too_many_object_members,
+                                   "A JSON object exceeds the configured member limit."));
+    EXPECT_TRUE(
+        has_resource_error(too_long_string, "A decoded JSON string exceeds the configured limit."));
+    EXPECT_TRUE(has_resource_error(too_long_key,
+                                   "A decoded JSON member key exceeds the configured limit."));
 }
 
 TEST(EvidenceRecordParser, RejectsDuplicateKeysWithPrecisePaths) {
@@ -271,14 +320,17 @@ TEST(EvidenceRecordParser, BoundsUntrustedFreeTextAtFourKiB) {
 
     EXPECT_TRUE(valid_container_path.has_value());
     EXPECT_TRUE(valid_warning_path.has_value());
-    EXPECT_TRUE(has_error_at(invalid_container_path, "$.containers[0].cgroup_path"));
-    EXPECT_TRUE(has_error_at(invalid_warning_path, "$.discovery_warnings[0].cgroup_path"));
-    EXPECT_TRUE(has_error_at(invalid_warning_detail, "$.discovery_warnings[0].detail"));
-    EXPECT_TRUE(
-        has_error_at(invalid_diagnostic, "$.containers[0].memory.unavailable_metrics[0].source"));
-    EXPECT_TRUE(has_error_at(invalid_recommendation,
-                             "$.containers[0].assessment.findings[0].recommendation"));
-    EXPECT_TRUE(has_error_at(invalid_failure, "$.failure.detail"));
+    const auto has_resource_error = [](const auto &result) {
+        return !result.has_value() && result.error().size() == 1U &&
+               result.error().front().code == EvidenceValidationErrorCode::invalid_value &&
+               result.error().front().json_path == "$";
+    };
+    EXPECT_TRUE(has_resource_error(invalid_container_path));
+    EXPECT_TRUE(has_resource_error(invalid_warning_path));
+    EXPECT_TRUE(has_resource_error(invalid_warning_detail));
+    EXPECT_TRUE(has_resource_error(invalid_diagnostic));
+    EXPECT_TRUE(has_resource_error(invalid_recommendation));
+    EXPECT_TRUE(has_resource_error(invalid_failure));
 }
 
 TEST(EvidenceRecordParser, BoundsSchemaV1DiagnosticAndFindingCodesAtFourKiB) {
@@ -338,13 +390,16 @@ TEST(EvidenceRecordParser, BoundsSchemaV1DiagnosticAndFindingCodesAtFourKiB) {
     EXPECT_TRUE(valid_unavailable_evidence.has_value());
     EXPECT_TRUE(valid_finding.has_value());
     EXPECT_TRUE(valid_finding_evidence.has_value());
-    EXPECT_TRUE(has_error_at(invalid_warning, "$.discovery_warnings[0].code"));
-    EXPECT_TRUE(has_error_at(invalid_metric, "$.containers[0].memory.unavailable_metrics[0].code"));
-    EXPECT_TRUE(has_error_at(invalid_unavailable_evidence,
-                             "$.containers[0].assessment.unavailable_evidence[0].code"));
-    EXPECT_TRUE(has_error_at(invalid_finding, "$.containers[0].assessment.findings[0].code"));
-    EXPECT_TRUE(has_error_at(invalid_finding_evidence,
-                             "$.containers[0].assessment.findings[0].evidence[0].code"));
+    const auto has_resource_error = [](const auto &result) {
+        return !result.has_value() && result.error().size() == 1U &&
+               result.error().front().code == EvidenceValidationErrorCode::invalid_value &&
+               result.error().front().json_path == "$";
+    };
+    EXPECT_TRUE(has_resource_error(invalid_warning));
+    EXPECT_TRUE(has_resource_error(invalid_metric));
+    EXPECT_TRUE(has_resource_error(invalid_unavailable_evidence));
+    EXPECT_TRUE(has_resource_error(invalid_finding));
+    EXPECT_TRUE(has_resource_error(invalid_finding_evidence));
 }
 
 TEST(EvidenceRecordParser, RejectsMalformedWarningsAndFindingEvidence) {

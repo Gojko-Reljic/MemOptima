@@ -10,6 +10,7 @@
 #include <string>
 #include <system_error>
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -101,6 +102,22 @@ TEST_F(EvidenceInputReaderTest, StopsBeforeAcceptingALineBeyondItsConfiguredLimi
     write_file(input, "abcd\n");
 
     auto reader = EvidenceInputReader::open(input, 3);
+    ASSERT_TRUE(reader.has_value());
+    const auto line = reader->next_line();
+
+    ASSERT_FALSE(line.has_value());
+    EXPECT_EQ(line.error().code, EvidenceInputErrorCode::line_too_long);
+}
+
+TEST_F(EvidenceInputReaderTest, DefaultsToTheSharedPerRecordLimit) {
+    const std::filesystem::path input = path("default-record-limit.jsonl");
+    const int descriptor = ::open(input.c_str(), O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR);
+    ASSERT_NE(descriptor, -1);
+    ASSERT_EQ(
+        ::ftruncate(descriptor, static_cast<off_t>(sampling::kSamplingRecordMaximumBytes) + 1), 0);
+    ASSERT_EQ(::close(descriptor), 0);
+
+    auto reader = EvidenceInputReader::open(input);
     ASSERT_TRUE(reader.has_value());
     const auto line = reader->next_line();
 

@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -15,6 +16,10 @@ namespace {
 
 // Bound interruption latency without replacing the configured sampling cadence.
 constexpr auto kStopCheckInterval = std::chrono::milliseconds{100};
+constexpr std::string_view kOutputSizeLimitDetail =
+    "The output artifact reached its configured size limit.";
+constexpr std::string_view kRecordSizeLimitDetail =
+    "The JSON Lines record exceeds the configured per-record size limit.";
 
 [[nodiscard]] SamplingSessionRunError make_error(SamplingSessionRunErrorCode code,
                                                  std::string detail) {
@@ -91,13 +96,13 @@ write_terminal_and_close(SamplingJsonlWriter &writer, SamplingSessionOutcome out
 
 [[nodiscard]] std::expected<std::string, SamplingSessionRunError>
 make_size_limit_terminal_record(std::uint32_t completed_sample_count,
-                                std::chrono::system_clock::time_point timestamp) {
-    return make_terminal_record(
-        SamplingSessionOutcome::failed, completed_sample_count, timestamp,
-        SamplingSessionFailure{
-            .code = SamplingSessionFailureCode::output_size_limit_reached,
-            .detail = "The output artifact reached its configured size limit.",
-        });
+                                std::chrono::system_clock::time_point timestamp,
+                                std::string_view detail = kOutputSizeLimitDetail) {
+    return make_terminal_record(SamplingSessionOutcome::failed, completed_sample_count, timestamp,
+                                SamplingSessionFailure{
+                                    .code = SamplingSessionFailureCode::output_size_limit_reached,
+                                    .detail = std::string{detail},
+                                });
 }
 
 } // namespace
@@ -127,7 +132,10 @@ run_sampling_session(const SamplingSessionConfiguration &configuration,
 
     // Reserve terminal-record space from the start so every created artifact can explain its
     // outcome.
-    const auto initial_terminal_record = make_size_limit_terminal_record(0, session_started_at);
+    // Reserve enough space for the longer per-record-limit detail as well as the artifact-wide
+    // limit detail, so either terminal record can always be written.
+    const auto initial_terminal_record =
+        make_size_limit_terminal_record(0, session_started_at, kRecordSizeLimitDetail);
     if (!initial_terminal_record.has_value()) {
         return std::unexpected(initial_terminal_record.error());
     }
@@ -182,7 +190,7 @@ run_sampling_session(const SamplingSessionConfiguration &configuration,
 
         // Keep enough capacity for a failed terminal record even when this sample fills the budget.
         const auto size_limit_terminal = make_size_limit_terminal_record(
-            completed_sample_count, dependencies.current_utc_time());
+            completed_sample_count, dependencies.current_utc_time(), kRecordSizeLimitDetail);
         if (!size_limit_terminal.has_value()) {
             return std::unexpected(size_limit_terminal.error());
         }
@@ -197,7 +205,7 @@ run_sampling_session(const SamplingSessionConfiguration &configuration,
                     dependencies.current_utc_time(),
                     SamplingSessionFailure{
                         .code = SamplingSessionFailureCode::output_size_limit_reached,
-                        .detail = "The output artifact reached its configured size limit.",
+                        .detail = write_sample.error().detail,
                     });
             }
             return std::unexpected(map_writer_error(write_sample.error()));

@@ -57,7 +57,7 @@ class Sink final : public detail::EvidenceArtifactRecordSink {
         if (record.type != EvidenceRecordType::sample)
             return {};
         ++samples_;
-        const Json value = Json::parse(record.canonical_json);
+        const Json &value = record.value;
         const auto timestamp =
             detail::parse_canonical_utc_timestamp(value.at("captured_at_utc").get<std::string>());
         for (const auto &container : value.at("containers")) {

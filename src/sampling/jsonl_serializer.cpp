@@ -60,6 +60,8 @@ constexpr std::uint32_t kSchemaVersion = 1;
         return "invalid_container_identifier";
     case DockerContainerScanWarningCode::duplicate_container_identifier:
         return "duplicate_container_identifier";
+    case DockerContainerScanWarningCode::discovery_warnings_truncated:
+        return "discovery_warnings_truncated";
     }
     return "unknown";
 }
@@ -259,7 +261,8 @@ serialize_record(std::chrono::system_clock::time_point timestamp, BuildRecord bu
     }
 
     try {
-        return build_record(*formatted_timestamp).dump();
+        return build_record(*formatted_timestamp)
+            .dump(-1, ' ', false, Json::error_handler_t::replace);
     } catch (const std::exception &exception) {
         return std::unexpected(SamplingJsonlSerializationError{
             .code = SamplingJsonlSerializationErrorCode::json_serialization_failed,

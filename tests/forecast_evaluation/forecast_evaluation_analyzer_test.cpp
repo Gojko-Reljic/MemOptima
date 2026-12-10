@@ -367,6 +367,42 @@ TEST(ForecastEvaluationAnalyzerTest, DeterministicallyBoundsRetainedOrigins) {
     EXPECT_EQ(report->rows[0].origin_count, 165U);
 }
 
+TEST(ForecastEvaluationAnalyzerTest, PreservesDistinctHoldoutsAcrossMultipleOriginDecimations) {
+    ForecastEvaluationAnalyzer analyzer{
+        {{.duration = 1s}, {.duration = 2s}, {.duration = 3s}, {.duration = 2s}}};
+    ASSERT_TRUE(analyzer.begin_session({.requested_interval_ms = 1'000U}).has_value());
+    const auto start = ForecastEvaluationTimePoint{};
+    for (std::uint64_t index{}; index < 600U; ++index) {
+        sample(analyzer, start + 1s * index, index * index);
+    }
+    ASSERT_TRUE(analyzer.end_session({.incomplete = false}).has_value());
+
+    const auto report = analyzer.finish();
+
+    ASSERT_TRUE(report.has_value());
+    ASSERT_EQ(report->rows.size(), 3U);
+    constexpr std::array expected_origin_counts{148U, 147U, 147U};
+    constexpr std::array expected_absolute_errors{20524.222972972973, 20560.0, 20867.0};
+    constexpr std::array expected_persistence_errors{609.0, 1212.0, 1821.0};
+    constexpr std::array expected_signed_errors{-20524.222972972973, -20560.0, -20867.0};
+    constexpr std::array expected_relative_errors{0.019573424313519452, 0.0196075439453125,
+                                                  0.019900321960449219};
+    for (std::size_t index{}; index < report->rows.size(); ++index) {
+        const ForecastEvaluationRow &row = report->rows[index];
+        EXPECT_EQ(row.status, ForecastEvaluationStatus::evaluated);
+        EXPECT_EQ(row.origin_count, expected_origin_counts[index]);
+        ASSERT_TRUE(row.mean_absolute_error_bytes.has_value());
+        ASSERT_TRUE(row.mean_persistence_absolute_error_bytes.has_value());
+        ASSERT_TRUE(row.mean_signed_error_bytes.has_value());
+        ASSERT_TRUE(row.relative_mean_absolute_error.has_value());
+        EXPECT_DOUBLE_EQ(*row.mean_absolute_error_bytes, expected_absolute_errors[index]);
+        EXPECT_DOUBLE_EQ(*row.mean_persistence_absolute_error_bytes,
+                         expected_persistence_errors[index]);
+        EXPECT_DOUBLE_EQ(*row.mean_signed_error_bytes, expected_signed_errors[index]);
+        EXPECT_DOUBLE_EQ(*row.relative_mean_absolute_error, expected_relative_errors[index]);
+    }
+}
+
 TEST(ForecastEvaluationAnalyzerTest, AggregatesRelativeErrorAndSkillPerHorizon) {
     ForecastEvaluationAnalyzer analyzer{{{.duration = 1min}}};
     ASSERT_TRUE(analyzer.begin_session({.requested_interval_ms = 10'000U}).has_value());

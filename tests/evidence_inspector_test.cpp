@@ -402,7 +402,8 @@ TEST(EvidenceInspector, RejectsEventLowerBoundOverflowWhenAddingAResetValue) {
 }
 
 TEST(EvidenceInspector, RejectsMoreThanMaximumDistinctIdentities) {
-    Json containers = Json::array();
+    Json first_sample_containers = Json::array();
+    Json second_sample_containers = Json::array();
     for (std::uint32_t index{}; index < 4097U; ++index) {
         std::string id(64, '0');
         std::uint32_t encoded = index;
@@ -411,11 +412,18 @@ TEST(EvidenceInspector, RejectsMoreThanMaximumDistinctIdentities) {
             id[63U - position] = hexadecimal[encoded & 0xFU];
             encoded >>= 4U;
         }
-        containers.push_back(
-            container(std::move(id), "/docker/" + std::to_string(index), 1, 0, 0, 0, 0));
+        Json observation =
+            container(std::move(id), "/docker/" + std::to_string(index), 1, 0, 0, 0, 0);
+        if (index < 4096U) {
+            first_sample_containers.push_back(std::move(observation));
+        } else {
+            second_sample_containers.push_back(std::move(observation));
+        }
     }
     const auto path = write_artifact(
-        "identity-limit", {sample(1, "2026-11-13T12:00:00.000Z", std::move(containers))});
+        "identity-limit",
+        {sample(1, "2026-11-13T12:00:00.000Z", std::move(first_sample_containers)),
+         sample(2, "2026-11-13T12:00:01.000Z", std::move(second_sample_containers))});
 
     const auto inspected = inspect_evidence_artifact(path);
 

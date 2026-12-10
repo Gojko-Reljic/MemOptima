@@ -35,39 +35,9 @@ struct ContainerFrame {
     std::unordered_set<std::string> keys;
     std::optional<std::string> pending_key;
     std::size_t next_array_index{};
+    std::size_t member_count{};
+    std::optional<std::size_t> maximum_array_items;
 };
-
-[[nodiscard]] bool exceeds_maximum_nesting_depth(const std::string_view text) {
-    std::size_t depth = 0U;
-    bool inside_string = false;
-    bool escaped = false;
-
-    for (const char character : text) {
-        if (inside_string) {
-            if (escaped) {
-                escaped = false;
-            } else if (character == '\\') {
-                escaped = true;
-            } else if (character == '"') {
-                inside_string = false;
-            }
-            continue;
-        }
-
-        if (character == '"') {
-            inside_string = true;
-        } else if (character == '{' || character == '[') {
-            ++depth;
-            if (depth > kStrictJsonMaximumNestingDepth) {
-                return true;
-            }
-        } else if ((character == '}' || character == ']') && depth > 0U) {
-            --depth;
-        }
-    }
-
-    return false;
-}
 
 [[nodiscard]] bool is_simple_path_key(const std::string_view key) {
     if (key.empty()) {
@@ -146,12 +116,6 @@ void consume_value(std::vector<ContainerFrame> &frames, ContainerFrame &child) {
     parent.pending_key.reset();
 }
 
-void consume_scalar_value(std::vector<ContainerFrame> &frames) {
-    ContainerFrame ignored{};
-    ignored.kind = ContainerKind::array;
-    consume_value(frames, ignored);
-}
-
 [[nodiscard]] std::string object_path(const std::vector<ContainerFrame> &frames) {
     std::string path{"$"};
     for (const auto &frame : frames) {
@@ -169,6 +133,146 @@ void consume_scalar_value(std::vector<ContainerFrame> &frames) {
     return path;
 }
 
+[[nodiscard]] std::optional<std::size_t>
+maximum_array_items_for_member(std::string_view member, const StrictJsonResourceLimits &limits) {
+    if (member == "containers")
+        return limits.maximum_containers;
+    if (member == "discovery_warnings")
+        return limits.maximum_discovery_warnings;
+    if (member == "unavailable_metrics")
+        return limits.maximum_unavailable_metrics;
+    if (member == "unavailable_evidence")
+        return limits.maximum_unavailable_evidence;
+    if (member == "findings")
+        return limits.maximum_findings;
+    if (member == "evidence")
+        return limits.maximum_finding_evidence;
+    return std::nullopt;
+}
+
+class StrictJsonSax final : public nlohmann::json_sax<Json> {
+  public:
+    explicit StrictJsonSax(const StrictJsonResourceLimits &limits) : limits_{limits} {}
+
+    [[nodiscard]] const std::optional<StrictJsonError> &error() const noexcept { return error_; }
+    [[nodiscard]] const std::optional<StrictJsonDuplicateKey> &duplicate() const noexcept {
+        return duplicate_;
+    }
+
+    bool null() override { return scalar(); }
+    bool boolean([[maybe_unused]] bool value) override { return scalar(); }
+    bool number_integer([[maybe_unused]] number_integer_t value) override { return scalar(); }
+    bool number_unsigned([[maybe_unused]] number_unsigned_t value) override { return scalar(); }
+    bool number_float([[maybe_unused]] number_float_t value,
+                      [[maybe_unused]] const string_t &text) override {
+        return scalar();
+    }
+    bool binary([[maybe_unused]] binary_t &value) override { return scalar(); }
+    bool string(string_t &value) override {
+        if (limits_.maximum_decoded_string_bytes.has_value() &&
+            value.size() > *limits_.maximum_decoded_string_bytes)
+            return fail("A decoded JSON string exceeds the configured limit.");
+        return scalar();
+    }
+
+    bool start_object([[maybe_unused]] std::size_t elements) override {
+        if (!node())
+            return false;
+        ContainerFrame object{};
+        object.kind = ContainerKind::object;
+        if (!consume(object))
+            return false;
+        if (frames_.size() == kStrictJsonMaximumNestingDepth)
+            return fail_depth();
+        frames_.push_back(std::move(object));
+        return true;
+    }
+    bool key(string_t &value) override {
+        if (!node())
+            return false;
+        if (limits_.maximum_key_bytes.has_value() && value.size() > *limits_.maximum_key_bytes)
+            return fail("A decoded JSON member key exceeds the configured limit.");
+        if (frames_.empty() || frames_.back().kind != ContainerKind::object)
+            return true;
+        ContainerFrame &object = frames_.back();
+        if (limits_.maximum_object_members.has_value() &&
+            object.member_count == *limits_.maximum_object_members)
+            return fail("A JSON object exceeds the configured member limit.");
+        ++object.member_count;
+        std::string key{value};
+        if (!object.keys.insert(key).second && !duplicate_.has_value())
+            duplicate_ = StrictJsonDuplicateKey{.object_path = object_path(frames_), .key = key};
+        object.pending_key = std::move(key);
+        return true;
+    }
+    bool end_object() override { return end_container(); }
+    bool start_array([[maybe_unused]] std::size_t elements) override {
+        if (!node())
+            return false;
+        ContainerFrame array{};
+        array.kind = ContainerKind::array;
+        if (!consume(array))
+            return false;
+        array.maximum_array_items = maximum_array_items_for_member(array.parent_member, limits_);
+        if (frames_.size() == kStrictJsonMaximumNestingDepth)
+            return fail_depth();
+        frames_.push_back(std::move(array));
+        return true;
+    }
+    bool end_array() override { return end_container(); }
+    bool parse_error([[maybe_unused]] std::size_t position,
+                     [[maybe_unused]] const std::string &last_token,
+                     [[maybe_unused]] const nlohmann::detail::exception &exception) override {
+        if (!error_.has_value())
+            error_ = StrictJsonInvalidJson{};
+        return false;
+    }
+
+  private:
+    bool node() {
+        if (limits_.maximum_nodes.has_value() && node_count == *limits_.maximum_nodes)
+            return fail("The JSON value exceeds the configured node limit.");
+        ++node_count;
+        return true;
+    }
+    bool consume(ContainerFrame &child) {
+        if (!frames_.empty() && frames_.back().kind == ContainerKind::array) {
+            const ContainerFrame &array = frames_.back();
+            if (array.maximum_array_items.has_value() &&
+                array.next_array_index == *array.maximum_array_items)
+                return fail("A JSON array exceeds the configured item limit.");
+        }
+        consume_value(frames_, child);
+        return true;
+    }
+    bool scalar() {
+        if (!node())
+            return false;
+        ContainerFrame value{};
+        value.kind = ContainerKind::array;
+        return consume(value);
+    }
+    bool end_container() {
+        if (!frames_.empty())
+            frames_.pop_back();
+        return true;
+    }
+    bool fail(std::string detail) {
+        error_ = StrictJsonResourceLimitExceeded{.detail = std::move(detail)};
+        return false;
+    }
+    bool fail_depth() {
+        error_ = StrictJsonNestingTooDeep{};
+        return false;
+    }
+
+    const StrictJsonResourceLimits &limits_;
+    std::vector<ContainerFrame> frames_;
+    std::optional<StrictJsonDuplicateKey> duplicate_;
+    std::optional<StrictJsonError> error_;
+    std::size_t node_count{};
+};
+
 } // namespace
 
 std::string append_json_member(const std::string_view object_path, const std::string_view key) {
@@ -176,66 +280,23 @@ std::string append_json_member(const std::string_view object_path, const std::st
 }
 
 std::expected<Json, StrictJsonError> parse_strict_json(const std::string_view text) {
-    if (exceeds_maximum_nesting_depth(text)) {
-        return std::unexpected(StrictJsonError{StrictJsonNestingTooDeep{}});
-    }
+    return parse_strict_json(text, {});
+}
 
-    std::vector<ContainerFrame> frames;
-    std::optional<StrictJsonDuplicateKey> duplicate;
-
-    const Json::parser_callback_t callback = [&frames, &duplicate]([[maybe_unused]] const int depth,
-                                                                   const Json::parse_event_t event,
-                                                                   Json &parsed) {
-        switch (event) {
-        case Json::parse_event_t::object_start: {
-            ContainerFrame object{};
-            object.kind = ContainerKind::object;
-            consume_value(frames, object);
-            frames.push_back(std::move(object));
-            break;
-        }
-        case Json::parse_event_t::array_start: {
-            ContainerFrame array{};
-            array.kind = ContainerKind::array;
-            consume_value(frames, array);
-            frames.push_back(std::move(array));
-            break;
-        }
-        case Json::parse_event_t::key: {
-            if (frames.empty() || frames.back().kind != ContainerKind::object) {
-                break;
-            }
-
-            std::string key = parsed.get<std::string>();
-            ContainerFrame &object = frames.back();
-            if (!object.keys.insert(key).second && !duplicate.has_value()) {
-                duplicate = StrictJsonDuplicateKey{.object_path = object_path(frames), .key = key};
-            }
-            object.pending_key = std::move(key);
-            break;
-        }
-        case Json::parse_event_t::value:
-            consume_scalar_value(frames);
-            break;
-        case Json::parse_event_t::object_end:
-        case Json::parse_event_t::array_end:
-            if (!frames.empty()) {
-                frames.pop_back();
-            }
-            break;
-        }
-
-        return true;
-    };
-
-    Json parsed = Json::parse(text, callback, false);
-    if (parsed.is_discarded()) {
+std::expected<Json, StrictJsonError> parse_strict_json(const std::string_view text,
+                                                       const StrictJsonResourceLimits &limits) {
+    StrictJsonSax sax{limits};
+    if (!Json::sax_parse(text.begin(), text.end(), &sax)) {
+        if (sax.error().has_value())
+            return std::unexpected(*sax.error());
         return std::unexpected(StrictJsonError{StrictJsonInvalidJson{}});
     }
-    if (duplicate.has_value()) {
-        return std::unexpected(StrictJsonError{std::move(*duplicate)});
-    }
+    if (sax.duplicate().has_value())
+        return std::unexpected(StrictJsonError{*sax.duplicate()});
 
+    Json parsed = Json::parse(text, nullptr, false);
+    if (parsed.is_discarded())
+        return std::unexpected(StrictJsonError{StrictJsonInvalidJson{}});
     return parsed;
 }
 

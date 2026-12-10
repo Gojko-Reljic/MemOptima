@@ -1,17 +1,14 @@
 #include "evidence_artifact_reader.hpp"
 #include "evidence_input_reader_internal.hpp"
+#include "evidence_record_parser_internal.hpp"
 
 #include <memoptima/evidence_input_reader.hpp>
-
-#include <nlohmann/json.hpp>
 
 #include <string>
 #include <vector>
 
 namespace memoptima::detail {
 namespace {
-
-using Json = nlohmann::ordered_json;
 
 constexpr std::size_t kMaximumValidationErrors = 20;
 
@@ -84,7 +81,7 @@ traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink) {
         }
         ++line_number;
 
-        const auto parsed = parse_evidence_record(**line, line_number);
+        const auto parsed = parse_validated_evidence_record(**line, line_number);
         if (!parsed.has_value()) {
             // Bound diagnostics so one malformed artifact cannot create unbounded error output.
             for (const auto &validation_error : parsed.error()) {
@@ -110,9 +107,9 @@ traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink) {
             return error("Line " + std::to_string(line_number) + ": invalid record order.");
         }
 
-        // Sinks receive only canonical JSON that the closed-schema validator has already accepted;
-        // they never parse an untrusted raw line themselves.
-        const Json value = Json::parse(parsed->canonical_json);
+        // The closed-schema validator has already accepted this DOM, so traversal and sinks do
+        // not parse an untrusted raw line or its canonical serialization again.
+        const auto &value = parsed->value;
         if (parsed->type == EvidenceRecordType::session_start) {
             saw_start = true;
             requested_sample_count = value.at("requested_sample_count").get<std::uint32_t>();
@@ -145,7 +142,7 @@ traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink) {
         const auto consumed = sink.consume(EvidenceArtifactRecord{
             .line_number = line_number,
             .type = parsed->type,
-            .canonical_json = parsed->canonical_json,
+            .value = value,
         });
         if (!consumed.has_value()) {
             return std::unexpected(consumed.error());
@@ -176,7 +173,7 @@ traverse_evidence_artifact_beneath(const std::filesystem::path &root,
                                    const std::filesystem::path &relative_path,
                                    EvidenceArtifactRecordSink &sink) {
     auto input =
-        open_evidence_input_beneath(root, relative_path, sampling::kSamplingOutputMaximumBytes,
+        open_evidence_input_beneath(root, relative_path, sampling::kSamplingRecordMaximumBytes,
                                     sampling::kSamplingOutputMaximumBytes);
     if (!input.has_value()) {
         return error(input.error().detail);

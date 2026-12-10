@@ -1,9 +1,11 @@
+#include <memoptima/sampling/output_contract.hpp>
 #include <memoptima/sampling/session_runner.hpp>
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -47,6 +49,39 @@ class SamplingSessionRunnerTest : public testing::Test {
 
 [[nodiscard]] DockerContainerScanResult empty_scan_result() {
     return {.containers = {}, .skipped_container_count = 0, .warnings = {}};
+}
+
+[[nodiscard]] DockerContainerScanResult oversized_scan_result() {
+    const auto parsed_id = DockerContainerId::parse(std::string(64, 'a'));
+    EXPECT_TRUE(parsed_id.has_value());
+
+    return {
+        .containers = {{
+            .container_id = *parsed_id,
+            .cgroup_path =
+                std::string(static_cast<std::size_t>(kSamplingRecordMaximumBytes) + 1U, 'x'),
+            .memory =
+                {
+                    .current_memory = CgroupByteMetric{1},
+                    .limits = CgroupMemoryLimits{.high = CgroupMemoryLimitMetric{2},
+                                                 .maximum = CgroupMemoryLimitMetric{3}},
+                    .events = CgroupMemoryEvents{.high = CgroupEventMetric{0},
+                                                 .maximum = CgroupEventMetric{0},
+                                                 .oom = CgroupEventMetric{0},
+                                                 .oom_kill = CgroupEventMetric{0}},
+                    .composition = CgroupMemoryComposition{.anonymous = CgroupByteMetric{1},
+                                                           .file_backed = CgroupByteMetric{0}},
+                    .current_swap = CgroupByteMetric{0},
+                    .pressure =
+                        CgroupMemoryPressure{
+                            .some = CgroupMetric<CgroupPressureLine>{CgroupPressureLine{}},
+                            .full = CgroupMetric<CgroupPressureLine>{CgroupPressureLine{}},
+                        },
+                },
+        }},
+        .skipped_container_count = 0,
+        .warnings = {},
+    };
 }
 
 [[nodiscard]] SamplingSessionConfiguration configuration(const std::filesystem::path &output,
@@ -172,6 +207,39 @@ TEST_F(SamplingSessionRunnerTest, PerformsPreflightBeforeCreatingAnArtifact) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, SamplingSessionRunErrorCode::preflight_failed);
     EXPECT_FALSE(std::filesystem::exists(output));
+}
+
+TEST_F(SamplingSessionRunnerTest, WritesFailedTerminalRecordWhenSampleExceedsPerRecordLimit) {
+    const auto timestamp = std::chrono::system_clock::time_point{};
+    const SamplingSessionDependencies dependencies{
+        .preflight = [] { return std::expected<void, std::string>{}; },
+        .scan_containers = [] { return oversized_scan_result(); },
+        .current_utc_time = [&] { return timestamp; },
+        .current_steady_time = [] { return std::chrono::steady_clock::time_point{}; },
+        .sleep_for = [](std::chrono::milliseconds) {},
+        .stop_requested = [] { return false; },
+    };
+
+    const auto result = run_sampling_session(
+        configuration(output_path(), 1, std::chrono::milliseconds{100}), dependencies);
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, SamplingSessionOutcome::failed);
+    EXPECT_EQ(result->completed_sample_count, 0U);
+    ASSERT_TRUE(result->failure.has_value());
+    EXPECT_EQ(result->failure->code, SamplingSessionFailureCode::output_size_limit_reached);
+    EXPECT_EQ(result->failure->detail,
+              "The JSON Lines record exceeds the configured per-record size limit.");
+
+    const std::vector<Json> records = read_records(output_path());
+    ASSERT_EQ(records.size(), 2U);
+    EXPECT_EQ(records.at(0).at("record_type"), "session_start");
+    EXPECT_EQ(records.at(1).at("record_type"), "session_end");
+    EXPECT_EQ(records.at(1).at("outcome"), "failed");
+    EXPECT_EQ(records.at(1).at("completed_sample_count"), 0);
+    EXPECT_EQ(records.at(1).at("failure").at("code"), "output_size_limit_reached");
+    EXPECT_EQ(records.at(1).at("failure").at("detail"),
+              "The JSON Lines record exceeds the configured per-record size limit.");
 }
 
 } // namespace

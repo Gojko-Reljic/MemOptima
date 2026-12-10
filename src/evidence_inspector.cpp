@@ -77,7 +77,7 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
 
     std::expected<void, detail::EvidenceArtifactTraversalError>
     consume(const detail::EvidenceArtifactRecord &record) override {
-        const Json value = Json::parse(record.canonical_json);
+        const Json &value = record.value;
         if (record.type == EvidenceRecordType::session_start) {
             summary_.application_version = value.at("application_version").get<std::string>();
             summary_.requested_sample_count =

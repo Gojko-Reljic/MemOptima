@@ -1,5 +1,7 @@
 #include "linux/cgroup_v2/cgroup_memory_reader_impl.hpp"
 
+#include <memoptima/sampling/output_contract.hpp>
+
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -66,6 +68,20 @@ TEST_F(CgroupMemoryReaderTest, PreservesOtherMetricsWhenOneFileIsUnavailable) {
     EXPECT_TRUE(snapshot.current_memory.has_value());
     ASSERT_FALSE(snapshot.current_swap.has_value());
     EXPECT_EQ(snapshot.current_swap.error().code, CgroupMetricReadErrorCode::file_open_failed);
+}
+
+TEST_F(CgroupMemoryReaderTest, MarksAnOversizedMetricFileUnavailableWithoutParsingIt) {
+    write_valid_files();
+    write_file(
+        {.name = "memory.current",
+         .contents = std::string(sampling::kSamplingMaximumCgroupMetricFileBytes + 1U, '1')});
+
+    const CgroupMemorySnapshot snapshot = read_cgroup_memory_snapshot_from_root(root_, "container");
+
+    ASSERT_FALSE(snapshot.current_memory.has_value());
+    EXPECT_EQ(snapshot.current_memory.error().code, CgroupMetricReadErrorCode::file_read_failed);
+    EXPECT_NE(snapshot.current_memory.error().detail.find("16384-byte limit"), std::string::npos);
+    EXPECT_TRUE(snapshot.limits.high.has_value());
 }
 
 TEST_F(CgroupMemoryReaderTest, RejectsUnsafeRelativePathsWithoutReadingFiles) {

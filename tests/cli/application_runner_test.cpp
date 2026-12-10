@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <new>
 #include <sstream>
 #include <streambuf>
 #include <string>
@@ -91,6 +92,18 @@ class ApplicationRunnerTest : public testing::Test {
 
     std::filesystem::path directory_;
 };
+
+int throwing_application_entrypoint(int, char *[]) { throw std::bad_alloc{}; }
+
+TEST(ApplicationRunner, ReportsAllocationExhaustionAsARuntimeError) {
+    std::ostringstream standard_error;
+    const ScopedStandardStreamBuffers redirected{std::cout.rdbuf(), standard_error.rdbuf()};
+
+    EXPECT_EQ(
+        run_application_with_runtime_error_boundary(0, nullptr, throwing_application_entrypoint),
+        1);
+    EXPECT_EQ(standard_error.str(), "Error: insufficient memory to complete the operation.\n");
+}
 
 TEST_F(ApplicationRunnerTest, ReportsAStandardOutputFailureForTrendAnalysis) {
     const auto manifest = write_empty_trend_manifest();

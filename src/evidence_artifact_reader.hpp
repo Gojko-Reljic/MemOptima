@@ -8,12 +8,15 @@
 #include <filesystem>
 #include <string>
 
+#include <nlohmann/json.hpp>
+
 namespace memoptima::detail {
 
 struct EvidenceArtifactRecord {
     std::uint64_t line_number;
     EvidenceRecordType type;
-    std::string canonical_json;
+    // This reference is valid only for the duration of EvidenceArtifactRecordSink::consume.
+    const nlohmann::ordered_json &value;
 };
 
 struct EvidenceArtifactTraversalResult {

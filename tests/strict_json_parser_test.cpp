@@ -108,5 +108,53 @@ TEST(StrictJsonParser, GivesNestingLimitPrecedenceOverInvalidJson) {
     EXPECT_TRUE(std::holds_alternative<StrictJsonNestingTooDeep>(parsed.error()));
 }
 
+TEST(StrictJsonParser, RejectsValuesBeyondConfiguredNodeLimit) {
+    StrictJsonResourceLimits limits;
+    limits.maximum_nodes = 1U;
+    const auto parsed = parse_strict_json("[0]", limits);
+
+    ASSERT_FALSE(parsed.has_value());
+    EXPECT_TRUE(std::holds_alternative<StrictJsonResourceLimitExceeded>(parsed.error()));
+}
+
+TEST(StrictJsonParser, RejectsObjectMembersBeyondConfiguredLimit) {
+    StrictJsonResourceLimits limits;
+    limits.maximum_object_members = 1U;
+    const auto parsed = parse_strict_json(R"({"first":0,"second":0})", limits);
+
+    ASSERT_FALSE(parsed.has_value());
+    EXPECT_TRUE(std::holds_alternative<StrictJsonResourceLimitExceeded>(parsed.error()));
+}
+
+TEST(StrictJsonParser, RejectsDecodedStringsAndKeysBeyondConfiguredLimits) {
+    StrictJsonResourceLimits string_limits;
+    string_limits.maximum_decoded_string_bytes = 1U;
+    StrictJsonResourceLimits key_limits;
+    key_limits.maximum_key_bytes = 1U;
+
+    const auto long_string = parse_strict_json(R"({"key":"ab"})", string_limits);
+    const auto long_key = parse_strict_json(R"({"ab":0})", key_limits);
+
+    ASSERT_FALSE(long_string.has_value());
+    ASSERT_FALSE(long_key.has_value());
+    EXPECT_TRUE(std::holds_alternative<StrictJsonResourceLimitExceeded>(long_string.error()));
+    EXPECT_TRUE(std::holds_alternative<StrictJsonResourceLimitExceeded>(long_key.error()));
+}
+
+TEST(StrictJsonParser, RejectsNamedArraysBeyondConfiguredLimit) {
+    StrictJsonResourceLimits limits;
+    limits.maximum_containers = 1U;
+    const auto parsed = parse_strict_json(R"({"containers":[0,0]})", limits);
+
+    ASSERT_FALSE(parsed.has_value());
+    EXPECT_TRUE(std::holds_alternative<StrictJsonResourceLimitExceeded>(parsed.error()));
+}
+
+TEST(StrictJsonParser, AppliesNoResourceLimitsByDefault) {
+    const auto parsed = parse_strict_json(R"({"first":0,"second":0})");
+
+    EXPECT_TRUE(parsed.has_value());
+}
+
 } // namespace
 } // namespace memoptima::detail

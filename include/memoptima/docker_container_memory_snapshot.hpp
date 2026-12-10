@@ -48,6 +48,7 @@ enum class DockerContainerScanWarningCode {
     cgroup_directory_read_failed,
     invalid_container_identifier,
     duplicate_container_identifier,
+    discovery_warnings_truncated,
 };
 
 struct DockerContainerScanWarning {
