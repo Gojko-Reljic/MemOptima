@@ -137,7 +137,6 @@ class ForecastEvaluationAnalyzer {
         ForecastEvaluationTimePoint captured_at{};
         std::uint64_t current_memory_bytes{};
         forecast::MemoryCurrentForecast model = forecast::fit_memory_current_forecast({});
-        std::vector<std::optional<Holdout>> holdouts;
     };
     struct ObservedRange {
         ForecastEvaluationTimePoint first;
@@ -154,6 +153,7 @@ class ForecastEvaluationAnalyzer {
         bool contains_incomplete_session{};
         bool observed_in_session{};
         std::vector<Origin> origins;
+        std::vector<std::optional<Holdout>> holdouts;
     };
     struct UnavailableEpoch {
         std::optional<std::uint32_t> pending_row_index;
@@ -162,7 +162,12 @@ class ForecastEvaluationAnalyzer {
     void append_observation(Epoch &epoch, std::uint64_t current_memory_bytes);
     void update_holdouts(Epoch &epoch, std::uint64_t current_memory_bytes);
     void retain_origin_if_eligible(Epoch &epoch, std::uint64_t current_memory_bytes);
-    void decimate_origins(Epoch &epoch);
+    void compact_origins(Epoch &epoch);
+    void reserve_origin_slots(Epoch &epoch, std::size_t required_origin_count);
+    [[nodiscard]] std::optional<Holdout> &holdout_slot(Epoch &epoch, std::size_t origin_index,
+                                                       std::size_t horizon_index);
+    [[nodiscard]] const std::optional<Holdout> &
+    holdout_slot(const Epoch &epoch, std::size_t origin_index, std::size_t horizon_index) const;
     void close_epoch(Epoch &&epoch,
                      std::optional<ForecastEvaluationClosureReason> closure_reason = std::nullopt);
     void close_unavailable_epoch(const ContainerIdentity &identity, const UnavailableEpoch &epoch);

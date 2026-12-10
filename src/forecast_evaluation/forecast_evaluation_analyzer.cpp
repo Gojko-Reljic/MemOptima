@@ -150,7 +150,8 @@ void ForecastEvaluationAnalyzer::start_epoch(const ContainerIdentity &identity,
                 .decimation_stride = 1U,
                 .contains_incomplete_session = false,
                 .observed_in_session = false,
-                .origins = {}};
+                .origins = {},
+                .holdouts = {}};
     ++next->second;
     append_observation(epoch, current_memory_bytes);
     active_epochs_.emplace(epoch.identity, std::move(epoch));
@@ -164,7 +165,8 @@ void ForecastEvaluationAnalyzer::append_observation(Epoch &epoch,
 }
 
 void ForecastEvaluationAnalyzer::update_holdouts(Epoch &epoch, std::uint64_t current_memory_bytes) {
-    for (auto &origin : epoch.origins) {
+    for (std::size_t origin_index{}; origin_index < epoch.origins.size(); ++origin_index) {
+        Origin &origin = epoch.origins[origin_index];
         const auto actual_elapsed = elapsed(origin.captured_at, sample_time_);
         if (actual_elapsed <= std::chrono::milliseconds::zero()) {
             continue;
@@ -181,7 +183,7 @@ void ForecastEvaluationAnalyzer::update_holdouts(Epoch &epoch, std::uint64_t cur
             }
             const Holdout candidate{.captured_at = sample_time_,
                                     .actual_memory_bytes = current_memory_bytes};
-            std::optional<Holdout> &holdout = origin.holdouts[index];
+            std::optional<Holdout> &holdout = holdout_slot(epoch, origin_index, index);
             if (!holdout) {
                 holdout = candidate;
                 continue;
@@ -199,13 +201,55 @@ void ForecastEvaluationAnalyzer::update_holdouts(Epoch &epoch, std::uint64_t cur
     }
 }
 
-void ForecastEvaluationAnalyzer::decimate_origins(Epoch &epoch) {
-    while (epoch.origins.size() > kMaximumOriginsPerEpoch) {
-        epoch.decimation_stride *= 2U;
-        std::erase_if(epoch.origins, [&epoch](const Origin &origin) {
-            return origin.candidate_index % epoch.decimation_stride != 0U;
-        });
+void ForecastEvaluationAnalyzer::compact_origins(Epoch &epoch) {
+    const std::uint64_t next_stride = epoch.decimation_stride * 2U;
+    std::size_t retained_count{};
+    for (std::size_t origin_index{}; origin_index < epoch.origins.size(); ++origin_index) {
+        if (epoch.origins[origin_index].candidate_index % next_stride != 0U) {
+            continue;
+        }
+        if (retained_count != origin_index) {
+            epoch.origins[retained_count] = epoch.origins[origin_index];
+            for (std::size_t horizon_index{}; horizon_index < horizons_.size(); ++horizon_index) {
+                holdout_slot(epoch, retained_count, horizon_index) =
+                    holdout_slot(epoch, origin_index, horizon_index);
+            }
+        }
+        ++retained_count;
     }
+    epoch.origins.resize(retained_count);
+    epoch.holdouts.resize(retained_count * horizons_.size());
+    epoch.decimation_stride = next_stride;
+}
+
+void ForecastEvaluationAnalyzer::reserve_origin_slots(Epoch &epoch,
+                                                      std::size_t required_origin_count) {
+    if (required_origin_count > kMaximumOriginsPerEpoch) {
+        throw std::length_error("The forecast evaluation origin limit was reached.");
+    }
+    if (epoch.origins.capacity() >= required_origin_count &&
+        epoch.holdouts.capacity() >= required_origin_count * horizons_.size()) {
+        return;
+    }
+
+    const std::size_t current_capacity =
+        std::max(epoch.origins.capacity(), epoch.holdouts.capacity() / horizons_.size());
+    const std::size_t capacity =
+        std::min(kMaximumOriginsPerEpoch, std::max(required_origin_count, current_capacity * 2U));
+    epoch.origins.reserve(capacity);
+    epoch.holdouts.reserve(capacity * horizons_.size());
+}
+
+std::optional<ForecastEvaluationAnalyzer::Holdout> &
+ForecastEvaluationAnalyzer::holdout_slot(Epoch &epoch, const std::size_t origin_index,
+                                         const std::size_t horizon_index) {
+    return epoch.holdouts[origin_index * horizons_.size() + horizon_index];
+}
+
+const std::optional<ForecastEvaluationAnalyzer::Holdout> &
+ForecastEvaluationAnalyzer::holdout_slot(const Epoch &epoch, const std::size_t origin_index,
+                                         const std::size_t horizon_index) const {
+    return epoch.holdouts[origin_index * horizons_.size() + horizon_index];
 }
 
 void ForecastEvaluationAnalyzer::retain_origin_if_eligible(Epoch &epoch,
@@ -218,12 +262,18 @@ void ForecastEvaluationAnalyzer::retain_origin_if_eligible(Epoch &epoch,
     if (candidate_index % epoch.decimation_stride != 0U) {
         return;
     }
+    if (epoch.origins.size() == kMaximumOriginsPerEpoch) {
+        compact_origins(epoch);
+        if (candidate_index % epoch.decimation_stride != 0U) {
+            return;
+        }
+    }
+    reserve_origin_slots(epoch, epoch.origins.size() + 1U);
     epoch.origins.push_back({.candidate_index = candidate_index,
                              .captured_at = sample_time_,
                              .current_memory_bytes = current_memory_bytes,
-                             .model = epoch.history.finish(),
-                             .holdouts = std::vector<std::optional<Holdout>>(horizons_.size())});
-    decimate_origins(epoch);
+                             .model = epoch.history.finish()});
+    epoch.holdouts.resize(epoch.origins.size() * horizons_.size());
 }
 
 void ForecastEvaluationAnalyzer::append_epoch_rows(
@@ -278,8 +328,9 @@ void ForecastEvaluationAnalyzer::append_epoch_rows(
         long double signed_error{};
         long double relative_denominator{};
         bool numeric_failure{};
-        for (const auto &origin : epoch.origins) {
-            const std::optional<Holdout> &holdout = origin.holdouts[index];
+        for (std::size_t origin_index{}; origin_index < epoch.origins.size(); ++origin_index) {
+            const Origin &origin = epoch.origins[origin_index];
+            const std::optional<Holdout> &holdout = holdout_slot(epoch, origin_index, index);
             if (!holdout) {
                 continue;
             }
