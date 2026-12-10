@@ -4,6 +4,7 @@
 #include <memoptima/trends/evidence_session_catalog.hpp>
 
 #include "evidence_artifact_path.hpp"
+#include "forecast_evaluation/forecast_evaluation_replay.hpp"
 
 #include <algorithm>
 #include <map>
@@ -88,7 +89,10 @@ class ReplaySink final : public evidence::ArtifactSink {
                 .container_id = container.container_id,
                 .cgroup_path = container.cgroup_path,
             };
-            update_window(trend_identity, sample.captured_at_utc);
+            const auto window = update_window(trend_identity, sample.captured_at_utc);
+            if (!window.has_value()) {
+                return window;
+            }
             const auto observed = forward(
                 analyzer_.observe({.identity = {.container_id = container.container_id,
                                                 .cgroup_path = container.cgroup_path},
@@ -119,8 +123,15 @@ class ReplaySink final : public evidence::ArtifactSink {
     }
 
   private:
-    void update_window(const trends::TrendContainerIdentity &identity,
-                       const std::string &captured_at_utc) {
+    std::expected<void, evidence::ArtifactTraversalError>
+    update_window(const trends::TrendContainerIdentity &identity,
+                  const std::string &captured_at_utc) {
+        if (!windows_.contains(identity) &&
+            windows_.size() >= trends::kTrendEvidenceCatalogMaximumContainerWindows) {
+            return std::unexpected(evidence::ArtifactTraversalError{
+                .detail = "The replayed artifact exceeds the configured container-window limit.",
+            });
+        }
         auto [position, inserted] = windows_.try_emplace(
             identity,
             trends::TrendContainerObservationWindow{.identity = identity,
@@ -132,6 +143,7 @@ class ReplaySink final : public evidence::ArtifactSink {
             position->second.maximum_captured_at_utc =
                 std::max(position->second.maximum_captured_at_utc, captured_at_utc);
         }
+        return {};
     }
 
     std::expected<void, evidence::ArtifactTraversalError>
@@ -149,9 +161,14 @@ class ReplaySink final : public evidence::ArtifactSink {
     std::optional<ForecastEvaluationAnalyzerError> analyzer_error_;
 };
 
-[[nodiscard]] std::expected<void, ForecastEvaluationError>
-replay_session(const std::filesystem::path &manifest_directory,
-               const trends::TrendEvidenceSession &session, ForecastEvaluationAnalyzer &analyzer) {
+} // namespace
+
+namespace detail {
+
+std::expected<void, ForecastEvaluationError>
+replay_forecast_evidence_session(const std::filesystem::path &manifest_directory,
+                                 const trends::TrendEvidenceSession &session,
+                                 ForecastEvaluationAnalyzer &analyzer) {
     const auto relative_path =
         evidence::detail::relative_artifact_path(manifest_directory, session.artifact_path);
     if (!relative_path.has_value()) {
@@ -183,7 +200,7 @@ replay_session(const std::filesystem::path &manifest_directory,
     return {};
 }
 
-} // namespace
+} // namespace detail
 
 std::expected<ForecastEvaluationReport, ForecastEvaluationError>
 evaluate_forecast_manifest(const trends::TrendManifest &manifest) {
@@ -195,7 +212,8 @@ evaluate_forecast_manifest(const trends::TrendManifest &manifest) {
 
     ForecastEvaluationAnalyzer analyzer;
     for (const auto &session : catalog->sessions) {
-        const auto replayed = replay_session(manifest.directory, session, analyzer);
+        const auto replayed =
+            detail::replay_forecast_evidence_session(manifest.directory, session, analyzer);
         if (!replayed.has_value()) {
             return std::unexpected(replayed.error());
         }
