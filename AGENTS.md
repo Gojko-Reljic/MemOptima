@@ -39,9 +39,15 @@
 ## Review
 
 - Every GitHub pull request requires an independent review and owner approval before merging.
+- When the owner is the sole available maintainer and an independent reviewer is unavailable, the
+  owner may use a documented solo-maintainer exception. The pull request must record why an
+  independent review was unavailable, the owner review performed, and the green quality and
+  CodeQL evidence. The owner must explicitly approve the exception before merging. This exception
+  does not apply when an independent reviewer is available.
 - Every GitHub pull request requires green quality checks and an applicable CodeQL code-scanning
   result before owner approval and merging.
 - Automated review services, including CodeRabbit, should be requested when available, but they
   are supplementary evidence and must not be the sole or mandatory merge gate. If an automated
   service is unavailable or quota-limited, the pull request records that fact and proceeds only
-  after the required independent review, quality checks, and CodeQL result are complete.
+  after the required independent review or documented solo-maintainer exception, quality checks,
+  and CodeQL result are complete.
