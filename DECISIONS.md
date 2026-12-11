@@ -1800,6 +1800,57 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   compatibility to release-by-release judgment (rejected because it repeats the v0.11.1
   ambiguity).
 
+## ADR-070: Consolidate typed evidence access and container identity
+
+- **Status:** Approved
+- **Decision:** Version 0.12 establishes `memoptima::evidence::ContainerIdentity` as the
+  canonical identity value object for evidence consumers. It contains a canonical container
+  identifier and the exact cgroup path from the artifact. Equality and ordering use both fields.
+  Schema adapters validate and normalize the identifier according to their schema and runtime
+  rules before constructing the identity.
+
+  Existing `trends::TrendContainerIdentity` and
+  `forecast_evaluation::ContainerIdentity` are replaced by, or source-compatible aliases of,
+  `evidence::ContainerIdentity`. This is a v0.12 public API correction under ADR-069.
+
+  The existing public `evidence::ArtifactSink` and `traverse_artifact_beneath` become the
+  only typed evidence access path for all evidence consumers. Their record model is expanded to
+  carry every schema-v1 signal currently required by `inspect evidence`, `forecast evidence`,
+  `trends`, and `forecast evaluate`, including identity, current/high/max memory, and the four
+  `memory.events` counters. Artifact consumers must not read `ordered_json` DOM fields
+  directly.
+
+  The public traversal interface becomes schema-neutral. Internally, it dispatches to a
+  schema-specific adapter after validated schema-version selection. The first refactoring
+  implements only the schema-v1 adapter and retains current schema-v1 validation errors and
+  behavior. A later schema-v2 adapter emits the same normalized record model where signals are
+  common.
+
+  The shared lower evidence layer owns private artifact replay metadata: session start time and
+  requested interval; incomplete state; strict identity observation windows; the 4,096-window
+  resource bound; comparison of catalog and replay metadata; and safe artifact-relative-path
+  handling. `trends` and `forecast evaluate` depend on that lower contract rather than
+  duplicating metadata/window logic or depending on each other's private headers.
+
+  This transition does not itself change CLI output. In particular, `forecast evidence`
+  continues grouping by ID alone during this refactoring; its later transition to full identity is
+  a separately documented v0.12 output-contract change.
+- **Reason:** A schema-v2 parser added to today's structure would create independent version
+  branches in the inspector, forecast, trends, and evaluator. The existing public stream is the
+  correct consolidation point, but it is incomplete. A neutral typed model lets schema-v1 and
+  schema-v2 share signals safely and lets analyses declare their actual requirements.
+- **Consequence:** The first implementation PR is a schema-v1-only refactoring with unchanged
+  existing output and golden tests. It removes direct consumer dependency on JSON DOM structure.
+  Schema-v2 becomes an adapter addition rather than a consumer-wide rewrite. Existing long-term
+  schema-v1 artifacts remain usable through the same typed stream.
+- **Alternatives considered:** Add schema-v2 branches independently to every consumer (rejected
+  because validation and semantic handling would drift); create another typed reader beside
+  `ArtifactSink` (rejected because the public stream already exists and a second abstraction
+  would repeat the same problem); move forecast evaluation under the trends private module
+  (rejected because it violates the lower-layer dependency rule); or change `forecast evidence`
+  to full identity during the refactoring (deferred because it changes normal CLI row cardinality
+  and needs its own explicit output-contract decision).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
