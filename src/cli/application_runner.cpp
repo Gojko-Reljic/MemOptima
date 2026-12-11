@@ -239,8 +239,8 @@ int run_container_command(CommandArguments arguments) {
             return item.container_id.value() == container_id->value();
         });
     if (container == scan_result.containers.end()) {
-        report_runtime_error("Docker container '" + escape_terminal_text(container_id->value()) +
-                                 "' was not found in supported rootful Docker cgroup locations",
+        report_runtime_error(format_unretained_container_lookup_error(
+                                 container_id->value(), scan_result.skipped_container_count),
                              {});
         return kExitRuntimeError;
     }
@@ -270,7 +270,8 @@ int run_assess_containers_command() {
         summarize_docker_container_observations(scan_result);
     std::cout << format_container_observation_scan_result(observation_result,
                                                           *scan_observation_window);
-    std::cerr << format_docker_container_scan_warnings(observation_result.warnings);
+    std::cerr << format_docker_container_scan_warnings(observation_result.skipped_container_count,
+                                                       observation_result.warnings);
     return kExitSuccess;
 }
 
@@ -301,14 +302,15 @@ int run_assess_container_command(std::string_view container_id_text) {
     }
     const ContainerObservationScanResult observation_result =
         summarize_docker_container_observations(scan_result);
-    std::cerr << format_docker_container_scan_warnings(observation_result.warnings);
+    std::cerr << format_docker_container_scan_warnings(observation_result.skipped_container_count,
+                                                       observation_result.warnings);
     const auto container = std::ranges::find_if(
         observation_result.containers, [&container_id](const ContainerObservationSummary &item) {
             return item.container_id.value() == container_id->value();
         });
     if (container == observation_result.containers.end()) {
-        report_runtime_error("Docker container '" + escape_terminal_text(container_id->value()) +
-                                 "' was not found in supported rootful Docker cgroup locations",
+        report_runtime_error(format_unretained_container_lookup_error(
+                                 container_id->value(), observation_result.skipped_container_count),
                              {});
         return kExitRuntimeError;
     }
@@ -588,6 +590,19 @@ constexpr std::array kCommands{
 };
 
 } // namespace
+
+std::string format_unretained_container_lookup_error(std::string_view container_id,
+                                                     std::size_t skipped_container_count) {
+    const std::string escaped_container_id = escape_terminal_text(container_id);
+    if (skipped_container_count == 0U) {
+        return "Docker container '" + escaped_container_id +
+               "' was not found in supported rootful Docker cgroup locations";
+    }
+    return "Docker container '" + escaped_container_id +
+           "' was not found among retained scan entries; at least " +
+           std::to_string(skipped_container_count) +
+           " entries were not retained, so its absence cannot be confirmed";
+}
 
 int run_application_with_runtime_error_boundary(int argument_count, char *arguments[],
                                                 const ApplicationEntrypoint entrypoint) {

@@ -94,6 +94,15 @@ TEST(ContainersFormatter, FormatsWarningsForStandardError) {
     EXPECT_NE(output.find("/sys/fs/cgroup"), std::string::npos);
 }
 
+TEST(ContainersFormatter, DisclosesEntriesNotRetainedByTheScan) {
+    const DockerContainerScanResult result{
+        .containers = {}, .skipped_container_count = 2, .warnings = {}};
+
+    EXPECT_EQ(format_docker_container_scan_warnings(result),
+              "Warning: At least 2 Docker cgroup entries were not retained; displayed results may "
+              "be incomplete.\n");
+}
+
 TEST(ContainersFormatter, FormatsACompleteContainerDetailReport) {
     const std::string id(64, 'b');
     const DockerContainerMemorySnapshot container =

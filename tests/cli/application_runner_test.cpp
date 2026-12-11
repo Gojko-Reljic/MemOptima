@@ -105,6 +105,18 @@ TEST(ApplicationRunner, ReportsAllocationExhaustionAsARuntimeError) {
     EXPECT_EQ(standard_error.str(), "Error: insufficient memory to complete the operation.\n");
 }
 
+TEST(ApplicationRunner, ReportsAnUncertainContainerAbsenceWhenScanEntriesWereNotRetained) {
+    EXPECT_EQ(format_unretained_container_lookup_error("container-id", 2),
+              "Docker container 'container-id' was not found among retained scan entries; at least "
+              "2 entries were not retained, so its absence cannot be confirmed");
+}
+
+TEST(ApplicationRunner, ReportsAConfirmedContainerAbsenceWhenEveryScanEntryWasRetained) {
+    EXPECT_EQ(format_unretained_container_lookup_error("container-id", 0),
+              "Docker container 'container-id' was not found in supported rootful Docker cgroup "
+              "locations");
+}
+
 TEST_F(ApplicationRunnerTest, ReportsAStandardOutputFailureForTrendAnalysis) {
     const auto manifest = write_empty_trend_manifest();
     RejectingOutputBuffer rejecting_output;

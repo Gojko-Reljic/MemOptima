@@ -80,6 +80,10 @@ the raw cgroup snapshot: current memory, `memory.high`, `memory.max`, events, an
 file-backed composition, swap use, complete PSI `some` and `full`, plus unavailable metrics. The
 assessment keeps its risk, coverage, findings, evidence, recommendations, and unavailable evidence.
 
+`skipped_container_count` is an aggregate count of Docker cgroup scan entries that were not
+retained. It is not an exact count of unique containers and does not identify whether an entry was
+omitted because of the retention limit or another discovery condition.
+
 `discovery_warnings` remains in the matching sample. Each item has `code`, `cgroup_path`, and
 `detail`.
 
