@@ -84,6 +84,10 @@ target_link_libraries(memoptima_evidence_record_resource_benchmark
         memoptima_build_options
         memoptima_core
 )
+target_include_directories(memoptima_evidence_record_resource_benchmark
+    PRIVATE
+        "${PROJECT_SOURCE_DIR}/src"
+)
 set_target_properties(memoptima_evidence_record_resource_benchmark PROPERTIES
     CXX_EXTENSIONS OFF
 )

@@ -37,6 +37,8 @@ evidence without modifying the system automatically.
   epoch closure and time-to-limit presentation.
 - [0.11.0 Scope](docs/0.11.0-scope.md) defines truthful cgroup assessment-signal semantics and
   neutral evidence reporting.
+- [0.11.1 Scope](docs/0.11.1-scope.md) defines bounded evidence-record processing and truthful
+  incomplete Docker-scan diagnostics.
 - [0.9.0 Scope](docs/0.9.0-scope.md) defines terminal-safe rendering of artifact-derived paths and
   the public evidence-stream callback-finality contract.
 - [0.9.1 Scope](docs/0.9.1-scope.md) defines the terminal trust-boundary remediation and the

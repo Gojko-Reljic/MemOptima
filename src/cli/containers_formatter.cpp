@@ -128,15 +128,21 @@ std::string format_docker_container_scan_result(const DockerContainerScanResult 
 }
 
 std::string format_docker_container_scan_warnings(const DockerContainerScanResult &result) {
-    return format_docker_container_scan_warnings(result.warnings);
+    return format_docker_container_scan_warnings(result.skipped_container_count, result.warnings);
 }
 
 std::string
-format_docker_container_scan_warnings(const std::vector<DockerContainerScanWarning> &warnings) {
+format_docker_container_scan_warnings(std::size_t skipped_container_count,
+                                      const std::vector<DockerContainerScanWarning> &warnings) {
     std::ostringstream output;
     for (const DockerContainerScanWarning &warning : warnings) {
         output << "Warning: " << escape_terminal_text(warning.detail)
                << " Path: " << escape_terminal_text(warning.cgroup_path.string()) << '\n';
+    }
+    if (skipped_container_count != 0U) {
+        output
+            << "Warning: At least " << skipped_container_count
+            << " Docker cgroup entries were not retained; displayed results may be incomplete.\n";
     }
     return output.str();
 }

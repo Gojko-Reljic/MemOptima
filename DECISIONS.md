@@ -1684,6 +1684,67 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   a new public `resource_limit_exceeded` result and a new terminal failure code now (deferred to
   avoid an unnecessary schema/API compatibility break in the security hardening release).
 
+## ADR-068: Amend ADR-067 writer bounding and release as version 0.11.1
+
+- **Status:** Approved
+- **Decision:** ADR-068 amends the writer-bounding wording in ADR-067. The writer first builds
+  one JSON record with `ordered_json::dump(..., error_handler_t::replace)`, then verifies that the
+  serialized record is no larger than 32 MiB before `SamplingJsonlWriter` writes it. The 32 MiB
+  limit therefore bounds accepted and written records, not the temporary serialized string. The
+  preceding scanner cardinality, path, metric-file, warning, and text limits bound that temporary
+  string and its simultaneous JSON DOM; a streaming serializer is not required.
+
+  MemOptima's next public release is version `0.11.1`. CMake remains the single source of truth
+  for the generated application version, `memoptima --version`, and the application version in
+  new evidence artifacts. The evidence and trend-manifest schema versions remain `1`.
+
+  Version 0.11.1 also makes incomplete live scans explicit without adding a new public warning
+  enum value or counter. When the existing `skipped_container_count` is nonzero, live summary
+  commands write a terminal-safe warning that at least that many Docker cgroup entries were not
+  retained and that displayed results may be incomplete. A single-container command must not state
+  that a requested ID is absent when that count is nonzero; it states that the ID was not found
+  among retained entries and that its absence cannot be confirmed. The existing `inspect evidence`
+  label remains unchanged in 0.11.1. Documentation defines its aggregated count as retained-scan
+  loss, not as an exact count of unique containers or of limit-only omissions.
+
+  For release acceptance, the resource benchmark must exercise the combined largest writer shape:
+  4,096 retained containers and 4,096 scanner-produced discovery warnings, including a warning
+  path with a valid bounded mount root and a control-byte directory name. The benchmark measures
+  Release peak RSS and elapsed time while confirming that an oversized sample is not written and
+  that the session retains a valid terminal record. Release peak RSS must remain below 1 GiB. A
+  measurement above that threshold requires a new decision before release.
+- **Reason:** ADR-067 contains contradictory text: it correctly permits ordinary `dump()` followed
+  by a size check, but incorrectly also says that the writer enforces the record budget
+  incrementally during serialization. The implementation follows the former rule. Its temporary
+  allocation can exceed 32 MiB when individually bounded containers and warnings occur together,
+  so the release record must not claim otherwise. The previous live behavior could silently retain
+  only a subset of scan entries and could report a container as not found even when an incomplete
+  scan prevented that conclusion.
+- **Consequence:** Version 0.11.1 is a compatibility-preserving resource-hardening patch. Existing
+  public enum values, command names, exit codes, schema-v1 failure codes, and schema versions are
+  unchanged. A diagnostic warning enum is an extensible set: adding
+  `discovery_warnings_truncated` preserves all existing values and is permitted in this patch;
+  adding a new public resource-limit error enum or failure code remains a minor-version change.
+  The release also documents the intentional public behavioral tightening in
+  `EvidenceInputReader::open`: its default maximum line size changes from the former 512 MiB
+  artifact budget to the 32 MiB record budget. Callers that require a different reader limit must
+  pass it explicitly, subject to downstream record validation.
+
+  Normal stdout remains unchanged for complete scans within the documented resource bounds.
+  Conditional stderr diagnostics describe incomplete scans. Hosts with an unsupported cgroup-v2
+  mount root, or artifacts from earlier versions with records above the new record or cardinality
+  bounds, can now be rejected. Release notes and the evidence-artifact documentation describe
+  these conditions and the non-unique meaning of `skipped_container_count`.
+- **Alternatives considered:** Implement a streaming serializer (rejected because bounded inputs
+  make an ordinary temporary serialization bounded and the added complexity provides no required
+  compatibility benefit); claim that the temporary string is bounded by 32 MiB (rejected because
+  a combined bounded shape can exceed the accepted-record limit before rejection); add a new
+  `container_limit_reached` public warning code and exact limit-only count (deferred because the
+  existing aggregate count is intentionally broader and a targeted scanner API belongs with the
+  planned v0.12 identity work); or release version 0.12.0 (rejected because the schema, existing
+  enum values, command names, exit codes, and failure codes remain stable while the changes harden
+  bounded operation).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
