@@ -1745,6 +1745,61 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   enum values, command names, exit codes, and failure codes remain stable while the changes harden
   bounded operation).
 
+## ADR-069: Define compatibility policy before 1.0
+
+- **Status:** Approved
+- **Decision:** MemOptima distinguishes public contracts from internal implementation before
+  version 1.0. Public contracts are installed C++ declarations under
+  `include/memoptima/**`, including names, signatures, default arguments, public enum values,
+  and documented semantics; command names, arguments, exit statuses, and documented stdout/stderr
+  output; evidence-artifact and trend-manifest schema versions, field meanings, validation rules,
+  and terminal failure codes; and installed user documentation that defines those contracts.
+  Private headers, `src/**` implementation details, class layout where no ABI is promised, test
+  helpers, and build internals are not public contracts. MemOptima distributes static libraries
+  and does not promise stable ABI before 1.0; consumers must rebuild against a new minor release.
+
+  Before 1.0, a patch release preserves all existing public contracts. It may fix a defect,
+  tighten a resource or security boundary, or improve a diagnostic only where the change is
+  conservative, documented, and does not add or remove a public enum value, alter a public
+  signature or default argument, change a schema version, add a failure code, or change normal
+  command output.
+
+  A minor release may intentionally change public API, normal CLI output, or artifact semantics.
+  It must record the decision in `DECISIONS.md`, describe migration and compatibility behavior,
+  and include release notes.
+
+  Adding any value to a public C++ enum is a minor-release change. It is not treated as generally
+  source-compatible: downstream exhaustive switches can fail under warning-as-error builds.
+  ADR-068's `discovery_warnings_truncated` addition is a narrow, recorded v0.11.1 exception for
+  an extensible schema diagnostic set; it does not establish a general patch-release rule.
+  Changing a public default argument is a public API semantic change and requires a minor release.
+  ADR-068's `EvidenceInputReader::open` default-limit change is likewise a recorded v0.11.1
+  hardening exception.
+
+  Evidence and manifest schemas are versioned contracts. A writer never changes the meaning or
+  required shape of an existing schema version. A reader may support older versions explicitly.
+  An older reader must reject an unknown newer schema version clearly, rather than guessing.
+  Support for a new writer schema and a default-writer-version change require a minor release.
+
+  Every future analysis declares the signals it requires. A manifest may mix artifact schema
+  versions when every artifact provides that required signal set. The resulting report identifies
+  the schema versions used. An analysis rejects an artifact only when its required signal set is
+  unavailable, not merely because the artifact is older.
+- **Reason:** v0.11.1 exposed ambiguity around public enum additions and changed default
+  arguments. Schema v2, public API corrections, and mixed historical evidence require one explicit
+  policy before implementation. Conservative rules avoid silently breaking C++ consumers, shell
+  automation, or evidence interchange.
+- **Consequence:** v0.12.0 is the correct release for the public API package and schema v2.
+  Future patch releases remain narrow and predictable. The existing v0.11.1 exceptions stay
+  documented by ADR-068 and are not retroactively reclassified.
+- **Alternatives considered:** Treat every public enum addition as a patch-compatible extension
+  (rejected because exhaustive downstream switches can break); promise ABI stability immediately
+  (rejected because MemOptima is pre-1.0 and distributes static libraries); reject mixed v1/v2
+  manifests categorically (rejected because current analyses need only identity,
+  `memory.current`, and `memory.max`, which both versions can provide); or leave
+  compatibility to release-by-release judgment (rejected because it repeats the v0.11.1
+  ambiguity).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
