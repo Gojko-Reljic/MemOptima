@@ -109,7 +109,9 @@ if(NOT assessments_result EQUAL 0)
     fail_after_cleanup("memoptima assess containers failed: ${assessments_error}")
 endif()
 
-foreach(expected_text "Docker container observations" "Observed" "${test_container_id}")
+# The assessment summary presents a collision-free Docker ID prefix, not the full ID.
+string(SUBSTRING "${test_container_id}" 0 12 test_container_id_prefix)
+foreach(expected_text "Docker container observations" "Observed" "${test_container_id_prefix}")
     string(FIND "${assessments_output}" "${expected_text}" expected_position)
     if(expected_position EQUAL -1)
         fail_after_cleanup(
