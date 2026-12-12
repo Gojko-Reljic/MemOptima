@@ -14,6 +14,10 @@
 #include <system_error>
 #include <utility>
 
+#if defined(MEMOPTIMA_TRENDS_PUBLIC_API) || defined(MEMOPTIMA_FORECAST_EVALUATION_PUBLIC_API)
+#error "The evidence layer must not depend on trends or forecast evaluation."
+#endif
+
 namespace memoptima::evidence {
 namespace {
 

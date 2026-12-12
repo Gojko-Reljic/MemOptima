@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#define MEMOPTIMA_TRENDS_PUBLIC_API 1
+
 namespace memoptima::trends {
 
 using TrendTimePoint = std::chrono::sys_time<std::chrono::milliseconds>;

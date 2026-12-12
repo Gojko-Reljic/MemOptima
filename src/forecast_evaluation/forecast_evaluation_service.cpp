@@ -11,6 +11,10 @@
 #include <string>
 #include <utility>
 
+#if defined(MEMOPTIMA_TRENDS_PUBLIC_API)
+#error "The forecast evaluation layer must not depend on trends."
+#endif
+
 namespace memoptima::forecast_evaluation {
 namespace {
 

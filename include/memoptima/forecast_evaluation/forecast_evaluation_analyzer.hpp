@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#define MEMOPTIMA_FORECAST_EVALUATION_PUBLIC_API 1
+
 namespace memoptima::forecast_evaluation {
 
 using ForecastEvaluationTimePoint = std::chrono::sys_time<std::chrono::milliseconds>;
