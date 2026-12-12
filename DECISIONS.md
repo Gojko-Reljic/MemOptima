@@ -1853,7 +1853,7 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 
 ## ADR-071: Define schema-v2 source diagnostics and memory signals
 
-- **Status:** Proposed
+- **Status:** Approved
 - **Decision:** Evidence schema version 2 will preserve the canonical full container identity from
   ADR-070 and represent every collected memory signal in one of three states: a value, not
   exposed, or unavailable. A JSON `null` is never sufficient by itself. Every null signal has
