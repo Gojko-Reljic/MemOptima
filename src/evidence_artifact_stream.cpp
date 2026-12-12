@@ -8,13 +8,12 @@
 namespace memoptima::evidence {
 namespace {
 
-[[nodiscard]] ArtifactMemoryMaximum
-to_public_maximum(const detail::TypedEvidenceMemoryMaximum &maximum) {
-    using SourceKind = detail::TypedEvidenceMemoryMaximumKind;
-    using TargetKind = ArtifactMemoryMaximumKind;
-    switch (maximum.kind) {
+[[nodiscard]] ArtifactMemoryLimit to_public_limit(const detail::TypedEvidenceMemoryLimit &limit) {
+    using SourceKind = detail::TypedEvidenceMemoryLimitKind;
+    using TargetKind = ArtifactMemoryLimitKind;
+    switch (limit.kind) {
     case SourceKind::finite:
-        return {.kind = TargetKind::finite, .bytes = maximum.bytes};
+        return {.kind = TargetKind::finite, .bytes = limit.bytes};
     case SourceKind::unlimited:
         return {.kind = TargetKind::unlimited};
     case SourceKind::unavailable:
@@ -45,6 +44,7 @@ class PublicArtifactSinkAdapter final : public detail::TypedEvidenceArtifactSink
             {.line_number = start.line_number,
              .started_at = start.started_at,
              .started_at_utc = detail::format_canonical_utc_timestamp(start.started_at),
+             .application_version = start.application_version,
              .requested_sample_count = start.requested_sample_count,
              .requested_interval_ms = start.requested_interval_ms}));
     }
@@ -52,17 +52,25 @@ class PublicArtifactSinkAdapter final : public detail::TypedEvidenceArtifactSink
     std::expected<void, detail::EvidenceArtifactTraversalError>
     consume(const detail::TypedEvidenceSample &sample) override {
         ArtifactSample public_sample{.line_number = sample.line_number,
+                                     .sequence = sample.sequence,
                                      .captured_at = sample.captured_at,
                                      .captured_at_utc =
                                          detail::format_canonical_utc_timestamp(sample.captured_at),
+                                     .skipped_container_count = sample.skipped_container_count,
+                                     .discovery_warning_count = sample.discovery_warning_count,
                                      .containers = {}};
         public_sample.containers.reserve(sample.containers.size());
         for (const auto &container : sample.containers) {
             public_sample.containers.push_back(
-                {.container_id = container.container_id.value(),
-                 .cgroup_path = container.cgroup_path.string(),
+                {.identity = {.container_id = container.container_id.value(),
+                              .cgroup_path = container.cgroup_path.string()},
                  .current_memory_bytes = container.current_memory_bytes,
-                 .maximum_memory = to_public_maximum(container.maximum_memory)});
+                 .high_memory = to_public_limit(container.high_memory),
+                 .maximum_memory = to_public_limit(container.maximum_memory),
+                 .high_events = container.high_events,
+                 .max_events = container.max_events,
+                 .oom_events = container.oom_events,
+                 .oom_kills = container.oom_kills});
         }
         return forward(sink_.consume(public_sample));
     }
@@ -88,6 +96,16 @@ class PublicArtifactSinkAdapter final : public detail::TypedEvidenceArtifactSink
 };
 
 } // namespace
+
+std::expected<ArtifactTraversalResult, ArtifactTraversalError>
+traverse_artifact(const std::filesystem::path &path, ArtifactSink &sink) {
+    PublicArtifactSinkAdapter adapter{sink};
+    const auto traversal = detail::traverse_typed_evidence_artifact(path, adapter);
+    if (!traversal.has_value()) {
+        return std::unexpected(ArtifactTraversalError{.detail = traversal.error().detail});
+    }
+    return ArtifactTraversalResult{.incomplete = traversal->incomplete};
+}
 
 std::expected<ArtifactTraversalResult, ArtifactTraversalError>
 traverse_artifact_beneath(const std::filesystem::path &root,
