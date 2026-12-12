@@ -2,10 +2,11 @@
 #include <memoptima/trends/evidence_session_catalog.hpp>
 
 #include "evidence_artifact_path.hpp"
+#include "evidence_replay_metadata.hpp"
 #include "utc_timestamp_parser.hpp"
 
 #include <algorithm>
-#include <map>
+#include <cassert>
 #include <string>
 #include <utility>
 
@@ -22,6 +23,26 @@ catalog_error(TrendEvidenceCatalogErrorCode code, const std::filesystem::path &a
     });
 }
 
+[[nodiscard]] TrendEvidenceSession
+to_trend_session(const std::filesystem::path &artifact_path,
+                 evidence::detail::ArtifactReplayMetadata metadata) {
+    TrendEvidenceSession session{
+        .artifact_path = artifact_path,
+        .started_at_utc = std::move(metadata.started_at_utc),
+        .requested_interval_ms = metadata.requested_interval_ms,
+        .incomplete = metadata.incomplete,
+        .container_windows = {},
+    };
+    session.container_windows.reserve(metadata.container_windows.size());
+    for (auto &window : metadata.container_windows) {
+        session.container_windows.push_back(
+            {.identity = std::move(window.identity),
+             .minimum_captured_at_utc = std::move(window.minimum_captured_at_utc),
+             .maximum_captured_at_utc = std::move(window.maximum_captured_at_utc)});
+    }
+    return session;
+}
+
 class CatalogSink final : public evidence::ArtifactSink {
   public:
     explicit CatalogSink(const std::filesystem::path &artifact_path)
@@ -29,9 +50,8 @@ class CatalogSink final : public evidence::ArtifactSink {
 
     std::expected<void, evidence::ArtifactTraversalError>
     consume(const evidence::ArtifactSessionStart &start) override {
-        session_.artifact_path = artifact_path_;
-        session_.started_at_utc = detail::format_canonical_utc_timestamp(start.started_at);
-        session_.requested_interval_ms = start.requested_interval_ms;
+        replay_metadata_.emplace(detail::format_canonical_utc_timestamp(start.started_at),
+                                 start.requested_interval_ms);
         return {};
     }
 
@@ -39,24 +59,10 @@ class CatalogSink final : public evidence::ArtifactSink {
     consume(const evidence::ArtifactSample &sample) override {
         const std::string captured_at = detail::format_canonical_utc_timestamp(sample.captured_at);
         for (const auto &container : sample.containers) {
-            TrendContainerIdentity identity{
-                .container_id = container.identity.container_id,
-                .cgroup_path = container.identity.cgroup_path,
-            };
-            auto [position, inserted] = windows_.try_emplace(
-                std::move(identity),
-                TrendContainerObservationWindow{.identity = {},
-                                                .minimum_captured_at_utc = captured_at,
-                                                .maximum_captured_at_utc = captured_at});
-            if (inserted) {
-                position->second.identity = position->first;
-            } else {
-                position->second.minimum_captured_at_utc =
-                    std::min(position->second.minimum_captured_at_utc, captured_at);
-                position->second.maximum_captured_at_utc =
-                    std::max(position->second.maximum_captured_at_utc, captured_at);
-            }
-            if (windows_.size() > kTrendEvidenceCatalogMaximumContainerWindows) {
+            assert(replay_metadata_.has_value());
+            const auto observed = replay_metadata_->observe(container.identity, captured_at);
+            if (!observed.has_value()) {
+                replay_error_ = observed.error();
                 return std::unexpected(evidence::ArtifactTraversalError{
                     .detail = "Line " + std::to_string(sample.line_number) +
                               ": the artifact exceeds the configured container-window limit.",
@@ -72,18 +78,19 @@ class CatalogSink final : public evidence::ArtifactSink {
     }
 
     [[nodiscard]] TrendEvidenceSession finish(bool incomplete) && {
-        session_.incomplete = incomplete;
-        for (auto &[identity, window] : windows_) {
-            (void)identity;
-            session_.container_windows.push_back(std::move(window));
-        }
-        return std::move(session_);
+        assert(replay_metadata_.has_value());
+        return to_trend_session(artifact_path_, std::move(*replay_metadata_).finish(incomplete));
+    }
+
+    [[nodiscard]] std::optional<evidence::detail::ReplayMetadataAccumulatorError>
+    replay_error() const {
+        return replay_error_;
     }
 
   private:
     std::filesystem::path artifact_path_;
-    TrendEvidenceSession session_;
-    std::map<TrendContainerIdentity, TrendContainerObservationWindow> windows_;
+    std::optional<evidence::detail::ReplayMetadataAccumulator> replay_metadata_;
+    std::optional<evidence::detail::ReplayMetadataAccumulatorError> replay_error_;
 };
 
 [[nodiscard]] std::expected<TrendEvidenceSession, TrendEvidenceCatalogError>
@@ -100,7 +107,8 @@ load_session(const std::filesystem::path &manifest_directory,
         evidence::traverse_artifact_beneath(manifest_directory, *relative_path, sink);
     if (!traversal.has_value()) {
         const auto code =
-            traversal.error().detail.find("container-window limit") != std::string::npos
+            sink.replay_error() ==
+                    evidence::detail::ReplayMetadataAccumulatorError::window_limit_exceeded
                 ? TrendEvidenceCatalogErrorCode::resource_limit_exceeded
                 : TrendEvidenceCatalogErrorCode::artifact_validation_failed;
         return catalog_error(code, artifact_path, traversal.error().detail);

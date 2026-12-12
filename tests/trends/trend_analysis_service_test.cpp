@@ -106,29 +106,6 @@ class TrendAnalysisServiceTest : public testing::Test {
     std::filesystem::path directory_;
 };
 
-[[nodiscard]] TrendEvidenceSession catalog_session() {
-    return {
-        .artifact_path = "session.jsonl",
-        .started_at_utc = "1970-01-01T00:00:00.000Z",
-        .requested_interval_ms = 10'000U,
-        .incomplete = false,
-        .container_windows = {{.identity = {.container_id = "container-a", .cgroup_path = "/a"},
-                               .minimum_captured_at_utc = "1970-01-01T00:00:00.000Z",
-                               .maximum_captured_at_utc = "1970-01-01T00:00:10.000Z"}},
-    };
-}
-
-[[nodiscard]] detail::TrendReplaySessionMetadata replay_metadata() {
-    return {
-        .started_at_utc = "1970-01-01T00:00:00.000Z",
-        .requested_interval_ms = 10'000U,
-        .incomplete = false,
-        .container_windows = {{.identity = {.container_id = "container-a", .cgroup_path = "/a"},
-                               .minimum_captured_at_utc = "1970-01-01T00:00:00.000Z",
-                               .maximum_captured_at_utc = "1970-01-01T00:00:10.000Z"}},
-    };
-}
-
 [[nodiscard]] std::string container_id_for(std::size_t index) {
     constexpr std::string_view hexadecimal = "0123456789abcdef";
     std::string id(64U, 'a');
@@ -288,12 +265,16 @@ TEST_F(TrendAnalysisServiceTest, MapsAnalyzerResourceLimitToAnalyzerFailure) {
 
 TEST_F(TrendAnalysisServiceTest, BoundsNewReplayIdentityWindowsBeforeAllocation) {
     std::vector<DockerContainerMemorySnapshot> containers;
-    containers.reserve(kTrendEvidenceCatalogMaximumContainerWindows + 1U);
-    for (std::size_t index{}; index <= kTrendEvidenceCatalogMaximumContainerWindows; ++index) {
+    containers.reserve(kTrendEvidenceCatalogMaximumContainerWindows);
+    for (std::size_t index{}; index < kTrendEvidenceCatalogMaximumContainerWindows; ++index) {
         containers.push_back(snapshot(container_id_for(index), "/docker/replay-bound", 1U));
     }
-    const auto artifact = write_artifact("replay-bound.jsonl", std::chrono::seconds{0},
-                                         {std::move(containers)}, false);
+    const auto artifact =
+        write_artifact("replay-bound.jsonl", std::chrono::seconds{0},
+                       {std::move(containers),
+                        {snapshot(container_id_for(kTrendEvidenceCatalogMaximumContainerWindows),
+                                  "/docker/replay-bound", 1U)}},
+                       false);
     TrendAnalyzer analyzer;
     const TrendEvidenceSession cataloged{
         .artifact_path = artifact,
@@ -308,40 +289,8 @@ TEST_F(TrendAnalysisServiceTest, BoundsNewReplayIdentityWindowsBeforeAllocation)
     ASSERT_FALSE(replayed.has_value());
     EXPECT_EQ(replayed.error().code, TrendAnalysisErrorCode::evidence_replay_failed);
     EXPECT_EQ(replayed.error().artifact_path, artifact);
+    EXPECT_EQ(replayed.error().detail,
+              "The replayed artifact exceeds the configured container-window limit.");
 }
-
-TEST(TrendAnalysisReplayMetadata, AcceptsEquivalentCatalogMetadata) {
-    EXPECT_FALSE(
-        detail::replay_metadata_mismatch(catalog_session(), replay_metadata()).has_value());
-}
-
-TEST(TrendAnalysisReplayMetadata, RejectsChangedSessionMetadata) {
-    auto replay = replay_metadata();
-    replay.started_at_utc = "1970-01-01T00:00:01.000Z";
-    EXPECT_TRUE(detail::replay_metadata_mismatch(catalog_session(), replay).has_value());
-
-    replay = replay_metadata();
-    replay.requested_interval_ms = 20'000U;
-    EXPECT_TRUE(detail::replay_metadata_mismatch(catalog_session(), replay).has_value());
-
-    replay = replay_metadata();
-    replay.incomplete = true;
-    EXPECT_TRUE(detail::replay_metadata_mismatch(catalog_session(), replay).has_value());
-}
-
-TEST(TrendAnalysisReplayMetadata, RejectsChangedIdentityAndWindowBounds) {
-    auto replay = replay_metadata();
-    replay.container_windows[0].identity.cgroup_path = "/different";
-    EXPECT_TRUE(detail::replay_metadata_mismatch(catalog_session(), replay).has_value());
-
-    replay = replay_metadata();
-    replay.container_windows[0].minimum_captured_at_utc = "1969-12-31T23:59:59.000Z";
-    EXPECT_TRUE(detail::replay_metadata_mismatch(catalog_session(), replay).has_value());
-
-    replay = replay_metadata();
-    replay.container_windows[0].maximum_captured_at_utc = "1970-01-01T00:00:20.000Z";
-    EXPECT_TRUE(detail::replay_metadata_mismatch(catalog_session(), replay).has_value());
-}
-
 } // namespace
 } // namespace memoptima::trends
