@@ -1,10 +1,7 @@
 #include <memoptima/evidence_inspector.hpp>
 
-#include "evidence_artifact_reader.hpp"
+#include <memoptima/evidence/evidence_artifact_stream.hpp>
 
-#include <nlohmann/json.hpp>
-
-#include <charconv>
 #include <limits>
 #include <map>
 #include <optional>
@@ -16,7 +13,10 @@
 namespace memoptima {
 namespace {
 
-using Json = nlohmann::ordered_json;
+#if defined(INCLUDE_NLOHMANN_JSON_HPP_) || defined(INCLUDE_NLOHMANN_JSON_FWD_HPP_) ||              \
+    defined(MEMOPTIMA_PRIVATE_EVIDENCE_ARTIFACT_READER)
+#error "Evidence consumers must use the typed ArtifactSink stream, not JSON or the private reader."
+#endif
 
 struct PreviousObservation {
     std::uint32_t sample_sequence;
@@ -41,22 +41,9 @@ struct Aggregate {
     std::optional<PreviousObservation> previous;
 };
 
-bool parse_decimal(std::string_view text, std::uint64_t &value) {
-    const auto [position, conversion_error] =
-        std::from_chars(text.data(), text.data() + text.size(), value);
-    return conversion_error == std::errc{} && position == text.data() + text.size();
-}
-
-std::string normalize_container_id(std::string value) {
-    for (char &character : value)
-        if (character >= 'A' && character <= 'F')
-            character = static_cast<char>(character - 'A' + 'a');
-    return value;
-}
-
-class InspectionSink final : public detail::EvidenceArtifactRecordSink {
+class InspectionSink final : public evidence::ArtifactSink {
   private:
-    using ContainerIdentity = std::pair<std::string, std::string>;
+    using ContainerIdentity = evidence::ContainerIdentity;
     static constexpr std::size_t kMaximumIdentities = 4096;
 
   public:
@@ -75,46 +62,36 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
                    .terminal_outcome = {},
                    .containers = {}} {}
 
-    std::expected<void, detail::EvidenceArtifactTraversalError>
-    consume(const detail::EvidenceArtifactRecord &record) override {
-        const Json &value = record.value;
-        if (record.type == EvidenceRecordType::session_start) {
-            summary_.application_version = value.at("application_version").get<std::string>();
-            summary_.requested_sample_count =
-                value.at("requested_sample_count").get<std::uint32_t>();
-            summary_.requested_interval_ms = value.at("requested_interval_ms").get<std::string>();
-            return {};
-        }
-        if (record.type == EvidenceRecordType::session_end) {
-            summary_.terminal_outcome = value.at("outcome").get<std::string>();
-            return {};
-        }
+    std::expected<void, evidence::ArtifactTraversalError>
+    consume(const evidence::ArtifactSessionStart &start) override {
+        summary_.application_version = start.application_version;
+        summary_.requested_sample_count = start.requested_sample_count;
+        summary_.requested_interval_ms = std::to_string(start.requested_interval_ms);
+        return {};
+    }
 
+    std::expected<void, evidence::ArtifactTraversalError>
+    consume(const evidence::ArtifactSample &sample) override {
         ++summary_.completed_sample_count;
-        const auto captured_at = value.at("captured_at_utc").get<std::string>();
+        const auto &captured_at = sample.captured_at_utc;
         if (summary_.first_capture_at_utc.empty()) {
             summary_.first_capture_at_utc = captured_at;
         }
         summary_.last_capture_at_utc = captured_at;
-        summary_.discovery_warning_count += value.at("discovery_warnings").size();
+        summary_.discovery_warning_count += sample.discovery_warning_count;
 
-        std::uint64_t skipped{};
-        if (!parse_decimal(value.at("skipped_container_count").get<std::string>(), skipped) ||
-            skipped >
-                std::numeric_limits<std::uint64_t>::max() - summary_.skipped_container_count) {
-            return failure(record.line_number,
+        if (sample.skipped_container_count >
+            std::numeric_limits<std::uint64_t>::max() - summary_.skipped_container_count) {
+            return failure(sample.line_number,
                            "skipped container count cannot be aggregated safely.");
         }
-        summary_.skipped_container_count += skipped;
+        summary_.skipped_container_count += sample.skipped_container_count;
 
-        const auto sample_sequence = value.at("sample_sequence").get<std::uint32_t>();
         std::set<ContainerIdentity> sample_identities;
-        for (const auto &container : value.at("containers")) {
-            const ContainerIdentity identity{
-                normalize_container_id(container.at("container_id").get<std::string>()),
-                container.at("cgroup_path").get<std::string>()};
+        for (const auto &container : sample.containers) {
+            const ContainerIdentity &identity = container.identity;
             if (!sample_identities.insert(identity).second) {
-                return failure(record.line_number,
+                return failure(sample.line_number,
                                "a container identity occurs more than once in one sample.");
             }
 
@@ -122,37 +99,15 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
             if (aggregate_position == aggregates_.end()) {
                 if (aggregates_.size() == kMaximumIdentities) {
                     return failure(
-                        record.line_number,
+                        sample.line_number,
                         "artifact contains more than 4096 distinct container identities.");
                 }
                 aggregate_position = aggregates_.emplace(identity, Aggregate{}).first;
             }
 
-            const auto &memory = container.at("memory");
-            const auto high_events =
-                parse_event_metric(memory.at("events").at("high"), record.line_number, "high");
-            if (!high_events.has_value()) {
-                return std::unexpected(high_events.error());
-            }
-            const auto max_events =
-                parse_event_metric(memory.at("events").at("max"), record.line_number, "max");
-            if (!max_events.has_value()) {
-                return std::unexpected(max_events.error());
-            }
-            const auto oom_events =
-                parse_event_metric(memory.at("events").at("oom"), record.line_number, "oom");
-            if (!oom_events.has_value()) {
-                return std::unexpected(oom_events.error());
-            }
-            const auto oom_kills = parse_event_metric(memory.at("events").at("oom_kill"),
-                                                      record.line_number, "oom_kill");
-            if (!oom_kills.has_value()) {
-                return std::unexpected(oom_kills.error());
-            }
-
             auto &aggregate = aggregate_position->second;
             if (aggregate.samples_seen == std::numeric_limits<std::uint32_t>::max()) {
-                return failure(record.line_number,
+                return failure(sample.line_number,
                                "container sample count cannot be aggregated safely.");
             }
             ++aggregate.samples_seen;
@@ -160,27 +115,28 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
                 aggregate.first_seen_at_utc = captured_at;
             }
             aggregate.last_seen_at_utc = captured_at;
-            if (memory.at("current_bytes").is_null() || !high_events->has_value() ||
-                !max_events->has_value() || !oom_events->has_value() || !oom_kills->has_value()) {
+            if (!container.current_memory_bytes.has_value() || !container.high_events.has_value() ||
+                !container.max_events.has_value() || !container.oom_events.has_value() ||
+                !container.oom_kills.has_value()) {
                 if (aggregate.unavailable_samples == std::numeric_limits<std::uint32_t>::max()) {
-                    return failure(record.line_number,
+                    return failure(sample.line_number,
                                    "unavailable sample count cannot be aggregated safely.");
                 }
                 ++aggregate.unavailable_samples;
             }
 
-            const PreviousObservation current{.sample_sequence = sample_sequence,
+            const PreviousObservation current{.sample_sequence = sample.sequence,
                                               .captured_at_utc = captured_at,
-                                              .high_events = *high_events,
-                                              .max_events = *max_events,
-                                              .oom_events = *oom_events,
-                                              .oom_kills = *oom_kills};
+                                              .high_events = container.high_events,
+                                              .max_events = container.max_events,
+                                              .oom_events = container.oom_events,
+                                              .oom_kills = container.oom_kills};
             if (aggregate.previous.has_value() &&
                 aggregate.previous->sample_sequence != std::numeric_limits<std::uint32_t>::max() &&
                 aggregate.previous->sample_sequence + 1U == current.sample_sequence &&
                 aggregate.previous->captured_at_utc < current.captured_at_utc) {
                 const auto accumulated =
-                    accumulate_events(*aggregate.previous, current, aggregate, record.line_number);
+                    accumulate_events(*aggregate.previous, current, aggregate, sample.line_number);
                 if (!accumulated.has_value()) {
                     return std::unexpected(accumulated.error());
                 }
@@ -190,12 +146,18 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
         return {};
     }
 
+    std::expected<void, evidence::ArtifactTraversalError>
+    consume(const evidence::ArtifactSessionEnd &end) override {
+        summary_.terminal_outcome = outcome_name(end.outcome);
+        return {};
+    }
+
     [[nodiscard]] EvidenceInspectionSummary finish(bool incomplete) {
         summary_.incomplete = incomplete;
         for (const auto &[identity, aggregate] : aggregates_) {
             summary_.containers.push_back(
-                {.container_id = identity.first,
-                 .cgroup_path = identity.second,
+                {.container_id = identity.container_id,
+                 .cgroup_path = identity.cgroup_path,
                  .samples_seen = aggregate.samples_seen,
                  .first_seen_at_utc = aggregate.first_seen_at_utc,
                  .last_seen_at_utc = aggregate.last_seen_at_utc,
@@ -211,28 +173,14 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
     }
 
   private:
-    [[nodiscard]] static std::unexpected<detail::EvidenceArtifactTraversalError>
+    [[nodiscard]] static std::unexpected<evidence::ArtifactTraversalError>
     failure(std::uint64_t line_number, std::string detail) {
-        return std::unexpected(detail::EvidenceArtifactTraversalError{
+        return std::unexpected(evidence::ArtifactTraversalError{
             .detail = "Line " + std::to_string(line_number) + ": " + std::move(detail),
         });
     }
 
-    [[nodiscard]] static std::expected<std::optional<std::uint64_t>,
-                                       detail::EvidenceArtifactTraversalError>
-    parse_event_metric(const Json &value, std::uint64_t line_number, std::string_view name) {
-        if (value.is_null()) {
-            return std::optional<std::uint64_t>{};
-        }
-        std::uint64_t parsed{};
-        if (!parse_decimal(value.get<std::string>(), parsed)) {
-            return failure(line_number,
-                           "validated memory.events." + std::string{name} + " is not decimal.");
-        }
-        return std::optional<std::uint64_t>{parsed};
-    }
-
-    [[nodiscard]] static std::expected<void, detail::EvidenceArtifactTraversalError>
+    [[nodiscard]] static std::expected<void, evidence::ArtifactTraversalError>
     accumulate_counter(const std::optional<std::uint64_t> &previous,
                        const std::optional<std::uint64_t> &current,
                        EvidenceInspectionEventCounterSummary &summary, bool &saw_reset,
@@ -255,7 +203,7 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
         return {};
     }
 
-    [[nodiscard]] static std::expected<void, detail::EvidenceArtifactTraversalError>
+    [[nodiscard]] static std::expected<void, evidence::ArtifactTraversalError>
     accumulate_events(const PreviousObservation &previous, const PreviousObservation &current,
                       Aggregate &aggregate, std::uint64_t line_number) {
         bool saw_reset{};
@@ -299,6 +247,18 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
         return {};
     }
 
+    [[nodiscard]] static std::string outcome_name(const evidence::ArtifactSessionOutcome outcome) {
+        switch (outcome) {
+        case evidence::ArtifactSessionOutcome::completed:
+            return "completed";
+        case evidence::ArtifactSessionOutcome::interrupted:
+            return "interrupted";
+        case evidence::ArtifactSessionOutcome::failed:
+            return "failed";
+        }
+        return "failed";
+    }
+
     EvidenceInspectionSummary summary_;
     std::map<ContainerIdentity, Aggregate> aggregates_;
 };
@@ -308,7 +268,7 @@ class InspectionSink final : public detail::EvidenceArtifactRecordSink {
 std::expected<EvidenceInspectionSummary, EvidenceInspectionError>
 inspect_evidence_artifact(const std::filesystem::path &path) {
     InspectionSink sink{path};
-    const auto traversal = detail::traverse_evidence_artifact(path, sink);
+    const auto traversal = evidence::traverse_artifact(path, sink);
     if (!traversal.has_value()) {
         return std::unexpected(EvidenceInspectionError{.detail = traversal.error().detail});
     }

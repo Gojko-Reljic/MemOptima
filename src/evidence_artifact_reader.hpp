@@ -1,5 +1,7 @@
 #pragma once
 
+#define MEMOPTIMA_PRIVATE_EVIDENCE_ARTIFACT_READER 1
+
 #include <memoptima/evidence_input_reader.hpp>
 #include <memoptima/evidence_record_parser.hpp>
 
