@@ -3,10 +3,10 @@
 
 #include "evidence_artifact_path.hpp"
 #include "evidence_replay_metadata.hpp"
-#include "trend_analysis_replay.hpp"
 #include "utc_timestamp_parser.hpp"
 
 #include <cassert>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -170,16 +170,6 @@ replay_session(const std::filesystem::path &manifest_directory, const TrendEvide
 
 } // namespace
 
-namespace detail {
-
-std::expected<void, TrendAnalysisError>
-replay_trend_evidence_session(const std::filesystem::path &manifest_directory,
-                              const TrendEvidenceSession &session, TrendAnalyzer &analyzer) {
-    return replay_session(manifest_directory, session, analyzer);
-}
-
-} // namespace detail
-
 std::expected<TrendAnalysis, TrendAnalysisError>
 analyze_trend_manifest(const TrendManifest &manifest) {
     const auto catalog = load_trend_evidence_catalog(manifest);
@@ -190,8 +180,7 @@ analyze_trend_manifest(const TrendManifest &manifest) {
 
     TrendAnalyzer analyzer;
     for (const auto &session : catalog->sessions) {
-        const auto replayed =
-            detail::replay_trend_evidence_session(manifest.directory, session, analyzer);
+        const auto replayed = replay_session(manifest.directory, session, analyzer);
         if (!replayed.has_value()) {
             return std::unexpected(replayed.error());
         }
