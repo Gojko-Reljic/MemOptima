@@ -1,4 +1,4 @@
-#include <memoptima/trends/trend_manifest.hpp>
+#include <memoptima/evidence/artifact_manifest.hpp>
 
 #include <memoptima/evidence_input_reader.hpp>
 
@@ -14,23 +14,23 @@
 #include <system_error>
 #include <utility>
 
-namespace memoptima::trends {
+namespace memoptima::evidence {
 namespace {
 
 using Json = nlohmann::ordered_json;
 
-[[nodiscard]] std::unexpected<TrendManifestParseError>
-parse_error(TrendManifestParseErrorCode code, std::string json_path, std::string detail) {
-    return std::unexpected(TrendManifestParseError{
+[[nodiscard]] std::unexpected<ArtifactManifestParseError>
+parse_error(ArtifactManifestParseErrorCode code, std::string json_path, std::string detail) {
+    return std::unexpected(ArtifactManifestParseError{
         .code = code,
         .json_path = std::move(json_path),
         .detail = std::move(detail),
     });
 }
 
-[[nodiscard]] std::unexpected<TrendManifestLoadError> load_error(TrendManifestLoadErrorCode code,
-                                                                 std::string detail) {
-    return std::unexpected(TrendManifestLoadError{.code = code, .detail = std::move(detail)});
+[[nodiscard]] std::unexpected<ArtifactManifestLoadError>
+load_error(ArtifactManifestLoadErrorCode code, std::string detail) {
+    return std::unexpected(ArtifactManifestLoadError{.code = code, .detail = std::move(detail)});
 }
 
 [[nodiscard]] bool has_exact_keys(const Json &object,
@@ -43,54 +43,54 @@ parse_error(TrendManifestParseErrorCode code, std::string json_path, std::string
                                [&object](std::string_view key) { return object.contains(key); });
 }
 
-[[nodiscard]] std::expected<std::filesystem::path, TrendManifestParseError>
+[[nodiscard]] std::expected<std::filesystem::path, ArtifactManifestParseError>
 parse_artifact_path(std::string_view text, const std::filesystem::path &directory,
                     std::size_t index) {
     const std::string json_path = "$.artifacts[" + std::to_string(index) + "].path";
     if (text.empty()) {
-        return parse_error(TrendManifestParseErrorCode::invalid_artifact_path, json_path,
+        return parse_error(ArtifactManifestParseErrorCode::invalid_artifact_path, json_path,
                            "The artifact path must not be empty.");
     }
     if (text.find('\0') != std::string_view::npos) {
-        return parse_error(TrendManifestParseErrorCode::invalid_artifact_path, json_path,
+        return parse_error(ArtifactManifestParseErrorCode::invalid_artifact_path, json_path,
                            "The artifact path must not contain a NUL byte.");
     }
 
     const std::filesystem::path raw{text};
     if (raw.is_absolute()) {
-        return parse_error(TrendManifestParseErrorCode::invalid_artifact_path, json_path,
+        return parse_error(ArtifactManifestParseErrorCode::invalid_artifact_path, json_path,
                            "The artifact path must be relative.");
     }
     for (const auto &component : raw) {
         if (component == "..") {
-            return parse_error(TrendManifestParseErrorCode::invalid_artifact_path, json_path,
+            return parse_error(ArtifactManifestParseErrorCode::invalid_artifact_path, json_path,
                                "The artifact path must not escape the manifest directory.");
         }
     }
 
     const std::filesystem::path normalized = raw.lexically_normal();
     if (normalized.empty() || normalized == ".") {
-        return parse_error(TrendManifestParseErrorCode::invalid_artifact_path, json_path,
+        return parse_error(ArtifactManifestParseErrorCode::invalid_artifact_path, json_path,
                            "The artifact path must name a file.");
     }
     return (directory / normalized).lexically_normal();
 }
 
-[[nodiscard]] TrendManifestLoadErrorCode load_error_code(EvidenceInputErrorCode code) {
+[[nodiscard]] ArtifactManifestLoadErrorCode load_error_code(EvidenceInputErrorCode code) {
     switch (code) {
     case EvidenceInputErrorCode::input_open_failed:
-        return TrendManifestLoadErrorCode::input_open_failed;
+        return ArtifactManifestLoadErrorCode::input_open_failed;
     case EvidenceInputErrorCode::input_is_symbolic_link:
-        return TrendManifestLoadErrorCode::input_is_symbolic_link;
+        return ArtifactManifestLoadErrorCode::input_is_symbolic_link;
     case EvidenceInputErrorCode::input_not_regular_file:
-        return TrendManifestLoadErrorCode::input_not_regular_file;
+        return ArtifactManifestLoadErrorCode::input_not_regular_file;
     case EvidenceInputErrorCode::input_read_failed:
-        return TrendManifestLoadErrorCode::input_read_failed;
+        return ArtifactManifestLoadErrorCode::input_read_failed;
     case EvidenceInputErrorCode::line_too_long:
     case EvidenceInputErrorCode::input_too_large:
-        return TrendManifestLoadErrorCode::input_too_large;
+        return ArtifactManifestLoadErrorCode::input_too_large;
     }
-    return TrendManifestLoadErrorCode::input_read_failed;
+    return ArtifactManifestLoadErrorCode::input_read_failed;
 }
 
 [[nodiscard]] bool is_within_directory(const std::filesystem::path &path,
@@ -99,7 +99,7 @@ parse_artifact_path(std::string_view text, const std::filesystem::path &director
     return !relative.empty() && *relative.begin() != "..";
 }
 
-[[nodiscard]] std::expected<std::filesystem::path, TrendManifestLoadError>
+[[nodiscard]] std::expected<std::filesystem::path, ArtifactManifestLoadError>
 canonical_manifest_directory(const std::filesystem::path &manifest_path) {
     const std::filesystem::path source_directory = manifest_path.parent_path().empty()
                                                        ? std::filesystem::path{"."}
@@ -108,7 +108,7 @@ canonical_manifest_directory(const std::filesystem::path &manifest_path) {
     const std::filesystem::path absolute_directory =
         std::filesystem::absolute(source_directory, error);
     if (error) {
-        return load_error(TrendManifestLoadErrorCode::input_open_failed,
+        return load_error(ArtifactManifestLoadErrorCode::input_open_failed,
                           "Unable to resolve the manifest directory: " + error.message());
     }
 
@@ -127,37 +127,37 @@ canonical_manifest_directory(const std::filesystem::path &manifest_path) {
         const std::filesystem::file_status status =
             std::filesystem::symlink_status(inspected_directory, error);
         if (error) {
-            return load_error(TrendManifestLoadErrorCode::input_open_failed,
+            return load_error(ArtifactManifestLoadErrorCode::input_open_failed,
                               "Unable to inspect the manifest directory: " + error.message());
         }
         if (std::filesystem::is_symlink(status)) {
-            return load_error(TrendManifestLoadErrorCode::input_is_symbolic_link,
+            return load_error(ArtifactManifestLoadErrorCode::input_is_symbolic_link,
                               "The manifest directory path must not contain a symbolic link.");
         }
     }
 
     std::filesystem::path directory = std::filesystem::weakly_canonical(source_directory, error);
     if (error) {
-        return load_error(TrendManifestLoadErrorCode::input_open_failed,
+        return load_error(ArtifactManifestLoadErrorCode::input_open_failed,
                           "Unable to resolve the manifest directory: " + error.message());
     }
     return directory;
 }
 
-[[nodiscard]] std::expected<void, TrendManifestLoadError>
-validate_artifact_containment(TrendManifest &manifest) {
+[[nodiscard]] std::expected<void, ArtifactManifestLoadError>
+validate_artifact_containment(ArtifactManifest &manifest) {
     for (std::size_t index{}; index < manifest.artifact_paths.size(); ++index) {
         std::error_code error;
         const std::filesystem::path resolved =
             std::filesystem::weakly_canonical(manifest.artifact_paths[index], error);
         if (error) {
             return load_error(
-                TrendManifestLoadErrorCode::parse_failed,
+                ArtifactManifestLoadErrorCode::parse_failed,
                 "$.artifacts[" + std::to_string(index) +
                     "].path: Unable to resolve the artifact path: " + error.message());
         }
         if (!is_within_directory(resolved, manifest.directory)) {
-            return load_error(TrendManifestLoadErrorCode::parse_failed,
+            return load_error(ArtifactManifestLoadErrorCode::parse_failed,
                               "$.artifacts[" + std::to_string(index) +
                                   "].path: The artifact path resolves outside the manifest "
                                   "directory.");
@@ -168,65 +168,65 @@ validate_artifact_containment(TrendManifest &manifest) {
 
 } // namespace
 
-std::expected<TrendManifest, TrendManifestParseError>
-parse_trend_manifest(std::string_view text, const std::filesystem::path &directory) {
+std::expected<ArtifactManifest, ArtifactManifestParseError>
+parse_artifact_manifest(std::string_view text, const std::filesystem::path &directory) {
     auto parsed_json = detail::parse_strict_json(text);
     if (!parsed_json.has_value()) {
         return std::visit(
             detail::Overloaded{
                 [&](const detail::StrictJsonNestingTooDeep &) {
-                    return parse_error(TrendManifestParseErrorCode::nesting_too_deep, "$",
+                    return parse_error(ArtifactManifestParseErrorCode::nesting_too_deep, "$",
                                        "The JSON value exceeds the maximum nesting depth of 64.");
                 },
                 [&](const detail::StrictJsonInvalidJson &) {
-                    return parse_error(TrendManifestParseErrorCode::invalid_json, "$",
+                    return parse_error(ArtifactManifestParseErrorCode::invalid_json, "$",
                                        "The manifest is not valid JSON.");
                 },
                 [&](const detail::StrictJsonDuplicateKey &duplicate) {
                     return parse_error(
-                        TrendManifestParseErrorCode::duplicate_key,
+                        ArtifactManifestParseErrorCode::duplicate_key,
                         detail::append_json_member(duplicate.object_path, duplicate.key),
                         "The key occurs more than once in this object.");
                 },
                 [&](const detail::StrictJsonResourceLimitExceeded &limit) {
-                    return parse_error(TrendManifestParseErrorCode::invalid_json, "$",
+                    return parse_error(ArtifactManifestParseErrorCode::invalid_json, "$",
                                        limit.detail);
                 }},
             parsed_json.error());
     }
     const Json parsed = std::move(*parsed_json);
     if (!parsed.is_object()) {
-        return parse_error(TrendManifestParseErrorCode::root_not_object, "$",
+        return parse_error(ArtifactManifestParseErrorCode::root_not_object, "$",
                            "The manifest root must be an object.");
     }
     if (!parsed.contains("manifest_version") || !parsed.contains("artifacts")) {
-        return parse_error(TrendManifestParseErrorCode::missing_required_field, "$",
+        return parse_error(ArtifactManifestParseErrorCode::missing_required_field, "$",
                            "The manifest requires manifest_version and artifacts.");
     }
     if (!has_exact_keys(parsed, {"manifest_version", "artifacts"})) {
-        return parse_error(TrendManifestParseErrorCode::unknown_field, "$",
+        return parse_error(ArtifactManifestParseErrorCode::unknown_field, "$",
                            "The manifest contains an unknown field.");
     }
     if (!parsed.at("manifest_version").is_number_unsigned()) {
-        return parse_error(TrendManifestParseErrorCode::wrong_type, "$.manifest_version",
+        return parse_error(ArtifactManifestParseErrorCode::wrong_type, "$.manifest_version",
                            "The manifest version must be an unsigned integer.");
     }
     if (parsed.at("manifest_version") != 1U) {
-        return parse_error(TrendManifestParseErrorCode::unsupported_manifest_version,
+        return parse_error(ArtifactManifestParseErrorCode::unsupported_manifest_version,
                            "$.manifest_version", "Only manifest_version 1 is supported.");
     }
     if (!parsed.at("artifacts").is_array()) {
-        return parse_error(TrendManifestParseErrorCode::wrong_type, "$.artifacts",
+        return parse_error(ArtifactManifestParseErrorCode::wrong_type, "$.artifacts",
                            "The artifacts field must be an array.");
     }
 
     const auto &artifacts = parsed.at("artifacts");
-    if (artifacts.empty() || artifacts.size() > kTrendManifestMaximumArtifacts) {
-        return parse_error(TrendManifestParseErrorCode::invalid_artifact_count, "$.artifacts",
+    if (artifacts.empty() || artifacts.size() > kArtifactManifestMaximumArtifacts) {
+        return parse_error(ArtifactManifestParseErrorCode::invalid_artifact_count, "$.artifacts",
                            "The manifest must contain from 1 through 128 artifacts.");
     }
 
-    TrendManifest manifest{
+    ArtifactManifest manifest{
         .directory = directory.lexically_normal(),
         .artifact_paths = {},
     };
@@ -234,22 +234,22 @@ parse_trend_manifest(std::string_view text, const std::filesystem::path &directo
     for (std::size_t index{}; index < artifacts.size(); ++index) {
         const Json &artifact = artifacts.at(index);
         if (!artifact.is_object()) {
-            return parse_error(TrendManifestParseErrorCode::wrong_type,
+            return parse_error(ArtifactManifestParseErrorCode::wrong_type,
                                "$.artifacts[" + std::to_string(index) + "]",
                                "Each artifact must be an object.");
         }
         if (!artifact.contains("path")) {
-            return parse_error(TrendManifestParseErrorCode::missing_required_field,
+            return parse_error(ArtifactManifestParseErrorCode::missing_required_field,
                                "$.artifacts[" + std::to_string(index) + "]",
                                "Each artifact requires a path field.");
         }
         if (!has_exact_keys(artifact, {"path"})) {
-            return parse_error(TrendManifestParseErrorCode::unknown_field,
+            return parse_error(ArtifactManifestParseErrorCode::unknown_field,
                                "$.artifacts[" + std::to_string(index) + "]",
                                "Each artifact contains an unknown field.");
         }
         if (!artifact.at("path").is_string()) {
-            return parse_error(TrendManifestParseErrorCode::wrong_type,
+            return parse_error(ArtifactManifestParseErrorCode::wrong_type,
                                "$.artifacts[" + std::to_string(index) + "].path",
                                "The artifact path must be a string.");
         }
@@ -260,7 +260,7 @@ parse_trend_manifest(std::string_view text, const std::filesystem::path &directo
             return std::unexpected(path.error());
         }
         if (!seen_paths.insert(*path).second) {
-            return parse_error(TrendManifestParseErrorCode::duplicate_artifact_path,
+            return parse_error(ArtifactManifestParseErrorCode::duplicate_artifact_path,
                                "$.artifacts[" + std::to_string(index) + "].path",
                                "The artifact path is duplicated.");
         }
@@ -269,10 +269,10 @@ parse_trend_manifest(std::string_view text, const std::filesystem::path &directo
     return manifest;
 }
 
-std::expected<TrendManifest, TrendManifestLoadError>
-load_trend_manifest(const std::filesystem::path &manifest_path) {
-    auto input = EvidenceInputReader::open(manifest_path, kTrendManifestMaximumBytes,
-                                           kTrendManifestMaximumBytes);
+std::expected<ArtifactManifest, ArtifactManifestLoadError>
+load_artifact_manifest(const std::filesystem::path &manifest_path) {
+    auto input = EvidenceInputReader::open(manifest_path, kArtifactManifestMaximumBytes,
+                                           kArtifactManifestMaximumBytes);
     if (!input.has_value()) {
         return load_error(load_error_code(input.error().code), input.error().detail);
     }
@@ -280,11 +280,11 @@ load_trend_manifest(const std::filesystem::path &manifest_path) {
     std::error_code size_error;
     const std::uintmax_t input_size = std::filesystem::file_size(manifest_path, size_error);
     if (size_error) {
-        return load_error(TrendManifestLoadErrorCode::input_read_failed,
+        return load_error(ArtifactManifestLoadErrorCode::input_read_failed,
                           "Unable to determine the manifest size: " + size_error.message());
     }
-    if (input_size > kTrendManifestMaximumBytes) {
-        return load_error(TrendManifestLoadErrorCode::input_too_large,
+    if (input_size > kArtifactManifestMaximumBytes) {
+        return load_error(ArtifactManifestLoadErrorCode::input_too_large,
                           "The manifest exceeds the configured size limit.");
     }
 
@@ -299,9 +299,9 @@ load_trend_manifest(const std::filesystem::path &manifest_path) {
             break;
         }
         const std::size_t delimiter_bytes = input->last_line_was_terminated() ? 1U : 0U;
-        if (physical_bytes > kTrendManifestMaximumBytes - delimiter_bytes ||
-            (**line).size() > kTrendManifestMaximumBytes - physical_bytes - delimiter_bytes) {
-            return load_error(TrendManifestLoadErrorCode::input_too_large,
+        if (physical_bytes > kArtifactManifestMaximumBytes - delimiter_bytes ||
+            (**line).size() > kArtifactManifestMaximumBytes - physical_bytes - delimiter_bytes) {
+            return load_error(ArtifactManifestLoadErrorCode::input_too_large,
                               "The manifest exceeds the configured size limit.");
         }
         physical_bytes += delimiter_bytes + (**line).size();
@@ -315,9 +315,9 @@ load_trend_manifest(const std::filesystem::path &manifest_path) {
     if (!directory.has_value()) {
         return std::unexpected(directory.error());
     }
-    auto parsed = parse_trend_manifest(text, *directory);
+    auto parsed = parse_artifact_manifest(text, *directory);
     if (!parsed.has_value()) {
-        return load_error(TrendManifestLoadErrorCode::parse_failed,
+        return load_error(ArtifactManifestLoadErrorCode::parse_failed,
                           parsed.error().json_path + ": " + parsed.error().detail);
     }
     // Lexical checks reject explicit traversal; canonical containment also rejects symlink escapes.
@@ -328,4 +328,4 @@ load_trend_manifest(const std::filesystem::path &manifest_path) {
     return std::move(*parsed);
 }
 
-} // namespace memoptima::trends
+} // namespace memoptima::evidence

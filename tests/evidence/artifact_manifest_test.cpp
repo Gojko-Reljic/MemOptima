@@ -1,4 +1,4 @@
-#include <memoptima/trends/trend_manifest.hpp>
+#include <memoptima/evidence/artifact_manifest.hpp>
 
 #include <gtest/gtest.h>
 
@@ -9,11 +9,25 @@
 
 #include <unistd.h>
 
-namespace memoptima::trends {
+namespace memoptima::evidence {
 namespace {
 
+using TrendManifestParseErrorCode = ArtifactManifestParseErrorCode;
+using TrendManifestLoadErrorCode = ArtifactManifestLoadErrorCode;
+inline constexpr std::size_t kTrendManifestMaximumBytes = kArtifactManifestMaximumBytes;
+inline constexpr std::size_t kTrendManifestMaximumArtifacts = kArtifactManifestMaximumArtifacts;
+
+[[nodiscard]] auto parse_trend_manifest(std::string_view text,
+                                        const std::filesystem::path &directory) {
+    return parse_artifact_manifest(text, directory);
+}
+
+[[nodiscard]] auto load_trend_manifest(const std::filesystem::path &manifest_path) {
+    return load_artifact_manifest(manifest_path);
+}
+
 TEST(TrendManifest, ParsesAndResolvesRelativeArtifactPaths) {
-    const auto manifest = parse_trend_manifest(
+    const auto manifest = parse_artifact_manifest(
         R"({"manifest_version":1,"artifacts":[{"path":"evidence/one.jsonl"},{"path":"two.jsonl"}]})",
         "/tmp/trend-set");
 
@@ -25,11 +39,11 @@ TEST(TrendManifest, ParsesAndResolvesRelativeArtifactPaths) {
 }
 
 TEST(TrendManifest, RejectsClosedSchemaViolations) {
-    const auto unknown = parse_trend_manifest(
+    const auto unknown = parse_artifact_manifest(
         R"({"manifest_version":1,"artifacts":[{"path":"one.jsonl"}],"extra":true})", "/tmp");
-    const auto missing = parse_trend_manifest(R"({"manifest_version":1})", "/tmp");
+    const auto missing = parse_artifact_manifest(R"({"manifest_version":1})", "/tmp");
     const auto wrong_path_type =
-        parse_trend_manifest(R"({"manifest_version":1,"artifacts":[{"path":null}]})", "/tmp");
+        parse_artifact_manifest(R"({"manifest_version":1,"artifacts":[{"path":null}]})", "/tmp");
 
     ASSERT_FALSE(unknown.has_value());
     ASSERT_FALSE(missing.has_value());
@@ -399,4 +413,4 @@ TEST(TrendManifest, LoaderRejectsArtifactPathEscapingThroughAnIntermediateLink) 
 }
 
 } // namespace
-} // namespace memoptima::trends
+} // namespace memoptima::evidence

@@ -104,8 +104,8 @@ class TrendEvidenceSessionCatalogTest : public testing::Test {
         return path;
     }
 
-    [[nodiscard]] TrendManifest manifest(std::string_view json) const {
-        const auto parsed = parse_trend_manifest(json, directory_);
+    [[nodiscard]] evidence::ArtifactManifest manifest(std::string_view json) const {
+        const auto parsed = evidence::parse_artifact_manifest(json, directory_);
         EXPECT_TRUE(parsed.has_value());
         return *parsed;
     }

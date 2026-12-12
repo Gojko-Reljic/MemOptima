@@ -3,7 +3,8 @@
 ## Purpose
 
 A trend manifest explicitly selects local evidence artifacts for
-`memoptima trends analyze <MANIFEST>`. It is one versioned JSON document, not JSON Lines. It
+`memoptima trends analyze <MANIFEST>` and `memoptima forecast evaluate <MANIFEST>`. It is one
+versioned JSON document, not JSON Lines. It
 selects evidence and does not assert a logical workload identity or inject analytical metadata.
 
 ## Manifest version 1

@@ -7,6 +7,7 @@ add_library(memoptima_core STATIC
     container_observation_summary.cpp
     docker_container_memory_snapshot.cpp
     evidence_replay_metadata.cpp
+    evidence/artifact_manifest.cpp
     evidence_artifact_reader.cpp
     evidence_artifact_stream.cpp
     evidence_input_reader.cpp
@@ -40,7 +41,6 @@ add_library(memoptima_core STATIC
     memory_snapshot.cpp
     process_memory_info.cpp
     sampling/sampling_configuration.cpp
-    trends/trend_manifest.cpp
     utc_timestamp.cpp
     utc_timestamp_parser.cpp
 )

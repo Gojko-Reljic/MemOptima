@@ -171,7 +171,7 @@ replay_session(const std::filesystem::path &manifest_directory, const TrendEvide
 } // namespace
 
 std::expected<TrendAnalysis, TrendAnalysisError>
-analyze_trend_manifest(const TrendManifest &manifest) {
+analyze_trend_manifest(const evidence::ArtifactManifest &manifest) {
     const auto catalog = load_trend_evidence_catalog(manifest);
     if (!catalog.has_value()) {
         return service_error(TrendAnalysisErrorCode::catalog_failed, catalog.error().artifact_path,

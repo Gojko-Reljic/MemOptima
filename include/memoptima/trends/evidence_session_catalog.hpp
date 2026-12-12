@@ -1,7 +1,7 @@
 #pragma once
 
+#include <memoptima/evidence/artifact_manifest.hpp>
 #include <memoptima/evidence/container_identity.hpp>
-#include <memoptima/trends/trend_manifest.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -52,6 +52,6 @@ struct TrendEvidenceCatalogError {
 // Loads selected artifacts through the shared safe validator, sorts them by session start time,
 // and rejects overlapping observation windows for the same strict container identity.
 [[nodiscard]] std::expected<TrendEvidenceCatalog, TrendEvidenceCatalogError>
-load_trend_evidence_catalog(const TrendManifest &manifest);
+load_trend_evidence_catalog(const evidence::ArtifactManifest &manifest);
 
 } // namespace memoptima::trends

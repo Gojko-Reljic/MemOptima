@@ -144,7 +144,7 @@ replay_session(const std::filesystem::path &manifest_directory,
 } // namespace
 
 std::expected<ForecastEvaluationReport, ForecastEvaluationError>
-evaluate_forecast_manifest(const trends::TrendManifest &manifest) {
+evaluate_forecast_manifest(const evidence::ArtifactManifest &manifest) {
     const auto catalog = trends::load_trend_evidence_catalog(manifest);
     if (!catalog.has_value()) {
         return service_error(ForecastEvaluationErrorCode::catalog_failed,

@@ -120,8 +120,8 @@ load_session(const std::filesystem::path &manifest_directory,
 } // namespace
 
 std::expected<TrendEvidenceCatalog, TrendEvidenceCatalogError>
-load_trend_evidence_catalog(const TrendManifest &manifest) {
-    if (manifest.artifact_paths.size() > kTrendManifestMaximumArtifacts) {
+load_trend_evidence_catalog(const evidence::ArtifactManifest &manifest) {
+    if (manifest.artifact_paths.size() > evidence::kArtifactManifestMaximumArtifacts) {
         return catalog_error(TrendEvidenceCatalogErrorCode::resource_limit_exceeded, {},
                              "The manifest exceeds the configured artifact limit.");
     }
