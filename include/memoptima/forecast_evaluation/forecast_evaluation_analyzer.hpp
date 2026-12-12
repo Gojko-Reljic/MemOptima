@@ -1,9 +1,9 @@
 #pragma once
 
+#include <memoptima/evidence/container_identity.hpp>
 #include <memoptima/forecast/memory_current_forecast.hpp>
 
 #include <chrono>
-#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -17,12 +17,7 @@ namespace memoptima::forecast_evaluation {
 
 using ForecastEvaluationTimePoint = std::chrono::sys_time<std::chrono::milliseconds>;
 
-struct ContainerIdentity {
-    std::string container_id;
-    std::string cgroup_path;
-
-    [[nodiscard]] auto operator<=>(const ContainerIdentity &) const = default;
-};
+using ContainerIdentity = evidence::ContainerIdentity;
 
 struct SampleStart {
     ForecastEvaluationTimePoint captured_at;

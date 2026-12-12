@@ -1932,7 +1932,7 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 
 ## ADR-072: Amend ADR-070 forecast-evidence identifier normalization
 
-- **Status:** Proposed
+- **Status:** Approved (recorded after implementation in 2cf2840)
 - **Decision:** ADR-072 amends ADR-070's statement that its first typed-stream refactoring does
   not change CLI output. The schema-v1 typed adapter validates a Docker container identifier and
   constructs the canonical `evidence::ContainerIdentity` with lowercase hexadecimal letters.
