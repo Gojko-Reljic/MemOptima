@@ -1972,6 +1972,81 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   behavior and requires a special case for a bare filename); or alter ADR-070 in place (rejected
   because approved ADRs retain their historical text and later decisions record amendments).
 
+## ADR-073: Move artifact manifests and catalogs to the evidence layer
+
+- **Status:** Approved
+- **Decision:** This decision amends ADR-069's definition of a public C++ contract. A public
+  contract is a declaration under `include/memoptima/**` exposed through a project target's
+  `PUBLIC` or `INTERFACE` include directories, whether a consumer obtains it after installation
+  or through `add_subdirectory` or FetchContent. MemOptima does not currently install C++ headers
+  or libraries; this definition records the existing target-level contract and does not add an
+  installation promise.
+
+  Version 0.12 moves artifact selection and multi-artifact cataloging from `trends` to
+  `evidence`. The evidence layer owns `ArtifactManifest`, its parse and load functions,
+  parse/load error types, manifest limits, `ArtifactCatalog`, catalog session and observation
+  window types, catalog error types, and the catalog-window limit. The new names are:
+
+  | Existing public declaration | Version 0.12 evidence declaration |
+  |---|---|
+  | `trends::TrendManifest` | `evidence::ArtifactManifest` |
+  | `trends::TrendManifestParseError(Code)` | `evidence::ArtifactManifestParseError(Code)` |
+  | `trends::TrendManifestLoadError(Code)` | `evidence::ArtifactManifestLoadError(Code)` |
+  | `trends::parse_trend_manifest` | `evidence::parse_artifact_manifest` |
+  | `trends::load_trend_manifest` | `evidence::load_artifact_manifest` |
+  | `trends::kTrendManifestMaximumBytes` | `evidence::kArtifactManifestMaximumBytes` |
+  | `trends::kTrendManifestMaximumArtifacts` | `evidence::kArtifactManifestMaximumArtifacts` |
+  | `trends::TrendContainerObservationWindow` | `evidence::ArtifactCatalogObservationWindow` |
+  | `trends::TrendEvidenceSession` | `evidence::ArtifactCatalogSession` |
+  | `trends::TrendEvidenceCatalog` | `evidence::ArtifactCatalog` |
+  | `trends::TrendEvidenceCatalogError(Code)` | `evidence::ArtifactCatalogError(Code)` |
+  | `trends::kTrendEvidenceCatalogMaximumContainerWindows` | `evidence::kArtifactCatalogMaximumContainerWindows` |
+  | `trends::load_trend_evidence_catalog` | `evidence::load_artifact_catalog` |
+
+  Manifest parse and load error enum values, and catalog error enum values, move one-to-one with
+  no added or removed values. `trends::analyze_trend_manifest` and
+  `forecast_evaluation::evaluate_forecast_manifest` retain their names but take
+  `const evidence::ArtifactManifest &`. The old `trends::*` manifest and catalog declarations
+  are removed in version 0.12 rather than retained as aliases or deprecated declarations. Release
+  notes provide the table above as the C++ API migration path.
+
+  The manifest remains a version-1 artifact-selection format with the existing
+  `manifest_version`, JSON grammar, limits, path rules, and validation semantics. Its documented
+  filename and CLI terminology remain `trend-manifest-format.md` and `trends analyze`; the same
+  format is also accepted by `forecast evaluate`. This decision moves C++ ownership only; it does
+  not change the manifest schema or its compatibility version.
+
+  The evidence catalog works only over normalized records delivered by `ArtifactSink`, never over
+  raw JSON. It orders sessions by validated start time, rejects overlap for the same strict
+  container identity, bounds observation windows at 4,096, and bounds a manifest at 128
+  artifacts. These are evidence invariants for every multi-artifact analysis, not trends-only
+  rules. `TrendAnalysisErrorCode::catalog_failed` and
+  `ForecastEvaluationErrorCode::catalog_failed` remain caller-level results, so existing CLI
+  output and diagnostics stay unchanged.
+
+  The module boundary is enforced in both directions: `forecast_evaluation` must not include
+  `memoptima/trends/*`, `trends` must not include
+  `memoptima/forecast_evaluation/*`, and `evidence` implementation or public headers must not
+  include either higher-level module. The implementation adds compile-time marker checks for each
+  prohibition. Existing manifest and catalog tests move to `tests/evidence/` without changing
+  their cases. Golden CLI tests for `trends analyze` and `forecast evaluate` remain unchanged.
+- **Reason:** The shared replay metadata work from ADR-070 removed private implementation
+  coupling, but forecast evaluation still consumes a public trends manifest and catalog. Artifact
+  selection, safe traversal, temporal ordering, overlap detection, and resource limits describe
+  evidence processing rather than trend analysis. Moving the whole contract to the lower layer
+  makes the dependency graph accurate before schema-v2 adapters and mixed-version manifests add
+  more consumers.
+- **Consequence:** This is a version-0.12 public C++ API migration under ADR-069. Downstream
+  target consumers replace the removed trends declarations with the evidence declarations in the
+  migration table. No CLI command, artifact schema, manifest schema, terminal error text, or
+  exit status changes. Schema-v2 writer and reader work remains blocked until ADR-071 is approved.
+- **Alternatives considered:** Move only the catalog while retaining `TrendManifest` (rejected
+  because forecast evaluation would still depend on a trends public header and constant); retain
+  source-compatible trends aliases (rejected because two names would preserve the wrong ownership
+  and prolong the migration); rename the manifest file format or increment its version (rejected
+  because this refactoring does not alter its JSON contract); or leave cataloging in each consumer
+  (rejected because ordering, overlap, resource-bound, and safe-input semantics would drift).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
