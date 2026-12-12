@@ -18,6 +18,17 @@ struct State {
     EvidenceForecastStatus status{EvidenceForecastStatus::available};
 };
 
+struct ForecastObservation {
+    std::optional<std::uint64_t> current_memory_bytes;
+    evidence::ArtifactMemoryLimit maximum_memory;
+};
+
+[[nodiscard]] bool equivalent(const ForecastObservation &left, const ForecastObservation &right) {
+    return left.current_memory_bytes == right.current_memory_bytes &&
+           left.maximum_memory.kind == right.maximum_memory.kind &&
+           left.maximum_memory.bytes == right.maximum_memory.bytes;
+}
+
 EvidenceForecastStatus map_status(MemoryLimitForecastAvailability value) {
     switch (value) {
     case MemoryLimitForecastAvailability::available:
@@ -52,7 +63,22 @@ class Sink final : public evidence::ArtifactSink {
     std::expected<void, evidence::ArtifactTraversalError>
     consume(const evidence::ArtifactSample &sample) override {
         ++samples_;
+        std::map<std::string, ForecastObservation> sample_observations;
         for (const auto &container : sample.containers) {
+            const ForecastObservation observation{.current_memory_bytes =
+                                                      container.current_memory_bytes,
+                                                  .maximum_memory = container.maximum_memory};
+            const auto [position, inserted] =
+                sample_observations.emplace(container.identity.container_id, observation);
+            if (!inserted) {
+                if (!equivalent(position->second, observation)) {
+                    return failure(sample.line_number,
+                                   "a canonical container ID has conflicting memory observations "
+                                   "in one sample.");
+                }
+                continue;
+            }
+
             auto &state = states_[container.identity.container_id];
             ++state.observed;
             if (state.status != EvidenceForecastStatus::available) {
@@ -85,6 +111,13 @@ class Sink final : public evidence::ArtifactSink {
     std::map<std::string, State> &states() { return states_; }
 
   private:
+    [[nodiscard]] static std::unexpected<evidence::ArtifactTraversalError>
+    failure(const std::uint64_t line_number, std::string detail) {
+        return std::unexpected(evidence::ArtifactTraversalError{
+            .detail = "Line " + std::to_string(line_number) + ": " + std::move(detail),
+        });
+    }
+
     std::uint32_t samples_{};
     std::map<std::string, State> states_;
 };

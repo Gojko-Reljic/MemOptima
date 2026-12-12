@@ -112,9 +112,15 @@ TEST(EvidenceForecast, CanonicalizesAndGroupsContainerIdentifiersRegardlessOfLet
     const std::vector<std::string> identifiers{
         std::string{kId}, std::string(64, 'A'),
         "AaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAa"};
+    const std::vector<std::string> duplicate_identifiers{
+        std::string(64, 'A'), "AaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAa",
+        std::string{kId}};
     for (std::size_t index{}; index < identifiers.size(); ++index) {
         Json sample_record = Json::parse(records[index + 1U]);
         sample_record.at("containers").at(0).at("container_id") = identifiers[index];
+        Json duplicate = sample_record.at("containers").at(0);
+        duplicate.at("container_id") = duplicate_identifiers[index];
+        sample_record.at("containers").push_back(std::move(duplicate));
         records[index + 1U] = sample_record.dump();
     }
     {
@@ -131,6 +137,37 @@ TEST(EvidenceForecast, CanonicalizesAndGroupsContainerIdentifiersRegardlessOfLet
     EXPECT_EQ(result->containers.front().container_id, kId);
     EXPECT_EQ(result->containers.front().observed_sample_count, 3U);
     EXPECT_EQ(result->containers.front().status, EvidenceForecastStatus::available);
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceForecast, RejectsConflictingSameSampleCanonicalIdentifierObservations) {
+    const auto path = write_artifact({snapshot(100, 400), snapshot(200, 400), snapshot(300, 400)});
+    std::vector<std::string> records;
+    {
+        std::ifstream input{path};
+        std::string record;
+        while (std::getline(input, record)) {
+            records.push_back(std::move(record));
+        }
+    }
+    ASSERT_EQ(records.size(), 5U);
+    Json first_sample = Json::parse(records[1]);
+    Json conflicting_duplicate = first_sample.at("containers").at(0);
+    conflicting_duplicate.at("container_id") = std::string(64, 'A');
+    conflicting_duplicate.at("memory").at("current_bytes") = "101";
+    first_sample.at("containers").push_back(std::move(conflicting_duplicate));
+    records[1] = first_sample.dump();
+    {
+        std::ofstream output{path, std::ios::trunc};
+        for (const auto &record : records) {
+            output << record << '\n';
+        }
+    }
+
+    const auto result = forecast_evidence_artifact(path);
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_NE(result.error().detail.find("conflicting memory observations"), std::string::npos);
     std::filesystem::remove(path);
 }
 
