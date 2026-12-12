@@ -1851,6 +1851,85 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   to full identity during the refactoring (deferred because it changes normal CLI row cardinality
   and needs its own explicit output-contract decision).
 
+## ADR-071: Define schema-v2 source diagnostics and memory signals
+
+- **Status:** Proposed
+- **Decision:** Evidence schema version 2 will preserve the canonical full container identity from
+  ADR-070 and represent every collected memory signal in one of three states: a value, not
+  exposed, or unavailable. A JSON `null` is never sufficient by itself. Every null signal has
+  exactly one explanation: its canonical metric name occurs in `not_exposed_metrics`, or its
+  source file occurs in `unavailable_sources`. A signal with a value occurs in neither list.
+
+  The schema-v2 `memory` object contains `current_bytes`, `min_bytes`, `low_bytes`,
+  `high_bytes`, `max_bytes`, and `peak_bytes`; hierarchical `events` and local
+  `events_local`, each with `low`, `high`, `max`, `oom`, `oom_kill`, and `oom_group_kill`;
+  `stat` with `anonymous_bytes`, `file_backed_bytes`, `inactive_file_bytes`,
+  `active_file_bytes`, `shmem_bytes`, `file_dirty_bytes`, `file_writeback_bytes`,
+  `workingset_refault_anon`, `workingset_refault_file`, and `pgmajfault`; `swap` with
+  `current_bytes`, `high_bytes`, `max_bytes`, `peak_bytes`, and `events.high`, `events.max`,
+  and `events.fail`; and PSI `some` and `full` measurements. This is 37 individually nullable
+  signals. `memory.peak` and `memory.swap.peak` are optional high-watermark signals included in
+  schema v2 rather than deferred to another schema version.
+
+  `unavailable_sources` records at most one diagnostic per source file. Its entries contain only
+  `source`, a value from a fixed source-name vocabulary; `code`, a value from a fixed diagnostic
+  vocabulary; and a path-free `detail` limited to 256 UTF-8 bytes. The cgroup path occurs only in
+  the container identity and is never repeated in a source diagnostic. `not_exposed_metrics`
+  contains only the fixed canonical metric names above, has no duplicates, and is in the
+  depth-first field order declared for the `memory` object. Readers validate all of those
+  cross-field rules. An unavailable source is not duplicated, makes every signal from that source
+  null, and is the sole explanation for those null signals; a not-exposed metric is the sole
+  explanation for its individual null signal.
+
+  `memory.current`, `memory.max`, `memory.events`, and `memory.stat` are required source files.
+  Any failure to read or parse a required source, including `ENOENT`, makes that source
+  unavailable. The optional source files are `memory.min`, `memory.low`, `memory.high`,
+  `memory.peak`, `memory.events.local`, `memory.swap.current`, `memory.swap.high`,
+  `memory.swap.max`, `memory.swap.peak`, `memory.swap.events`, and `memory.pressure`.
+  `ENOENT` or `EOPNOTSUPP` for an optional source means not exposed only when a read of
+  `memory.current` for the same cgroup succeeds in that scan. Otherwise the optional source is
+  unavailable. A missing key in a successfully parsed source file means that signal is not
+  exposed. Invalid syntax, a duplicate key, or numeric overflow makes the entire source
+  unavailable. The scanner must retain the cgroup-directory context for the observation so a
+  vanished container is reported conservatively as unavailable rather than as an unsupported
+  kernel feature.
+
+  The source vocabulary has at most 15 names and the metric vocabulary has 37 names. The existing
+  schema-v1 per-record limits remain the outer resource boundary: 4,096 containers, 4,096
+  discovery warnings, 32 MiB serialized input, and 1,048,576 SAX nodes. A measured temporary
+  schema-v2 prototype with 4,096 containers, 4,096 warnings, 365-byte cgroup paths, and the
+  larger all-sources-unavailable shape serialized to 25,813,166 bytes and 847,889 SAX nodes.
+  It leaves 200,687 nodes (about 19 percent) below the SAX limit. The all-not-exposed shape used
+  9,240,750 bytes and 569,361 nodes. These measurements include every object/array start, key,
+  and scalar value, and exclude end events, matching ADR-067's SAX definition. The implementation
+  must repeat this measurement against its final serializer before declaring schema v2 ready.
+
+  Event counters, `workingset_refault_anon`, `workingset_refault_file`, and `pgmajfault` are
+  counts, not bytes. The counter-reset and interval lower-bound rules from ADR-056 and ADR-064
+  apply to both event sets and to those `memory.stat` counters. `events` remains hierarchical and
+  `events_local` remains local; consumers must not assert that they are equal. `swap.events.high`
+  is recorded together with `swap.high_bytes`, the boundary whose crossings it counts.
+- **Reason:** Schema v1 repeats per-field diagnostic paths, conflates an absent kernel interface
+  with a failed observation, and cannot represent local memory events or the source context needed
+  for incident analysis. A source-level explanation retains the distinction without repeating a
+  potentially long untrusted path for every null field. The fixed vocabularies and reader
+  cross-validation make the three-state model unambiguous for `inspect` and future analyses while
+  preserving the resource budget established by ADR-067.
+- **Consequence:** Schema v2 is a minor-version artifact contract and requires a dedicated
+  schema-v2 writer, validator, typed adapter, golden artifacts, and migration documentation. The
+  schema-v1 writer and reader behavior remain unchanged. A consumer declares the signals it
+  needs under ADR-069 and may use a mixed v1/v2 manifest only when each artifact provides those
+  signals. The schema-v2 implementation must not expose a failed optional read as proof that a
+  kernel feature is absent.
+- **Alternatives considered:** Represent every missing signal with an independent path-bearing
+  diagnostic (rejected because it repeats untrusted text and defeats the record budget); interpret
+  every missing optional file as not exposed (rejected because a disappearing container produces
+  the same `ENOENT`); omit `events.low` or `swap.high_bytes` (rejected because they are needed to
+  interpret `memory.low` and `swap.events.high`); omit peak values until a later schema version
+  (rejected because optional high-watermarks have small bounded cost and are valuable forensic
+  context); or rely on cardinality limits without cross-field validation (rejected because
+  consumers would have to infer the meaning of null values).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
