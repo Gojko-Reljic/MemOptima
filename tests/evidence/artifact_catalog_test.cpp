@@ -1,8 +1,8 @@
+#include <memoptima/evidence/artifact_catalog.hpp>
 #include <memoptima/evidence/evidence_artifact_stream.hpp>
 #include <memoptima/sampling/evidence_models.hpp>
 #include <memoptima/sampling/jsonl_serializer.hpp>
 #include <memoptima/sampling/sampling_configuration.hpp>
-#include <memoptima/trends/evidence_session_catalog.hpp>
 
 #include <gtest/gtest.h>
 
@@ -18,8 +18,16 @@
 #include <utility>
 #include <vector>
 
-namespace memoptima::trends {
+namespace memoptima::evidence {
 namespace {
+
+using TrendEvidenceCatalogErrorCode = ArtifactCatalogErrorCode;
+inline constexpr std::size_t kTrendEvidenceCatalogMaximumContainerWindows =
+    kArtifactCatalogMaximumContainerWindows;
+
+[[nodiscard]] auto load_trend_evidence_catalog(const ArtifactManifest &manifest) {
+    return load_artifact_catalog(manifest);
+}
 
 class TrendEvidenceSessionCatalogTest : public testing::Test {
   protected:
@@ -378,4 +386,4 @@ TEST_F(TrendEvidenceSessionCatalogTest, RejectsAnArtifactPathThroughAnIntermedia
 }
 
 } // namespace
-} // namespace memoptima::trends
+} // namespace memoptima::evidence

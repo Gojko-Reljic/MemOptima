@@ -30,6 +30,7 @@ add_executable(memoptima_core_tests
     cli/container_observations_formatter_test.cpp
     container_observation_summary_test.cpp
     evidence/container_identity_test.cpp
+    evidence/artifact_catalog_test.cpp
     evidence/artifact_manifest_test.cpp
     evidence/replay_metadata_test.cpp
     docker_container_memory_snapshot_test.cpp
@@ -68,7 +69,6 @@ add_executable(memoptima_core_tests
     sampling/jsonl_writer_test.cpp
     sampling/sampling_configuration_test.cpp
     sampling/session_runner_test.cpp
-    trends/evidence_session_catalog_test.cpp
     trends/trend_analysis_service_test.cpp
     trends/trend_analyzer_test.cpp
     utc_timestamp_test.cpp

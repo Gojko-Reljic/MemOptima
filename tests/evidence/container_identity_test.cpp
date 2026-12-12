@@ -1,6 +1,6 @@
 #include <memoptima/evidence/container_identity.hpp>
 #include <memoptima/forecast_evaluation/forecast_evaluation_analyzer.hpp>
-#include <memoptima/trends/evidence_session_catalog.hpp>
+#include <memoptima/trends/trend_analyzer.hpp>
 
 #include <gtest/gtest.h>
 

@@ -1,7 +1,7 @@
 #include <memoptima/forecast_evaluation/forecast_evaluation_service.hpp>
 
+#include <memoptima/evidence/artifact_catalog.hpp>
 #include <memoptima/evidence/evidence_artifact_stream.hpp>
-#include <memoptima/trends/evidence_session_catalog.hpp>
 
 #include "evidence_artifact_path.hpp"
 #include "evidence_replay_metadata.hpp"
@@ -22,7 +22,7 @@ service_error(ForecastEvaluationErrorCode code, std::optional<std::filesystem::p
 }
 
 [[nodiscard]] evidence::detail::ArtifactReplayMetadata
-to_artifact_replay_metadata(const trends::TrendEvidenceSession &session) {
+to_artifact_replay_metadata(const evidence::ArtifactCatalogSession &session) {
     evidence::detail::ArtifactReplayMetadata metadata{
         .started_at_utc = session.started_at_utc,
         .requested_interval_ms = session.requested_interval_ms,
@@ -107,7 +107,8 @@ class ReplaySink final : public evidence::ArtifactSink {
 
 std::expected<void, ForecastEvaluationError>
 replay_session(const std::filesystem::path &manifest_directory,
-               const trends::TrendEvidenceSession &session, ForecastEvaluationAnalyzer &analyzer) {
+               const evidence::ArtifactCatalogSession &session,
+               ForecastEvaluationAnalyzer &analyzer) {
     const auto relative_path =
         evidence::detail::relative_artifact_path(manifest_directory, session.artifact_path);
     if (!relative_path.has_value()) {
@@ -145,7 +146,7 @@ replay_session(const std::filesystem::path &manifest_directory,
 
 std::expected<ForecastEvaluationReport, ForecastEvaluationError>
 evaluate_forecast_manifest(const evidence::ArtifactManifest &manifest) {
-    const auto catalog = trends::load_trend_evidence_catalog(manifest);
+    const auto catalog = evidence::load_artifact_catalog(manifest);
     if (!catalog.has_value()) {
         return service_error(ForecastEvaluationErrorCode::catalog_failed,
                              catalog.error().artifact_path, catalog.error().detail);
