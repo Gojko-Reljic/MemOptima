@@ -1930,6 +1930,48 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   context); or rely on cardinality limits without cross-field validation (rejected because
   consumers would have to infer the meaning of null values).
 
+## ADR-072: Amend ADR-070 forecast-evidence identifier normalization
+
+- **Status:** Proposed
+- **Decision:** ADR-072 amends ADR-070's statement that its first typed-stream refactoring does
+  not change CLI output. The schema-v1 typed adapter validates a Docker container identifier and
+  constructs the canonical `evidence::ContainerIdentity` with lowercase hexadecimal letters.
+  `forecast evidence` continues to group observations by container ID alone, but now uses that
+  canonical identifier for both grouping and display.
+
+  Consequently, a valid schema-v1 artifact containing uppercase or mixed-case hexadecimal Docker
+  IDs displays lowercase IDs. Observations whose IDs differ only by hexadecimal letter case are
+  one ID-only forecast group rather than separate groups. This can also change that group's
+  observation count and derived forecast when differently cased spellings occur in different
+  samples. Existing writers already emit canonical lowercase Docker IDs, so writer-produced
+  artifacts and their normal CLI output are unchanged.
+
+  The first typed-stream implementation also adds `traverse_artifact(const std::filesystem::path
+  &, ArtifactSink &)`. It preserves the existing user-supplied-path opening semantics of the
+  private schema-v1 traversal, including acceptance of a symbolic-link directory component and
+  rejection of a symbolic-link final artifact component. `traverse_artifact_beneath` remains the
+  stricter trusted-root entry point for a relative artifact path. Both functions feed the same
+  schema-neutral typed stream described by ADR-070.
+- **Reason:** ADR-070 requires schema adapters to validate and normalize an identifier before
+  constructing the canonical identity. Keeping a separate raw spelling solely for `forecast
+  evidence` would make the public typed model ambiguous and permanently retain two identities.
+  The current private traversal is also the only entry point with the established semantics for a
+  command-line artifact path; deriving a root and relative path would unintentionally reject a
+  supported symbolic-link directory path.
+- **Consequence:** The schema-v1 adapter, `inspect evidence`, and `forecast evidence` share the
+  same canonical Docker-ID interpretation. Tests cover uppercase and mixed-case IDs, ID-only
+  grouping, a bare artifact filename, and an artifact reached through a symbolic-link directory.
+  This is an intentional v0.12 output-contract correction under ADR-069. It does not change the
+  evidence schema, terminal failure codes, or the existing safe traversal semantics for callers
+  that already use `traverse_artifact_beneath`.
+- **Alternatives considered:** Preserve a raw ID spelling beside the canonical identity (rejected
+  because it duplicates identity semantics and leaves consumers free to group inconsistently);
+  defer canonicalization until the later full-identity forecast change (rejected because the
+  typed adapter must already construct a canonical identity); derive a parent directory and
+  filename for every user-supplied path (rejected because it changes symbolic-link-directory
+  behavior and requires a special case for a bare filename); or alter ADR-070 in place (rejected
+  because approved ADRs retain their historical text and later decisions record amendments).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
