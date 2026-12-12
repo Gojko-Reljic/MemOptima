@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memoptima/evidence/container_identity.hpp>
 #include <memoptima/trends/trend_manifest.hpp>
 
 #include <cstddef>
@@ -13,12 +14,7 @@ namespace memoptima::trends {
 
 inline constexpr std::size_t kTrendEvidenceCatalogMaximumContainerWindows = 4096U;
 
-struct TrendContainerIdentity {
-    std::string container_id;
-    std::string cgroup_path;
-
-    [[nodiscard]] auto operator<=>(const TrendContainerIdentity &) const = default;
-};
+using TrendContainerIdentity = evidence::ContainerIdentity;
 
 // The catalog retains only temporal observation bounds needed to order sessions and reject
 // ambiguity. A later analyzer rereads the selected artifacts instead of retaining every sample in

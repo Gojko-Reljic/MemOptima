@@ -1,7 +1,8 @@
 #pragma once
 
+#include <memoptima/evidence/container_identity.hpp>
+
 #include <chrono>
-#include <compare>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -10,13 +11,6 @@
 #include <vector>
 
 namespace memoptima::evidence {
-
-struct ContainerIdentity {
-    std::string container_id;
-    std::string cgroup_path;
-
-    [[nodiscard]] auto operator<=>(const ContainerIdentity &) const = default;
-};
 
 struct ArtifactSessionStart {
     std::uint64_t line_number;
