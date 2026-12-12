@@ -117,6 +117,36 @@ TEST(EvidenceInspector, SummarizesCompletedAndIncompleteArtifacts) {
     std::filesystem::remove(path);
 }
 
+TEST(EvidenceInspector, PreservesUserPathSemanticsForSymlinkDirectoryPaths) {
+    const auto directory = std::filesystem::temp_directory_path() /
+                           ("memoptima-inspect-directory-" + std::to_string(::getpid()));
+    const auto linked_directory = std::filesystem::temp_directory_path() /
+                                  ("memoptima-inspect-link-" + std::to_string(::getpid()));
+    ASSERT_TRUE(std::filesystem::create_directory(directory));
+    {
+        std::ofstream output{directory / "artifact.jsonl"};
+        output
+            << R"({"record_type":"session_start","schema_version":1,"application_version":"0.11.0","started_at_utc":"2026-11-13T12:00:00.000Z","requested_sample_count":1,"requested_interval_ms":"100","output_max_bytes":"536870912","output_permissions_octal":"0600","flush_after_each_record":true,"host_identifiers_included":false})"
+            << '\n';
+        output
+            << R"({"record_type":"sample","schema_version":1,"sample_sequence":1,"planned_offset_ms":"0","captured_at_utc":"2026-11-13T12:00:00.000Z","schedule_delay_ms":"0","skipped_container_count":"0","discovery_warnings":[],"containers":[]})"
+            << '\n';
+        output
+            << R"({"record_type":"session_end","schema_version":1,"outcome":"completed","completed_sample_count":1,"ended_at_utc":"2026-11-13T12:00:00.100Z","failure":null})"
+            << '\n';
+    }
+    std::error_code symlink_error;
+    std::filesystem::create_directory_symlink(directory, linked_directory, symlink_error);
+    ASSERT_FALSE(symlink_error) << symlink_error.message();
+
+    const auto inspected = inspect_evidence_artifact(linked_directory / "artifact.jsonl");
+
+    ASSERT_TRUE(inspected.has_value()) << inspected.error().detail;
+    EXPECT_EQ(inspected->completed_sample_count, 1U);
+    std::filesystem::remove(linked_directory);
+    std::filesystem::remove_all(directory);
+}
+
 TEST(EvidenceInspector, PreservesValidSamplesWhenTheTerminalRecordIsMissing) {
     const auto path = std::filesystem::temp_directory_path() /
                       ("memoptima-incomplete-" + std::to_string(::getpid()) + ".jsonl");

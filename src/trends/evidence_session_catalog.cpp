@@ -40,8 +40,8 @@ class CatalogSink final : public evidence::ArtifactSink {
         const std::string captured_at = detail::format_canonical_utc_timestamp(sample.captured_at);
         for (const auto &container : sample.containers) {
             TrendContainerIdentity identity{
-                .container_id = container.container_id,
-                .cgroup_path = container.cgroup_path,
+                .container_id = container.identity.container_id,
+                .cgroup_path = container.identity.cgroup_path,
             };
             auto [position, inserted] = windows_.try_emplace(
                 std::move(identity),

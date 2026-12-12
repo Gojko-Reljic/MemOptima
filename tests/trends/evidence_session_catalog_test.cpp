@@ -169,10 +169,10 @@ TEST_F(TrendEvidenceSessionCatalogTest, TypedReaderProjectsValidatedTrendMetrics
     ASSERT_EQ(sink.samples.size(), 1U);
     ASSERT_EQ(sink.samples[0].containers.size(), 1U);
     const auto &container = sink.samples[0].containers[0];
-    EXPECT_EQ(container.container_id, id);
-    EXPECT_EQ(container.cgroup_path, "/docker/typed");
+    EXPECT_EQ(container.identity.container_id, id);
+    EXPECT_EQ(container.identity.cgroup_path, "/docker/typed");
     EXPECT_EQ(container.current_memory_bytes, 100U);
-    EXPECT_EQ(container.maximum_memory.kind, evidence::ArtifactMemoryMaximumKind::finite);
+    EXPECT_EQ(container.maximum_memory.kind, evidence::ArtifactMemoryLimitKind::finite);
     EXPECT_EQ(container.maximum_memory.bytes, 400U);
     ASSERT_EQ(sink.ends.size(), 1U);
     EXPECT_EQ(sink.ends[0].outcome, evidence::ArtifactSessionOutcome::completed);
@@ -268,9 +268,9 @@ TEST_F(TrendEvidenceSessionCatalogTest, TypedReaderDistinguishesUnlimitedAndUnav
             .has_value());
 
     EXPECT_EQ(unlimited_sink.samples[0].containers[0].maximum_memory.kind,
-              evidence::ArtifactMemoryMaximumKind::unlimited);
+              evidence::ArtifactMemoryLimitKind::unlimited);
     EXPECT_EQ(unavailable_sink.samples[0].containers[0].maximum_memory.kind,
-              evidence::ArtifactMemoryMaximumKind::unavailable);
+              evidence::ArtifactMemoryLimitKind::unavailable);
 }
 
 TEST_F(TrendEvidenceSessionCatalogTest, TypedReaderPreservesTheMaximumUnsignedInterval) {

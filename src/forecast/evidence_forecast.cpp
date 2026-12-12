@@ -1,16 +1,16 @@
 #include <memoptima/forecast/evidence_forecast.hpp>
 
-#include "evidence_artifact_reader.hpp"
-#include "utc_timestamp_parser.hpp"
+#include <memoptima/evidence/evidence_artifact_stream.hpp>
 
-#include <nlohmann/json.hpp>
-
-#include <charconv>
 #include <map>
 
 namespace memoptima::forecast {
 namespace {
-using Json = nlohmann::ordered_json;
+
+#if defined(INCLUDE_NLOHMANN_JSON_HPP_) || defined(INCLUDE_NLOHMANN_JSON_FWD_HPP_) ||              \
+    defined(MEMOPTIMA_PRIVATE_EVIDENCE_ARTIFACT_READER)
+#error "Evidence consumers must use the typed ArtifactSink stream, not JSON or the private reader."
+#endif
 
 struct State {
     MemoryLimitForecastAccumulator accumulator;
@@ -18,12 +18,15 @@ struct State {
     EvidenceForecastStatus status{EvidenceForecastStatus::available};
 };
 
-bool parse_decimal(const Json &value, std::uint64_t &parsed) {
-    if (!value.is_string())
-        return false;
-    const auto text = value.get<std::string>();
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-    return error == std::errc{} && end == text.data() + text.size();
+struct ForecastObservation {
+    std::optional<std::uint64_t> current_memory_bytes;
+    evidence::ArtifactMemoryLimit maximum_memory;
+};
+
+[[nodiscard]] bool equivalent(const ForecastObservation &left, const ForecastObservation &right) {
+    return left.current_memory_bytes == right.current_memory_bytes &&
+           left.maximum_memory.kind == right.maximum_memory.kind &&
+           left.maximum_memory.bytes == right.maximum_memory.bytes;
 }
 
 EvidenceForecastStatus map_status(MemoryLimitForecastAvailability value) {
@@ -50,54 +53,71 @@ EvidenceForecastStatus map_status(MemoryLimitForecastAvailability value) {
     return EvidenceForecastStatus::unavailable_numeric_result;
 }
 
-class Sink final : public detail::EvidenceArtifactRecordSink {
+class Sink final : public evidence::ArtifactSink {
   public:
-    std::expected<void, detail::EvidenceArtifactTraversalError>
-    consume(const detail::EvidenceArtifactRecord &record) override {
-        if (record.type != EvidenceRecordType::sample)
-            return {};
+    std::expected<void, evidence::ArtifactTraversalError>
+    consume(const evidence::ArtifactSessionStart &) override {
+        return {};
+    }
+
+    std::expected<void, evidence::ArtifactTraversalError>
+    consume(const evidence::ArtifactSample &sample) override {
         ++samples_;
-        const Json &value = record.value;
-        const auto timestamp =
-            detail::parse_canonical_utc_timestamp(value.at("captured_at_utc").get<std::string>());
-        for (const auto &container : value.at("containers")) {
-            auto &state = states_[container.at("container_id").get<std::string>()];
+        std::map<std::string, ForecastObservation> sample_observations;
+        for (const auto &container : sample.containers) {
+            const ForecastObservation observation{.current_memory_bytes =
+                                                      container.current_memory_bytes,
+                                                  .maximum_memory = container.maximum_memory};
+            const auto [position, inserted] =
+                sample_observations.emplace(container.identity.container_id, observation);
+            if (!inserted) {
+                if (!equivalent(position->second, observation)) {
+                    return failure(sample.line_number,
+                                   "a canonical container ID has conflicting memory observations "
+                                   "in one sample.");
+                }
+                continue;
+            }
+
+            auto &state = states_[container.identity.container_id];
             ++state.observed;
             if (state.status != EvidenceForecastStatus::available) {
                 continue;
             }
-            if (!timestamp) {
-                state.status = EvidenceForecastStatus::unavailable_invalid_timestamp;
-                continue;
-            }
-            const auto &memory = container.at("memory");
-            if (memory.at("current_bytes").is_null()) {
+            if (!container.current_memory_bytes.has_value()) {
                 state.status = EvidenceForecastStatus::unavailable_current_memory;
                 continue;
             }
-            if (memory.at("max_bytes").is_null()) {
+            if (container.maximum_memory.kind == evidence::ArtifactMemoryLimitKind::unavailable) {
                 state.status = EvidenceForecastStatus::unavailable_memory_max;
                 continue;
             }
-            if (memory.at("max_bytes") == "max") {
+            if (container.maximum_memory.kind == evidence::ArtifactMemoryLimitKind::unlimited) {
                 state.status = EvidenceForecastStatus::not_applicable_unlimited_memory_max;
                 continue;
             }
-            std::uint64_t current{};
-            std::uint64_t maximum{};
-            if (!parse_decimal(memory.at("current_bytes"), current) ||
-                !parse_decimal(memory.at("max_bytes"), maximum)) {
-                state.status = EvidenceForecastStatus::unavailable_current_memory;
-                continue;
-            }
-            state.accumulator.add({*timestamp, current, maximum});
+            state.accumulator.add({sample.captured_at, *container.current_memory_bytes,
+                                   container.maximum_memory.bytes});
         }
         return {};
     }
+
+    std::expected<void, evidence::ArtifactTraversalError>
+    consume(const evidence::ArtifactSessionEnd &) override {
+        return {};
+    }
+
     std::uint32_t samples() const { return samples_; }
     std::map<std::string, State> &states() { return states_; }
 
   private:
+    [[nodiscard]] static std::unexpected<evidence::ArtifactTraversalError>
+    failure(const std::uint64_t line_number, std::string detail) {
+        return std::unexpected(evidence::ArtifactTraversalError{
+            .detail = "Line " + std::to_string(line_number) + ": " + std::move(detail),
+        });
+    }
+
     std::uint32_t samples_{};
     std::map<std::string, State> states_;
 };
@@ -105,7 +125,7 @@ class Sink final : public detail::EvidenceArtifactRecordSink {
 std::expected<EvidenceForecastSummary, EvidenceForecastError>
 forecast_evidence_artifact(const std::filesystem::path &path) {
     Sink sink;
-    const auto traversal = detail::traverse_evidence_artifact(path, sink);
+    const auto traversal = evidence::traverse_artifact(path, sink);
     if (!traversal)
         return std::unexpected(EvidenceForecastError{traversal.error().detail});
     EvidenceForecastSummary result{path, traversal->incomplete, sink.samples(), {}};

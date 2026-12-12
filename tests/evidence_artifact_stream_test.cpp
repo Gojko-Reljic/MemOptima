@@ -8,9 +8,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <string>
 #include <unistd.h>
@@ -92,10 +94,18 @@ class EvidenceArtifactStreamTest : public testing::Test {
         return *sampling::serialize_sample(sample);
     }
 
-    std::string session_end_record(std::uint32_t completed_sample_count) const {
-        return *sampling::serialize_session_end(
-            sampling::SamplingSessionOutcome::completed, completed_sample_count,
-            std::chrono::system_clock::time_point{}, std::nullopt);
+    std::string session_end_record(std::uint32_t completed_sample_count,
+                                   sampling::SamplingSessionOutcome outcome =
+                                       sampling::SamplingSessionOutcome::completed) const {
+        std::optional<sampling::SamplingSessionFailure> failure;
+        if (outcome == sampling::SamplingSessionOutcome::failed) {
+            failure = sampling::SamplingSessionFailure{
+                .code = sampling::SamplingSessionFailureCode::output_write_failed,
+                .detail = "The output could not be written.",
+            };
+        }
+        return *sampling::serialize_session_end(outcome, completed_sample_count,
+                                                std::chrono::system_clock::time_point{}, failure);
     }
 
     std::filesystem::path write_records(const std::string &name,
@@ -110,6 +120,18 @@ class EvidenceArtifactStreamTest : public testing::Test {
     }
 
     std::filesystem::path directory_;
+};
+
+class CurrentPathGuard final {
+  public:
+    CurrentPathGuard() : original_{std::filesystem::current_path()} {}
+    ~CurrentPathGuard() { std::filesystem::current_path(original_); }
+
+    CurrentPathGuard(const CurrentPathGuard &) = delete;
+    CurrentPathGuard &operator=(const CurrentPathGuard &) = delete;
+
+  private:
+    std::filesystem::path original_;
 };
 
 class CapturingSink final : public ArtifactSink {
@@ -168,19 +190,142 @@ TEST_F(EvidenceArtifactStreamTest, StreamsValidatedEvidenceThroughThePublicContr
     EXPECT_FALSE(traversal->incomplete);
     ASSERT_EQ(sink.starts.size(), 1U);
     EXPECT_EQ(sink.starts[0].started_at_utc, "1970-01-01T00:00:00.000Z");
+    EXPECT_FALSE(sink.starts[0].application_version.empty());
     EXPECT_EQ(sink.starts[0].requested_interval_ms, 10'000U);
     ASSERT_EQ(sink.samples.size(), 1U);
+    EXPECT_EQ(sink.samples[0].sequence, 1U);
     EXPECT_EQ(sink.samples[0].captured_at_utc, "1970-01-01T00:00:00.000Z");
+    EXPECT_EQ(sink.samples[0].skipped_container_count, 0U);
+    EXPECT_EQ(sink.samples[0].discovery_warning_count, 0U);
     ASSERT_EQ(sink.samples[0].containers.size(), 1U);
     const auto &container = sink.samples[0].containers[0];
-    EXPECT_EQ(container.container_id,
+    EXPECT_EQ(container.identity.container_id,
               "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
-    EXPECT_EQ(container.cgroup_path, "/docker/example");
+    EXPECT_EQ(container.identity.cgroup_path, "/docker/example");
     EXPECT_EQ(container.current_memory_bytes, 100U);
-    EXPECT_EQ(container.maximum_memory.kind, ArtifactMemoryMaximumKind::finite);
+    EXPECT_EQ(container.high_memory.kind, ArtifactMemoryLimitKind::unlimited);
+    EXPECT_EQ(container.maximum_memory.kind, ArtifactMemoryLimitKind::finite);
     EXPECT_EQ(container.maximum_memory.bytes, 400U);
+    EXPECT_EQ(container.high_events, 0U);
+    EXPECT_EQ(container.max_events, 0U);
+    EXPECT_EQ(container.oom_events, 0U);
+    EXPECT_EQ(container.oom_kills, 0U);
     ASSERT_EQ(sink.ends.size(), 1U);
     EXPECT_EQ(sink.ends[0].outcome, ArtifactSessionOutcome::completed);
+}
+
+TEST_F(EvidenceArtifactStreamTest, StreamsTheLargestValidRequestedInterval) {
+    std::string start = session_start_record(1U);
+    constexpr std::string_view old_interval{"\"requested_interval_ms\":\"10000\""};
+    const auto position = start.find(old_interval);
+    ASSERT_NE(position, std::string::npos);
+    start.replace(position, old_interval.size(),
+                  "\"requested_interval_ms\":\"18446744073709551615\"");
+    const auto path = write_records("maximum-interval.jsonl", {
+                                                                  start,
+                                                                  sample_record(1U),
+                                                                  session_end_record(1U),
+                                                              });
+    CapturingSink sink;
+
+    const auto traversal = traverse_artifact(path, sink);
+
+    ASSERT_TRUE(traversal.has_value()) << traversal.error().detail;
+    ASSERT_EQ(sink.starts.size(), 1U);
+    EXPECT_EQ(sink.starts[0].requested_interval_ms, std::numeric_limits<std::uint64_t>::max());
+}
+
+TEST_F(EvidenceArtifactStreamTest, ProjectsSampleSequenceAndScanSummary) {
+    std::string sample = sample_record(1U);
+    constexpr std::string_view empty_scan_summary{
+        "\"skipped_container_count\":\"0\",\"discovery_warnings\":[]"};
+    const auto position = sample.find(empty_scan_summary);
+    ASSERT_NE(position, std::string::npos);
+    sample.replace(position, empty_scan_summary.size(),
+                   "\"skipped_container_count\":\"7\",\"discovery_warnings\":[{\"code\":\"test\","
+                   "\"cgroup_path\":\"/docker\",\"detail\":\"test warning\"}]");
+    const auto path = write_records("scan-summary.jsonl", {
+                                                              session_start_record(1U),
+                                                              sample,
+                                                              session_end_record(1U),
+                                                          });
+    CapturingSink sink;
+
+    const auto traversal = traverse_artifact(path, sink);
+
+    ASSERT_TRUE(traversal.has_value()) << traversal.error().detail;
+    ASSERT_EQ(sink.samples.size(), 1U);
+    EXPECT_EQ(sink.samples[0].sequence, 1U);
+    EXPECT_EQ(sink.samples[0].skipped_container_count, 7U);
+    EXPECT_EQ(sink.samples[0].discovery_warning_count, 1U);
+}
+
+TEST_F(EvidenceArtifactStreamTest, ProjectsEveryTerminalOutcome) {
+    const std::array outcomes{
+        std::pair{sampling::SamplingSessionOutcome::completed, ArtifactSessionOutcome::completed},
+        std::pair{sampling::SamplingSessionOutcome::interrupted,
+                  ArtifactSessionOutcome::interrupted},
+        std::pair{sampling::SamplingSessionOutcome::failed, ArtifactSessionOutcome::failed},
+    };
+    for (const auto &[input, expected] : outcomes) {
+        const auto path = write_records(
+            "terminal-" + std::to_string(static_cast<int>(input)) + ".jsonl",
+            {session_start_record(1U), sample_record(1U), session_end_record(1U, input)});
+        CapturingSink sink;
+
+        const auto traversal = traverse_artifact(path, sink);
+
+        ASSERT_TRUE(traversal.has_value()) << traversal.error().detail;
+        ASSERT_EQ(sink.ends.size(), 1U);
+        EXPECT_EQ(sink.ends[0].outcome, expected);
+    }
+}
+
+TEST_F(EvidenceArtifactStreamTest, CanonicalizesDockerIdentifierBeforePublishingIdentity) {
+    const auto artifact = write_artifact();
+    std::ifstream input{artifact};
+    ASSERT_TRUE(input.is_open());
+    std::string contents{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+    constexpr std::string_view lowercase_id{
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};
+    constexpr std::string_view mixed_case_id{
+        "AaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAa"};
+    const auto position = contents.find(lowercase_id);
+    ASSERT_NE(position, std::string::npos);
+    contents.replace(position, lowercase_id.size(), mixed_case_id);
+    std::ofstream output{artifact, std::ios::trunc};
+    ASSERT_TRUE(output.is_open());
+    output << contents;
+    output.close();
+
+    CapturingSink sink;
+    const auto traversal = traverse_artifact(artifact, sink);
+
+    ASSERT_TRUE(traversal.has_value()) << traversal.error().detail;
+    ASSERT_EQ(sink.samples.size(), 1U);
+    ASSERT_EQ(sink.samples[0].containers.size(), 1U);
+    EXPECT_EQ(sink.samples[0].containers[0].identity.container_id, lowercase_id);
+}
+
+TEST_F(EvidenceArtifactStreamTest, PreservesUserPathSemanticsForBareAndSymlinkDirectoryPaths) {
+    const auto artifact = write_artifact();
+    const auto linked_directory = directory_ / "linked-directory";
+    std::error_code symlink_error;
+    std::filesystem::create_directory_symlink(directory_, linked_directory, symlink_error);
+    ASSERT_FALSE(symlink_error) << symlink_error.message();
+
+    CapturingSink symlink_sink;
+    const auto through_symlink =
+        traverse_artifact(linked_directory / artifact.filename(), symlink_sink);
+    ASSERT_TRUE(through_symlink.has_value()) << through_symlink.error().detail;
+    ASSERT_EQ(symlink_sink.samples.size(), 1U);
+
+    CurrentPathGuard guard;
+    std::filesystem::current_path(directory_);
+    CapturingSink bare_name_sink;
+    const auto bare_name = traverse_artifact(artifact.filename(), bare_name_sink);
+    ASSERT_TRUE(bare_name.has_value()) << bare_name.error().detail;
+    ASSERT_EQ(bare_name_sink.samples.size(), 1U);
 }
 
 TEST_F(EvidenceArtifactStreamTest, DeliversProvisionalEventsBeforeALaterValidationFailure) {

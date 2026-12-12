@@ -86,16 +86,16 @@ class ReplaySink final : public evidence::ArtifactSink {
         }
         for (const auto &container : sample.containers) {
             const trends::TrendContainerIdentity trend_identity{
-                .container_id = container.container_id,
-                .cgroup_path = container.cgroup_path,
+                .container_id = container.identity.container_id,
+                .cgroup_path = container.identity.cgroup_path,
             };
             const auto window = update_window(trend_identity, sample.captured_at_utc);
             if (!window.has_value()) {
                 return window;
             }
             const auto observed = forward(
-                analyzer_.observe({.identity = {.container_id = container.container_id,
-                                                .cgroup_path = container.cgroup_path},
+                analyzer_.observe({.identity = {.container_id = container.identity.container_id,
+                                                .cgroup_path = container.identity.cgroup_path},
                                    .current_memory_bytes = container.current_memory_bytes}));
             if (!observed.has_value()) {
                 return observed;

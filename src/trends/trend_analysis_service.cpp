@@ -23,8 +23,8 @@ service_error(TrendAnalysisErrorCode code, std::optional<std::filesystem::path> 
     });
 }
 
-[[nodiscard]] TrendMemoryMaximum to_trend_maximum(const evidence::ArtifactMemoryMaximum &maximum) {
-    using SourceKind = evidence::ArtifactMemoryMaximumKind;
+[[nodiscard]] TrendMemoryMaximum to_trend_maximum(const evidence::ArtifactMemoryLimit &maximum) {
+    using SourceKind = evidence::ArtifactMemoryLimitKind;
     using TargetKind = TrendMemoryMaximumKind;
     switch (maximum.kind) {
     case SourceKind::finite:
@@ -62,8 +62,8 @@ class ReplaySink final : public evidence::ArtifactSink {
             memoptima::detail::format_canonical_utc_timestamp(sample.captured_at);
         for (const auto &container : sample.containers) {
             const TrendContainerIdentity identity{
-                .container_id = container.container_id,
-                .cgroup_path = container.cgroup_path,
+                .container_id = container.identity.container_id,
+                .cgroup_path = container.identity.cgroup_path,
             };
             const auto window = update_window(identity, captured_at);
             if (!window.has_value()) {

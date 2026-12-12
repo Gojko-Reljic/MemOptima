@@ -43,20 +43,31 @@ parse_timestamp(const Json &value, std::uint64_t line_number, std::string_view f
     return *parsed;
 }
 
-[[nodiscard]] std::expected<TypedEvidenceMemoryMaximum, EvidenceArtifactTraversalError>
-parse_maximum_memory(const Json &value, std::uint64_t line_number) {
+[[nodiscard]] std::expected<TypedEvidenceMemoryLimit, EvidenceArtifactTraversalError>
+parse_memory_limit(const Json &value, std::uint64_t line_number, std::string_view field_name) {
     if (value.is_null()) {
-        return TypedEvidenceMemoryMaximum{.kind = TypedEvidenceMemoryMaximumKind::unavailable};
+        return TypedEvidenceMemoryLimit{.kind = TypedEvidenceMemoryLimitKind::unavailable};
     }
     if (value == "max") {
-        return TypedEvidenceMemoryMaximum{.kind = TypedEvidenceMemoryMaximumKind::unlimited};
+        return TypedEvidenceMemoryLimit{.kind = TypedEvidenceMemoryLimitKind::unlimited};
     }
-    const auto bytes = parse_decimal(value, line_number, "memory.max_bytes");
+    const auto bytes = parse_decimal(value, line_number, field_name);
     if (!bytes.has_value()) {
         return std::unexpected(bytes.error());
     }
-    return TypedEvidenceMemoryMaximum{.kind = TypedEvidenceMemoryMaximumKind::finite,
-                                      .bytes = *bytes};
+    return TypedEvidenceMemoryLimit{.kind = TypedEvidenceMemoryLimitKind::finite, .bytes = *bytes};
+}
+
+[[nodiscard]] std::expected<std::optional<std::uint64_t>, EvidenceArtifactTraversalError>
+parse_optional_decimal(const Json &value, std::uint64_t line_number, std::string_view field_name) {
+    if (value.is_null()) {
+        return std::optional<std::uint64_t>{};
+    }
+    const auto parsed = parse_decimal(value, line_number, field_name);
+    if (!parsed.has_value()) {
+        return std::unexpected(parsed.error());
+    }
+    return std::optional<std::uint64_t>{*parsed};
 }
 
 [[nodiscard]] std::expected<TypedEvidenceContainerObservation, EvidenceArtifactTraversalError>
@@ -67,25 +78,47 @@ parse_container(const Json &value, std::uint64_t line_number) {
     }
 
     const auto &memory = value.at("memory");
-    std::optional<std::uint64_t> current_memory_bytes;
-    if (!memory.at("current_bytes").is_null()) {
-        const auto parsed =
-            parse_decimal(memory.at("current_bytes"), line_number, "memory.current_bytes");
-        if (!parsed.has_value()) {
-            return std::unexpected(parsed.error());
-        }
-        current_memory_bytes = *parsed;
-    }
-
-    const auto maximum_memory = parse_maximum_memory(memory.at("max_bytes"), line_number);
-    if (!maximum_memory.has_value()) {
-        return std::unexpected(maximum_memory.error());
+    const auto current_memory =
+        parse_optional_decimal(memory.at("current_bytes"), line_number, "memory.current_bytes");
+    const auto high_memory =
+        parse_memory_limit(memory.at("high_bytes"), line_number, "memory.high_bytes");
+    const auto maximum_memory =
+        parse_memory_limit(memory.at("max_bytes"), line_number, "memory.max_bytes");
+    const auto high_events =
+        parse_optional_decimal(memory.at("events").at("high"), line_number, "memory.events.high");
+    const auto max_events =
+        parse_optional_decimal(memory.at("events").at("max"), line_number, "memory.events.max");
+    const auto oom_events =
+        parse_optional_decimal(memory.at("events").at("oom"), line_number, "memory.events.oom");
+    const auto oom_kills = parse_optional_decimal(memory.at("events").at("oom_kill"), line_number,
+                                                  "memory.events.oom_kill");
+    if (!current_memory.has_value() || !high_memory.has_value() || !maximum_memory.has_value() ||
+        !high_events.has_value() || !max_events.has_value() || !oom_events.has_value() ||
+        !oom_kills.has_value()) {
+        if (!current_memory.has_value())
+            return std::unexpected(current_memory.error());
+        if (!high_memory.has_value())
+            return std::unexpected(high_memory.error());
+        if (!maximum_memory.has_value())
+            return std::unexpected(maximum_memory.error());
+        if (!high_events.has_value())
+            return std::unexpected(high_events.error());
+        if (!max_events.has_value())
+            return std::unexpected(max_events.error());
+        if (!oom_events.has_value())
+            return std::unexpected(oom_events.error());
+        return std::unexpected(oom_kills.error());
     }
     return TypedEvidenceContainerObservation{
         .container_id = *container_id,
         .cgroup_path = value.at("cgroup_path").get<std::string>(),
-        .current_memory_bytes = current_memory_bytes,
+        .current_memory_bytes = *current_memory,
+        .high_memory = *high_memory,
         .maximum_memory = *maximum_memory,
+        .high_events = *high_events,
+        .max_events = *max_events,
+        .oom_events = *oom_events,
+        .oom_kills = *oom_kills,
     };
 }
 
@@ -127,6 +160,7 @@ class TypedRecordAdapter final : public EvidenceArtifactRecordSink {
             return sink_.consume(TypedEvidenceSessionStart{
                 .line_number = record.line_number,
                 .started_at = *started_at,
+                .application_version = value.at("application_version").get<std::string>(),
                 .requested_sample_count = value.at("requested_sample_count").get<std::uint32_t>(),
                 .requested_interval_ms = *interval,
             });
@@ -137,8 +171,18 @@ class TypedRecordAdapter final : public EvidenceArtifactRecordSink {
             if (!captured_at.has_value()) {
                 return std::unexpected(captured_at.error());
             }
-            TypedEvidenceSample sample{
-                .line_number = record.line_number, .captured_at = *captured_at, .containers = {}};
+            const auto skipped = parse_decimal(value.at("skipped_container_count"),
+                                               record.line_number, "skipped_container_count");
+            if (!skipped.has_value()) {
+                return std::unexpected(skipped.error());
+            }
+            TypedEvidenceSample sample{.line_number = record.line_number,
+                                       .sequence = value.at("sample_sequence").get<std::uint32_t>(),
+                                       .captured_at = *captured_at,
+                                       .skipped_container_count = *skipped,
+                                       .discovery_warning_count = static_cast<std::uint32_t>(
+                                           value.at("discovery_warnings").size()),
+                                       .containers = {}};
             for (const auto &container : value.at("containers")) {
                 const auto observation = parse_container(container, record.line_number);
                 if (!observation.has_value()) {
