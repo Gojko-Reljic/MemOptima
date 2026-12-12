@@ -2,6 +2,7 @@
 #include <memoptima/sampling/jsonl_serializer.hpp>
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -16,6 +17,8 @@
 
 namespace memoptima::forecast {
 namespace {
+
+using Json = nlohmann::ordered_json;
 
 constexpr std::string_view kId{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};
 
@@ -92,6 +95,42 @@ TEST(EvidenceForecast, ForecastsAndReportsEvidenceAvailability) {
     ASSERT_EQ(result->containers.size(), 1U);
     EXPECT_EQ(result->containers[0].status, EvidenceForecastStatus::available);
     EXPECT_EQ(result->containers[0].estimated_time_to_memory_max, std::chrono::seconds{10});
+    std::filesystem::remove(path);
+}
+
+TEST(EvidenceForecast, CanonicalizesAndGroupsContainerIdentifiersRegardlessOfLetterCase) {
+    const auto path = write_artifact({snapshot(100, 400), snapshot(200, 400), snapshot(300, 400)});
+    std::vector<std::string> records;
+    {
+        std::ifstream input{path};
+        std::string record;
+        while (std::getline(input, record)) {
+            records.push_back(std::move(record));
+        }
+    }
+    ASSERT_EQ(records.size(), 5U);
+    const std::vector<std::string> identifiers{
+        std::string{kId}, std::string(64, 'A'),
+        "AaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAa"};
+    for (std::size_t index{}; index < identifiers.size(); ++index) {
+        Json sample_record = Json::parse(records[index + 1U]);
+        sample_record.at("containers").at(0).at("container_id") = identifiers[index];
+        records[index + 1U] = sample_record.dump();
+    }
+    {
+        std::ofstream output{path, std::ios::trunc};
+        for (const auto &record : records) {
+            output << record << '\n';
+        }
+    }
+
+    const auto result = forecast_evidence_artifact(path);
+
+    ASSERT_TRUE(result.has_value()) << result.error().detail;
+    ASSERT_EQ(result->containers.size(), 1U);
+    EXPECT_EQ(result->containers.front().container_id, kId);
+    EXPECT_EQ(result->containers.front().observed_sample_count, 3U);
+    EXPECT_EQ(result->containers.front().status, EvidenceForecastStatus::available);
     std::filesystem::remove(path);
 }
 
