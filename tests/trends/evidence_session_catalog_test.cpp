@@ -304,6 +304,32 @@ TEST_F(TrendEvidenceSessionCatalogTest, CatalogPreservesTimestampsBeyondNativeSy
     EXPECT_EQ(catalog->sessions[0].started_at_utc, "2300-01-01T00:00:00.000Z");
 }
 
+TEST_F(TrendEvidenceSessionCatalogTest, MapsWindowLimitToResourceLimitBeforeInsertion) {
+    std::vector<DockerContainerMemorySnapshot> containers;
+    containers.reserve(kTrendEvidenceCatalogMaximumContainerWindows);
+    for (std::size_t index{}; index < kTrendEvidenceCatalogMaximumContainerWindows; ++index) {
+        std::string id(64U, 'a');
+        id[60U] = "0123456789abcdef"[(index >> 12U) & 0xFU];
+        id[61U] = "0123456789abcdef"[(index >> 8U) & 0xFU];
+        id[62U] = "0123456789abcdef"[(index >> 4U) & 0xFU];
+        id[63U] = "0123456789abcdef"[index & 0xFU];
+        containers.push_back(snapshot(id, "/docker/catalog-bound"));
+    }
+    write_artifact("catalog-bound.jsonl", std::chrono::seconds{0},
+                   {std::move(containers),
+                    {snapshot("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaafff",
+                              "/docker/catalog-bound")}},
+                   false);
+
+    const auto catalog = load_trend_evidence_catalog(
+        manifest(R"({"manifest_version":1,"artifacts":[{"path":"catalog-bound.jsonl"}]})"));
+
+    ASSERT_FALSE(catalog.has_value());
+    EXPECT_EQ(catalog.error().code, TrendEvidenceCatalogErrorCode::resource_limit_exceeded);
+    EXPECT_EQ(catalog.error().detail,
+              "Line 3: the artifact exceeds the configured container-window limit.");
+}
+
 TEST_F(TrendEvidenceSessionCatalogTest, AllowsTheSameContainerIdAtDifferentCgroupPaths) {
     constexpr std::string_view id{
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};

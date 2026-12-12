@@ -6,6 +6,7 @@ add_library(memoptima_core STATIC
     analysis/memory_status.cpp
     container_observation_summary.cpp
     docker_container_memory_snapshot.cpp
+    evidence_replay_metadata.cpp
     evidence_artifact_reader.cpp
     evidence_artifact_stream.cpp
     evidence_input_reader.cpp
