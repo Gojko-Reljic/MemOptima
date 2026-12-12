@@ -1,7 +1,7 @@
 #pragma once
 
+#include <memoptima/evidence/artifact_manifest.hpp>
 #include <memoptima/forecast_evaluation/forecast_evaluation_analyzer.hpp>
-#include <memoptima/trends/trend_manifest.hpp>
 
 #include <expected>
 #include <filesystem>
@@ -25,6 +25,6 @@ struct ForecastEvaluationError {
 // Creates a complete forecast evaluation from a validated manifest or returns one categorized
 // failure without exposing a partial report.
 [[nodiscard]] std::expected<ForecastEvaluationReport, ForecastEvaluationError>
-evaluate_forecast_manifest(const trends::TrendManifest &manifest);
+evaluate_forecast_manifest(const evidence::ArtifactManifest &manifest);
 
 } // namespace memoptima::forecast_evaluation

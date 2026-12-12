@@ -4,6 +4,7 @@
 #include <memoptima/analysis/memory_status.hpp>
 #include <memoptima/application_info.hpp>
 #include <memoptima/container_observation_summary.hpp>
+#include <memoptima/evidence/artifact_manifest.hpp>
 #include <memoptima/evidence_inspector.hpp>
 #include <memoptima/forecast/evidence_forecast.hpp>
 #include <memoptima/forecast_evaluation/forecast_evaluation_service.hpp>
@@ -14,7 +15,6 @@
 #include <memoptima/sampling/sampling_configuration.hpp>
 #include <memoptima/sampling/session_runner.hpp>
 #include <memoptima/trends/trend_analysis_service.hpp>
-#include <memoptima/trends/trend_manifest.hpp>
 
 #include "container_observations_formatter.hpp"
 #include "containers_formatter.hpp"
@@ -362,7 +362,7 @@ int run_inspect_command(CommandArguments arguments) {
 }
 
 int run_forecast_evaluate_command(std::string_view path_text) {
-    const auto manifest = trends::load_trend_manifest(std::filesystem::path{path_text});
+    const auto manifest = evidence::load_artifact_manifest(std::filesystem::path{path_text});
     if (!manifest.has_value()) {
         report_runtime_error("unable to load forecast evaluation manifest",
                              manifest.error().detail);
@@ -414,7 +414,7 @@ int run_trends_command(CommandArguments arguments) {
         return kExitUsageError;
     }
 
-    const auto manifest = trends::load_trend_manifest(std::filesystem::path{arguments[1]});
+    const auto manifest = evidence::load_artifact_manifest(std::filesystem::path{arguments[1]});
     if (!manifest.has_value()) {
         report_runtime_error("unable to load trend manifest", manifest.error().detail);
         return kExitRuntimeError;

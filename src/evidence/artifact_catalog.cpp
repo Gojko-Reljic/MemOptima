@@ -1,5 +1,5 @@
+#include <memoptima/evidence/artifact_catalog.hpp>
 #include <memoptima/evidence/evidence_artifact_stream.hpp>
-#include <memoptima/trends/evidence_session_catalog.hpp>
 
 #include "evidence_artifact_path.hpp"
 #include "evidence_replay_metadata.hpp"
@@ -11,23 +11,27 @@
 #include <string>
 #include <utility>
 
-namespace memoptima::trends {
+#if defined(MEMOPTIMA_TRENDS_PUBLIC_API) || defined(MEMOPTIMA_FORECAST_EVALUATION_PUBLIC_API)
+#error "The evidence layer must not depend on trends or forecast evaluation."
+#endif
+
+namespace memoptima::evidence {
 namespace {
 
-[[nodiscard]] std::unexpected<TrendEvidenceCatalogError>
-catalog_error(TrendEvidenceCatalogErrorCode code, const std::filesystem::path &artifact_path,
+[[nodiscard]] std::unexpected<ArtifactCatalogError>
+catalog_error(ArtifactCatalogErrorCode code, const std::filesystem::path &artifact_path,
               std::string detail) {
-    return std::unexpected(TrendEvidenceCatalogError{
+    return std::unexpected(ArtifactCatalogError{
         .code = code,
         .artifact_path = artifact_path,
         .detail = std::move(detail),
     });
 }
 
-[[nodiscard]] TrendEvidenceSession
-to_trend_session(const std::filesystem::path &artifact_path,
-                 evidence::detail::ArtifactReplayMetadata metadata) {
-    TrendEvidenceSession session{
+[[nodiscard]] ArtifactCatalogSession
+to_artifact_catalog_session(const std::filesystem::path &artifact_path,
+                            detail::ArtifactReplayMetadata metadata) {
+    ArtifactCatalogSession session{
         .artifact_path = artifact_path,
         .started_at_utc = std::move(metadata.started_at_utc),
         .requested_interval_ms = metadata.requested_interval_ms,
@@ -51,14 +55,16 @@ class CatalogSink final : public evidence::ArtifactSink {
 
     std::expected<void, evidence::ArtifactTraversalError>
     consume(const evidence::ArtifactSessionStart &start) override {
-        replay_metadata_.emplace(detail::format_canonical_utc_timestamp(start.started_at),
-                                 start.requested_interval_ms);
+        replay_metadata_.emplace(
+            memoptima::detail::format_canonical_utc_timestamp(start.started_at),
+            start.requested_interval_ms);
         return {};
     }
 
     std::expected<void, evidence::ArtifactTraversalError>
     consume(const evidence::ArtifactSample &sample) override {
-        const std::string captured_at = detail::format_canonical_utc_timestamp(sample.captured_at);
+        const std::string captured_at =
+            memoptima::detail::format_canonical_utc_timestamp(sample.captured_at);
         for (const auto &container : sample.containers) {
             assert(replay_metadata_.has_value());
             const auto observed = replay_metadata_->observe(container.identity, captured_at);
@@ -78,9 +84,10 @@ class CatalogSink final : public evidence::ArtifactSink {
         return {};
     }
 
-    [[nodiscard]] TrendEvidenceSession finish(bool incomplete) && {
+    [[nodiscard]] ArtifactCatalogSession finish(bool incomplete) && {
         assert(replay_metadata_.has_value());
-        return to_trend_session(artifact_path_, std::move(*replay_metadata_).finish(incomplete));
+        return to_artifact_catalog_session(artifact_path_,
+                                           std::move(*replay_metadata_).finish(incomplete));
     }
 
     [[nodiscard]] std::optional<evidence::detail::ReplayMetadataAccumulatorError>
@@ -94,14 +101,14 @@ class CatalogSink final : public evidence::ArtifactSink {
     std::optional<evidence::detail::ReplayMetadataAccumulatorError> replay_error_;
 };
 
-[[nodiscard]] std::expected<TrendEvidenceSession, TrendEvidenceCatalogError>
+[[nodiscard]] std::expected<ArtifactCatalogSession, ArtifactCatalogError>
 load_session(const std::filesystem::path &manifest_directory,
              const std::filesystem::path &artifact_path) {
     const auto relative_path =
         evidence::detail::relative_artifact_path(manifest_directory, artifact_path);
     if (!relative_path.has_value()) {
-        return catalog_error(TrendEvidenceCatalogErrorCode::artifact_validation_failed,
-                             artifact_path, "The artifact path is outside the manifest directory.");
+        return catalog_error(ArtifactCatalogErrorCode::artifact_validation_failed, artifact_path,
+                             "The artifact path is outside the manifest directory.");
     }
     CatalogSink sink{artifact_path};
     const auto traversal =
@@ -110,8 +117,8 @@ load_session(const std::filesystem::path &manifest_directory,
         const auto code =
             sink.replay_error() ==
                     evidence::detail::ReplayMetadataAccumulatorError::window_limit_exceeded
-                ? TrendEvidenceCatalogErrorCode::resource_limit_exceeded
-                : TrendEvidenceCatalogErrorCode::artifact_validation_failed;
+                ? ArtifactCatalogErrorCode::resource_limit_exceeded
+                : ArtifactCatalogErrorCode::artifact_validation_failed;
         return catalog_error(code, artifact_path, traversal.error().detail);
     }
     return std::move(sink).finish(traversal->incomplete);
@@ -119,14 +126,14 @@ load_session(const std::filesystem::path &manifest_directory,
 
 } // namespace
 
-std::expected<TrendEvidenceCatalog, TrendEvidenceCatalogError>
-load_trend_evidence_catalog(const TrendManifest &manifest) {
-    if (manifest.artifact_paths.size() > kTrendManifestMaximumArtifacts) {
-        return catalog_error(TrendEvidenceCatalogErrorCode::resource_limit_exceeded, {},
+std::expected<ArtifactCatalog, ArtifactCatalogError>
+load_artifact_catalog(const ArtifactManifest &manifest) {
+    if (manifest.artifact_paths.size() > kArtifactManifestMaximumArtifacts) {
+        return catalog_error(ArtifactCatalogErrorCode::resource_limit_exceeded, {},
                              "The manifest exceeds the configured artifact limit.");
     }
 
-    TrendEvidenceCatalog catalog;
+    ArtifactCatalog catalog;
     catalog.sessions.reserve(manifest.artifact_paths.size());
     for (const auto &artifact_path : manifest.artifact_paths) {
         auto session = load_session(manifest.directory, artifact_path);
@@ -138,7 +145,7 @@ load_trend_evidence_catalog(const TrendManifest &manifest) {
 
     // A path tie-breaker makes catalog and replay order reproducible when sessions start together.
     std::ranges::sort(catalog.sessions,
-                      [](const TrendEvidenceSession &left, const TrendEvidenceSession &right) {
+                      [](const ArtifactCatalogSession &left, const ArtifactCatalogSession &right) {
                           if (left.started_at_utc != right.started_at_utc) {
                               return left.started_at_utc < right.started_at_utc;
                           }
@@ -146,14 +153,14 @@ load_trend_evidence_catalog(const TrendManifest &manifest) {
                       });
 
     // Overlapping windows would make one logical timeline ambiguous, so reject them before replay.
-    std::map<TrendContainerIdentity, std::string> observed_through;
+    std::map<ContainerIdentity, std::string> observed_through;
     for (const auto &session : catalog.sessions) {
         for (const auto &window : session.container_windows) {
             const auto prior = observed_through.find(window.identity);
             if (prior != observed_through.end() &&
                 window.minimum_captured_at_utc <= prior->second) {
                 return catalog_error(
-                    TrendEvidenceCatalogErrorCode::ambiguous_session_overlap, session.artifact_path,
+                    ArtifactCatalogErrorCode::ambiguous_session_overlap, session.artifact_path,
                     "The artifact overlaps a previously selected session for container '" +
                         window.identity.container_id + "' and cgroup path '" +
                         window.identity.cgroup_path + "'.");
@@ -168,4 +175,4 @@ load_trend_evidence_catalog(const TrendManifest &manifest) {
     return catalog;
 }
 
-} // namespace memoptima::trends
+} // namespace memoptima::evidence

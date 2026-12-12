@@ -1,3 +1,4 @@
+#include <memoptima/evidence/artifact_catalog.hpp>
 #include <memoptima/evidence/evidence_artifact_stream.hpp>
 #include <memoptima/trends/trend_analysis_service.hpp>
 
@@ -9,6 +10,10 @@
 #include <optional>
 #include <string>
 #include <utility>
+
+#if defined(MEMOPTIMA_FORECAST_EVALUATION_PUBLIC_API)
+#error "The trends layer must not depend on forecast evaluation."
+#endif
 
 namespace memoptima::trends {
 namespace {
@@ -38,7 +43,7 @@ service_error(TrendAnalysisErrorCode code, std::optional<std::filesystem::path> 
 }
 
 [[nodiscard]] evidence::detail::ArtifactReplayMetadata
-to_artifact_replay_metadata(const TrendEvidenceSession &session) {
+to_artifact_replay_metadata(const evidence::ArtifactCatalogSession &session) {
     evidence::detail::ArtifactReplayMetadata metadata{
         .started_at_utc = session.started_at_utc,
         .requested_interval_ms = session.requested_interval_ms,
@@ -130,8 +135,8 @@ class ReplaySink final : public evidence::ArtifactSink {
 };
 
 [[nodiscard]] std::expected<void, TrendAnalysisError>
-replay_session(const std::filesystem::path &manifest_directory, const TrendEvidenceSession &session,
-               TrendAnalyzer &analyzer) {
+replay_session(const std::filesystem::path &manifest_directory,
+               const evidence::ArtifactCatalogSession &session, TrendAnalyzer &analyzer) {
     const auto relative_path =
         evidence::detail::relative_artifact_path(manifest_directory, session.artifact_path);
     if (!relative_path.has_value()) {
@@ -171,8 +176,8 @@ replay_session(const std::filesystem::path &manifest_directory, const TrendEvide
 } // namespace
 
 std::expected<TrendAnalysis, TrendAnalysisError>
-analyze_trend_manifest(const TrendManifest &manifest) {
-    const auto catalog = load_trend_evidence_catalog(manifest);
+analyze_trend_manifest(const evidence::ArtifactManifest &manifest) {
+    const auto catalog = evidence::load_artifact_catalog(manifest);
     if (!catalog.has_value()) {
         return service_error(TrendAnalysisErrorCode::catalog_failed, catalog.error().artifact_path,
                              catalog.error().detail);

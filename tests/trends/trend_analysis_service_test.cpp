@@ -144,8 +144,8 @@ TEST_F(TrendAnalysisServiceTest, MapsInvalidCatalogArtifactToCatalogFailure) {
 }
 
 TEST_F(TrendAnalysisServiceTest, MapsAnOversizedDirectManifestToCatalogFailure) {
-    TrendManifest manifest{.directory = directory_, .artifact_paths = {}};
-    manifest.artifact_paths.resize(kTrendManifestMaximumArtifacts + 1U,
+    evidence::ArtifactManifest manifest{.directory = directory_, .artifact_paths = {}};
+    manifest.artifact_paths.resize(evidence::kArtifactManifestMaximumArtifacts + 1U,
                                    directory_ / "unread-artifact.jsonl");
 
     const auto analysis = analyze_trend_manifest(manifest);

@@ -1,7 +1,7 @@
 #pragma once
 
+#include <memoptima/evidence/artifact_manifest.hpp>
 #include <memoptima/trends/trend_analyzer.hpp>
-#include <memoptima/trends/trend_manifest.hpp>
 
 #include <expected>
 #include <filesystem>
@@ -24,6 +24,6 @@ struct TrendAnalysisError {
 
 // Creates a complete trend analysis from a manifest or returns one categorized failure.
 [[nodiscard]] std::expected<TrendAnalysis, TrendAnalysisError>
-analyze_trend_manifest(const TrendManifest &manifest);
+analyze_trend_manifest(const evidence::ArtifactManifest &manifest);
 
 } // namespace memoptima::trends

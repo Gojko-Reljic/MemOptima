@@ -1,7 +1,7 @@
 #pragma once
 
+#include <memoptima/evidence/container_identity.hpp>
 #include <memoptima/forecast/memory_current_forecast.hpp>
-#include <memoptima/trends/evidence_session_catalog.hpp>
 
 #include <chrono>
 #include <cstddef>
@@ -13,9 +13,12 @@
 #include <string>
 #include <vector>
 
+#define MEMOPTIMA_TRENDS_PUBLIC_API 1
+
 namespace memoptima::trends {
 
 using TrendTimePoint = std::chrono::sys_time<std::chrono::milliseconds>;
+using TrendContainerIdentity = evidence::ContainerIdentity;
 
 enum class TrendMemoryMaximumKind {
     finite,
