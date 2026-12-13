@@ -9,6 +9,7 @@ add_library(memoptima_core STATIC
     evidence_replay_metadata.cpp
     evidence/artifact_catalog.cpp
     evidence/artifact_manifest.cpp
+    evidence/schema_v2.cpp
     evidence_artifact_reader.cpp
     evidence_artifact_stream.cpp
     evidence_input_reader.cpp
