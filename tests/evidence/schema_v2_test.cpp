@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -128,8 +129,9 @@ TEST(SchemaV2, DefinesTheThirtySevenCanonicalMetricNamesAndTheirSources) {
         EXPECT_EQ(artifact_memory_metric_source(expectation.metric), expectation.source);
     }
     EXPECT_FALSE(artifact_memory_metric_from_name("memory.events.unknown").has_value());
-    EXPECT_FALSE(artifact_memory_metric_source(static_cast<ArtifactMemoryMetric>(std::uint8_t{37U}))
-                     .has_value());
+    EXPECT_FALSE(
+        artifact_memory_metric_source(std::bit_cast<ArtifactMemoryMetric>(std::uint8_t{37U}))
+            .has_value());
 }
 
 TEST(SchemaV2, AcceptsUnlimitedOnlyForTheSixConfiguredLimitMetrics) {
@@ -192,7 +194,7 @@ TEST(SchemaV2, DefinesCanonicalUnavailableSourceDiagnostics) {
          .detail = "The source file has malformed syntax."}));
     EXPECT_FALSE(artifact_unavailable_source_has_canonical_detail(
         {.source = ArtifactMemorySource::memory_stat,
-         .code = static_cast<ArtifactUnavailableSourceCode>(std::uint8_t{7U}),
+         .code = std::bit_cast<ArtifactUnavailableSourceCode>(std::uint8_t{7U}),
          .detail = {}}));
 }
 
