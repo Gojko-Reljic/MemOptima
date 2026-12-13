@@ -21,9 +21,10 @@ inline constexpr std::size_t kSamplingMaximumDiscoveryWarningsPerSample = 4096U;
 inline constexpr std::size_t kSamplingMaximumCgroupMetricFileBytes =
     std::size_t{16} * std::size_t{1024};
 
-// Bounds strict JSON preflight work before DOM construction.
+// Bounds strict JSON preflight work before DOM construction. Schema validators retain their
+// own exact-key rules; this global limit must cover schema-v2's 13-member memory object.
 inline constexpr std::size_t kSamplingMaximumJsonNodesPerRecord = 1'048'576U;
-inline constexpr std::size_t kSamplingMaximumJsonObjectMembers = 10U;
+inline constexpr std::size_t kSamplingMaximumJsonObjectMembers = 16U;
 inline constexpr std::size_t kSamplingMaximumDecodedJsonStringBytes = 4096U;
 inline constexpr std::size_t kSamplingMaximumDecodedJsonKeyBytes = 64U;
 
