@@ -53,6 +53,7 @@ parse_schema_v2_cgroup_key_values(const std::string_view text,
                                   const std::span<const std::string_view> collected_keys) {
     std::vector<SchemaV2CgroupKeyValue> values;
     std::vector<std::string> keys;
+    bool saw_entry{};
     std::size_t begin{};
     while (begin < text.size()) {
         const std::size_t end = text.find('\n', begin);
@@ -64,6 +65,7 @@ parse_schema_v2_cgroup_key_values(const std::string_view text,
         const std::string_view key = line.substr(0, separator);
         if (!is_decimal(line.substr(separator + 1U)))
             return std::unexpected(CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
+        saw_entry = true;
         for (const auto &existing : keys)
             if (existing == key)
                 return std::unexpected(CgroupMemoryV2UnavailableSourceCode::duplicate_key);
@@ -78,7 +80,7 @@ parse_schema_v2_cgroup_key_values(const std::string_view text,
             break;
         begin = end + 1U;
     }
-    if (values.empty())
+    if (!saw_entry)
         return std::unexpected(CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
     return values;
 }

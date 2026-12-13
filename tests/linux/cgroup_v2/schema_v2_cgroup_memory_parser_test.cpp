@@ -23,6 +23,8 @@ TEST(SchemaV2CgroupMemoryParser, ChecksAllSyntaxButOnlyParsesCollectedValues) {
     constexpr std::array<std::string_view, 1> collected_keys{"current"};
     const auto ignored_overflow = parse_schema_v2_cgroup_key_values(
         "current 1\nfuture_kernel_key 18446744073709551616\n", collected_keys);
+    const auto no_collected_keys =
+        parse_schema_v2_cgroup_key_values("future_kernel_key 1\n", collected_keys);
     const auto collected_overflow =
         parse_schema_v2_cgroup_key_values("current 18446744073709551616\n", collected_keys);
     const auto malformed_unknown =
@@ -33,6 +35,8 @@ TEST(SchemaV2CgroupMemoryParser, ChecksAllSyntaxButOnlyParsesCollectedValues) {
     ASSERT_TRUE(ignored_overflow.has_value());
     ASSERT_EQ(ignored_overflow->size(), 1U);
     EXPECT_EQ(ignored_overflow->front().value, 1U);
+    ASSERT_TRUE(no_collected_keys.has_value());
+    EXPECT_TRUE(no_collected_keys->empty());
     ASSERT_FALSE(collected_overflow.has_value());
     EXPECT_EQ(collected_overflow.error(), CgroupMemoryV2UnavailableSourceCode::numeric_overflow);
     ASSERT_FALSE(malformed_unknown.has_value());
