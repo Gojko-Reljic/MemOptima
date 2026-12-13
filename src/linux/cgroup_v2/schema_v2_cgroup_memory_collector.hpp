@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -54,6 +55,19 @@ using CgroupMemoryV2SourceRead =
     std::variant<CgroupMemoryV2SourceContents, CgroupMemoryV2SourceProvisionallyNotExposed,
                  CgroupMemoryV2SourceUnavailable>;
 
+inline constexpr std::size_t kCgroupMemoryV2SourceCount = 15U;
+
+struct CgroupMemoryV2CollectedSources {
+    std::array<CgroupMemoryV2SourceRead, kCgroupMemoryV2SourceCount> reads;
+
+    [[nodiscard]] const CgroupMemoryV2SourceRead &at(CgroupMemoryV2Source source) const;
+};
+
+struct CgroupMemoryV2Directory {
+    std::filesystem::path cgroup_root;
+    std::filesystem::path relative_cgroup_path;
+};
+
 // The collector owns this narrow seam so its state-machine tests do not depend on host errno
 // behavior or timing. The real implementation keeps one directory descriptor open per scan.
 class CgroupMemoryV2SourceReader {
@@ -61,8 +75,7 @@ class CgroupMemoryV2SourceReader {
     virtual ~CgroupMemoryV2SourceReader() = default;
 
     [[nodiscard]] virtual std::expected<void, int>
-    open_directory(const std::filesystem::path &cgroup_root,
-                   const std::filesystem::path &relative_cgroup_path) = 0;
+    open_directory(const CgroupMemoryV2Directory &directory) = 0;
     [[nodiscard]] virtual std::expected<std::string, int>
     read_source(std::string_view source_name, std::size_t maximum_bytes) = 0;
 };
@@ -76,5 +89,13 @@ cgroup_memory_v2_unavailable_source_code_name(CgroupMemoryV2UnavailableSourceCod
 cgroup_memory_v2_unavailable_source_code_from_name(std::string_view name);
 [[nodiscard]] CgroupMemoryV2UnavailableSourceCode
 map_cgroup_memory_v2_read_errno(int error_number) noexcept;
+
+// Reads each schema-v2 source through one directory descriptor. This overload exists so state
+// machine tests can script open and read outcomes independently of host filesystem behavior.
+[[nodiscard]] CgroupMemoryV2CollectedSources
+collect_cgroup_memory_v2_sources(CgroupMemoryV2SourceReader &reader,
+                                 const CgroupMemoryV2Directory &directory);
+[[nodiscard]] CgroupMemoryV2CollectedSources
+collect_cgroup_memory_v2_sources(const CgroupMemoryV2Directory &directory);
 
 } // namespace memoptima::linux::detail
