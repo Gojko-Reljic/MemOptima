@@ -113,6 +113,29 @@ TEST(EvidenceRecordParser, RejectsResourceLimitsBeforeSchemaValidation) {
                                    "A decoded JSON member key exceeds the configured limit."));
 }
 
+TEST(EvidenceRecordParser, AppliesTheGlobalMemberLimitBeforeVersionSpecificValidation) {
+    const std::string valid_v1_record = sample_record("[]", "[]");
+    const auto eleven_member_v1_record =
+        parse_evidence_record(valid_v1_record.substr(0, valid_v1_record.size() - 1U) +
+                                  R"(,"unexpected_one":0,"unexpected_two":0})",
+                              1);
+    const auto seventeen_member_record = parse_evidence_record(object_with_members(17U), 2);
+
+    ASSERT_FALSE(eleven_member_v1_record.has_value());
+    ASSERT_FALSE(seventeen_member_record.has_value());
+    EXPECT_TRUE(std::ranges::any_of(eleven_member_v1_record.error(), [](const auto &error) {
+        return error.code == EvidenceValidationErrorCode::unknown_field;
+    }));
+    EXPECT_TRUE(std::ranges::none_of(eleven_member_v1_record.error(), [](const auto &error) {
+        return error.detail == "A JSON object exceeds the configured member limit.";
+    }));
+    ASSERT_EQ(seventeen_member_record.error().size(), 1U);
+    EXPECT_EQ(seventeen_member_record.error().front().code,
+              EvidenceValidationErrorCode::invalid_value);
+    EXPECT_EQ(seventeen_member_record.error().front().detail,
+              "A JSON object exceeds the configured member limit.");
+}
+
 TEST(EvidenceRecordParser, RejectsDuplicateKeysWithPrecisePaths) {
     const auto top_level =
         parse_evidence_record(R"({"record_type":"sample","record_type":"sample"})", 1);
