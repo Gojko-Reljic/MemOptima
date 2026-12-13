@@ -9,7 +9,7 @@
 namespace memoptima::evidence {
 
 // Names one cgroup file whose successful read, absence, or diagnostic explains schema-v2 signals.
-enum class ArtifactMemorySource {
+enum class ArtifactMemorySource : std::uint8_t {
     memory_current,
     memory_min,
     memory_low,
@@ -28,7 +28,7 @@ enum class ArtifactMemorySource {
 };
 
 // Names one nullable schema-v2 signal in the depth-first order required for not_exposed_metrics.
-enum class ArtifactMemoryMetric {
+enum class ArtifactMemoryMetric : std::uint8_t {
     current_bytes,
     min_bytes,
     low_bytes,
@@ -68,7 +68,7 @@ enum class ArtifactMemoryMetric {
     psi_full,
 };
 
-enum class ArtifactUnavailableSourceCode {
+enum class ArtifactUnavailableSourceCode : std::uint8_t {
     not_found,
     permission_denied,
     read_failed,
@@ -97,7 +97,7 @@ template <typename Value>
 using ArtifactMemorySignal =
     std::variant<Value, ArtifactMemoryMetricNotExposed, ArtifactMemoryMetricUnavailable>;
 
-enum class ArtifactFiniteOrUnlimitedMemoryLimitKind {
+enum class ArtifactFiniteOrUnlimitedMemoryLimitKind : std::uint8_t {
     finite,
     unlimited,
 };

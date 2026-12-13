@@ -226,7 +226,8 @@ std::string_view artifact_unavailable_source_canonical_detail(ArtifactUnavailabl
 
 bool artifact_unavailable_source_has_canonical_detail(
     const ArtifactUnavailableSourceDiagnostic &diagnostic) {
-    return diagnostic.detail == artifact_unavailable_source_canonical_detail(diagnostic.code);
+    const auto *definition = diagnostic_definition(diagnostic.code);
+    return definition != nullptr && diagnostic.detail == definition->detail;
 }
 
 } // namespace memoptima::evidence
