@@ -4,6 +4,7 @@
 
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,7 +34,8 @@ struct SchemaV2MemoryLimit {
 
 [[nodiscard]] std::expected<std::vector<SchemaV2CgroupKeyValue>,
                             CgroupMemoryV2UnavailableSourceCode>
-parse_schema_v2_cgroup_key_values(std::string_view text);
+parse_schema_v2_cgroup_key_values(std::string_view text,
+                                  std::span<const std::string_view> collected_keys);
 [[nodiscard]] std::expected<SchemaV2MemoryLimit, CgroupMemoryV2UnavailableSourceCode>
 parse_schema_v2_memory_limit(std::string_view text, bool accepts_unlimited);
 [[nodiscard]] std::expected<SchemaV2Psi, CgroupMemoryV2UnavailableSourceCode>

@@ -1,5 +1,6 @@
 #include "linux/cgroup_v2/schema_v2_cgroup_memory_parser.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 
@@ -25,17 +26,33 @@ parse_centipercent(const std::string_view text) {
         return std::unexpected(CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
     const auto whole = parse_unsigned(text.substr(0, point));
     const auto fraction = parse_unsigned(text.substr(point + 1U));
-    if (!whole.has_value() || !fraction.has_value() || *fraction > 99U || *whole > 100U ||
-        (*whole == 100U && *fraction != 0U))
+    if (!whole.has_value())
+        return std::unexpected(whole.error());
+    if (!fraction.has_value())
+        return std::unexpected(fraction.error());
+    if (*fraction > 99U || *whole > 100U || (*whole == 100U && *fraction != 0U))
         return std::unexpected(CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
     return *whole * 100U + *fraction;
+}
+
+[[nodiscard]] bool is_decimal(const std::string_view text) {
+    return !text.empty() && std::ranges::all_of(text, [](const char character) {
+        return character >= '0' && character <= '9';
+    });
+}
+
+[[nodiscard]] bool is_collected_key(const std::span<const std::string_view> collected_keys,
+                                    const std::string_view key) {
+    return std::ranges::find(collected_keys, key) != collected_keys.end();
 }
 
 } // namespace
 
 std::expected<std::vector<SchemaV2CgroupKeyValue>, CgroupMemoryV2UnavailableSourceCode>
-parse_schema_v2_cgroup_key_values(const std::string_view text) {
+parse_schema_v2_cgroup_key_values(const std::string_view text,
+                                  const std::span<const std::string_view> collected_keys) {
     std::vector<SchemaV2CgroupKeyValue> values;
+    std::vector<std::string> keys;
     std::size_t begin{};
     while (begin < text.size()) {
         const std::size_t end = text.find('\n', begin);
@@ -44,14 +61,19 @@ parse_schema_v2_cgroup_key_values(const std::string_view text) {
         if (separator == std::string_view::npos || separator == 0U ||
             line.find(' ', separator + 1U) != std::string_view::npos)
             return std::unexpected(CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
-        const auto value = parse_unsigned(line.substr(separator + 1U));
-        if (!value.has_value())
-            return std::unexpected(value.error());
         const std::string_view key = line.substr(0, separator);
-        for (const auto &existing : values)
-            if (existing.key == key)
+        if (!is_decimal(line.substr(separator + 1U)))
+            return std::unexpected(CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
+        for (const auto &existing : keys)
+            if (existing == key)
                 return std::unexpected(CgroupMemoryV2UnavailableSourceCode::duplicate_key);
-        values.push_back({.key = std::string{key}, .value = *value});
+        keys.emplace_back(key);
+        if (is_collected_key(collected_keys, key)) {
+            const auto value = parse_unsigned(line.substr(separator + 1U));
+            if (!value.has_value())
+                return std::unexpected(value.error());
+            values.push_back({.key = std::string{key}, .value = *value});
+        }
         if (end == std::string_view::npos)
             break;
         begin = end + 1U;
@@ -87,6 +109,8 @@ parse_schema_v2_memory_pressure(const std::string_view text) {
         if (first == std::string_view::npos)
             return std::unexpected(CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
         const std::string_view kind = line.substr(0, first);
+        if (kind != "some" && kind != "full")
+            return std::unexpected(CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
         std::array<std::string_view, 4> fields{};
         std::size_t position = first + 1U;
         for (auto &field : fields) {
@@ -103,11 +127,17 @@ parse_schema_v2_memory_pressure(const std::string_view text) {
         const auto avg60 = parse_centipercent(parse_field(fields[1], "avg60="));
         const auto avg300 = parse_centipercent(parse_field(fields[2], "avg300="));
         const auto total = parse_unsigned(parse_field(fields[3], "total="));
-        if (!avg10 || !avg60 || !avg300 || !total)
-            return std::unexpected(CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
+        if (!avg10)
+            return std::unexpected(avg10.error());
+        if (!avg60)
+            return std::unexpected(avg60.error());
+        if (!avg300)
+            return std::unexpected(avg300.error());
+        if (!total)
+            return std::unexpected(total.error());
         const SchemaV2PsiLine parsed{*avg10, *avg60, *avg300, *total};
-        auto &destination = kind == "some" ? some : kind == "full" ? full : some;
-        if ((kind != "some" && kind != "full") || destination.has_value())
+        auto &destination = kind == "some" ? some : full;
+        if (destination.has_value())
             return std::unexpected(CgroupMemoryV2UnavailableSourceCode::duplicate_key);
         destination = parsed;
         if (end == std::string_view::npos)
