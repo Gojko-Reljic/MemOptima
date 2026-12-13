@@ -2047,6 +2047,100 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   because this refactoring does not alter its JSON contract); or leave cataloging in each consumer
   (rejected because ordering, overlap, resource-bound, and safe-input semantics would drift).
 
+## ADR-074: Amend ADR-071 schema-v2 encoding and collection rules
+
+- **Status:** Approved
+- **Decision:** This decision amends ADR-071 before schema-version-2 implementation. The strict
+  JSON preflight applies one global maximum of 16 object members to every schema version. It must
+  not choose a limit from `schema_version`, because an untrusted JSON object may place that member
+  after an arbitrarily large value. Schema-specific validators retain their exact-key rules, so a
+  version-1 object with an extra member remains invalid. In schema version 2, `memory` contains 13
+  members: six memory limits, `events`, `events_local`, `stat`, `swap`, `psi`,
+  `not_exposed_metrics`, and `unavailable_sources`. The global limit leaves three members of
+  reserve while the SAX node limit remains the overall resource bound.
+
+  The schema-version-2 unavailable-source diagnostic vocabulary is exactly `not_found`,
+  `permission_denied`, `read_failed`, `size_limit_exceeded`, `invalid_syntax`, `duplicate_key`,
+  and `numeric_overflow`. `ENOENT` maps to `not_found`; `EACCES` and `EPERM` map to
+  `permission_denied`; a configured source-file size limit maps to `size_limit_exceeded`; invalid
+  or empty source syntax maps to `invalid_syntax`; duplicate source keys map to `duplicate_key`;
+  numeric overflow maps to `numeric_overflow`; and every other read failure maps to `read_failed`.
+  An optional-file `ENOENT` or `EOPNOTSUPP` produces no unavailable diagnostic only when it is
+  provisionally classified as not exposed under ADR-071.
+
+  Each diagnostic `detail` is the exact canonical ASCII message for its `code`: `not_found` uses
+  `The source file was not found.`; `permission_denied` uses `Permission was denied while reading
+  the source file.`; `read_failed` uses `The source file could not be read.`;
+  `size_limit_exceeded` uses `The source file exceeds the configured size limit.`;
+  `invalid_syntax` uses `The source file has invalid syntax.`; `duplicate_key` uses `The source
+  file contains a duplicate key.`; and `numeric_overflow` uses `A numeric value in the source
+  file exceeds the supported range.` The message contains no path, errno text, control character,
+  or other untrusted text, and every message is at most 256 UTF-8 bytes. Readers require the
+  exact mapped message; changing a message changes the schema-version-2 format contract.
+
+  `unavailable_sources` is ordered by the fixed source vocabulary. The schema-version-2 source
+  vocabulary is ordered as `memory.current`, `memory.min`, `memory.low`, `memory.high`,
+  `memory.max`, `memory.peak`, `memory.events`, `memory.events.local`, `memory.stat`,
+  `memory.swap.current`, `memory.swap.high`, `memory.swap.max`, `memory.swap.peak`,
+  `memory.swap.events`, and `memory.pressure`.
+
+  The JSON string `"max"` is valid only for `memory.min_bytes`, `memory.low_bytes`,
+  `memory.high_bytes`, `memory.max_bytes`, `memory.swap.high_bytes`, and
+  `memory.swap.max_bytes`. It represents an unlimited limit. The typed stream represents all six
+  with the finite-or-unlimited memory-limit type; no current, peak, event, stat, or PSI signal
+  accepts `"max"`.
+
+  `memory.psi.some` and `memory.psi.full` are independently nullable atomic measurements. A
+  non-null measurement has exactly `avg10_centipercent`, `avg60_centipercent`,
+  `avg300_centipercent`, and `total_microseconds`, all canonical decimal strings representing
+  unsigned integers. The three averages are percentages in hundredths of one percent and are in
+  the inclusive range 0 through 10,000. The total is a cumulative microsecond counter and follows
+  the reset and interval lower-bound rules from ADR-056 and ADR-064. A missing `full` line in an
+  otherwise successfully parsed
+  `memory.pressure` file means only `psi.full` is not exposed; malformed syntax in either line
+  makes the entire source unavailable.
+
+  A collector reads `memory.current` first and retains an open cgroup-directory context while it
+  reads all other sources. It reads `memory.current` again after the scan. An optional source
+  initially classified as not exposed because its file returned `ENOENT` or `EOPNOTSUPP` is only
+  provisional. If the final `memory.current` read fails, each such provisional source becomes
+  unavailable with the diagnostic code mapped from that final read failure. A missing key from an
+  optional source that was successfully read remains not exposed, and a value successfully read
+  earlier remains a value; the final check does not discard evidence that was actually observed.
+
+  Schema version 2 replaces the ambiguous sample field `skipped_container_count` with
+  `invalid_container_id_entry_count` and `container_limit_omitted_entry_count`. Both count scan
+  entries rather than unique containers. The typed `ArtifactSample` API adds both fields as a
+  version-0.12 public C++ API extension. Its existing `skipped_container_count` remains and is
+  populated for version-2 artifacts as the checked sum of the two new fields, preserving current
+  consumer output until a separate decision changes that output contract. A session is entirely
+  version 1 or entirely version 2: `session_start`, every `sample`, and `session_end` use the
+  same schema version.
+
+  The final schema-version-2 serializer benchmark repeats ADR-071's all-sources-unavailable and
+  all-not-exposed measurements with 4,096 containers, 4,096 warnings, 365-byte cgroup paths, and
+  the longest canonical diagnostic detail. It records serialized bytes and SAX nodes and must
+  remain within the 32 MiB record and 1,048,576-node limits before schema version 2 is released.
+- **Reason:** ADR-071 defines the three-state source model but deliberately does not fix every
+  wire-level representation. A global preflight limit is required before `schema_version` can be
+  trusted. Fixed diagnostic and PSI encodings prevent reader and collector implementations from
+  guessing, while the final `memory.current` read distinguishes a genuinely unexposed optional
+  interface from an optional file that became absent because its cgroup disappeared. Separate
+  scan-entry counts remove a known ambiguity without changing current CLI output prematurely.
+- **Consequence:** Schema-version-2 writer, reader, validator, collector, typed adapter, fuzz
+  corpus, and benchmarks implement these rules. Schema version 1 remains unchanged. The public
+  typed stream gains source-aware three-state signals and the two new scan-entry counters in
+  version 0.12. A later CLI-output decision is required before exposing the split counters or
+  source-state distinctions in terminal reports.
+- **Alternatives considered:** Use a schema-version-specific preflight limit (rejected because
+  preflight cannot rely on member order); accept arbitrary bounded diagnostic detail (rejected
+  because it would retain untrusted text and make canonical validation impossible); encode PSI
+  averages as JSON floating-point values (rejected because rounding and golden-output stability
+  would become implementation-dependent); convert every earlier not-exposed decision after a
+  failed final current read (rejected because a successfully read source proves its missing key
+  or value at that time); or retain one v2 skipped-container count (rejected because it preserves
+  two distinct causes under a misleading name).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
