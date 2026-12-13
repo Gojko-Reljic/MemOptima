@@ -32,6 +32,7 @@ add_library(memoptima_core STATIC
     linux/cgroup_v2/cgroup_memory_parser.cpp
     linux/cgroup_v2/cgroup_memory_reader.cpp
     linux/cgroup_v2/schema_v2_cgroup_memory_collector.cpp
+    linux/cgroup_v2/schema_v2_cgroup_memory_parser.cpp
     linux/cgroup_v2/docker_container_scanner.cpp
     linux/cgroup_v2/mountinfo_parser.cpp
     linux/cgroup_v2/psi_parser.cpp
