@@ -27,5 +27,17 @@ TEST(SchemaV2CgroupMemoryParser, ParsesIntegralPsiAndAllowsMissingFull) {
     EXPECT_EQ(out_of_range.error(), CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
 }
 
+TEST(SchemaV2CgroupMemoryParser, AcceptsUnlimitedOnlyForConfiguredLimitSources) {
+    const auto unlimited = parse_schema_v2_memory_limit("max\n", true);
+    const auto finite = parse_schema_v2_memory_limit("4096\n", true);
+    const auto peak = parse_schema_v2_memory_limit("max\n", false);
+    ASSERT_TRUE(unlimited.has_value());
+    EXPECT_FALSE(unlimited->finite_bytes.has_value());
+    ASSERT_TRUE(finite.has_value());
+    EXPECT_EQ(finite->finite_bytes, 4096U);
+    ASSERT_FALSE(peak.has_value());
+    EXPECT_EQ(peak.error(), CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
+}
+
 } // namespace
 } // namespace memoptima::linux::detail

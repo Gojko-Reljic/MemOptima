@@ -61,6 +61,20 @@ parse_schema_v2_cgroup_key_values(const std::string_view text) {
     return values;
 }
 
+std::expected<SchemaV2MemoryLimit, CgroupMemoryV2UnavailableSourceCode>
+parse_schema_v2_memory_limit(const std::string_view text, const bool accepts_unlimited) {
+    if (text == "max" || text == "max\n") {
+        if (!accepts_unlimited)
+            return std::unexpected(CgroupMemoryV2UnavailableSourceCode::invalid_syntax);
+        return SchemaV2MemoryLimit{};
+    }
+    const auto value =
+        parse_unsigned(text.ends_with('\n') ? text.substr(0, text.size() - 1U) : text);
+    if (!value.has_value())
+        return std::unexpected(value.error());
+    return SchemaV2MemoryLimit{.finite_bytes = *value};
+}
+
 std::expected<SchemaV2Psi, CgroupMemoryV2UnavailableSourceCode>
 parse_schema_v2_memory_pressure(const std::string_view text) {
     std::optional<SchemaV2PsiLine> some;
