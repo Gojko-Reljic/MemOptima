@@ -58,6 +58,8 @@ add_executable(memoptima_core_tests
     linux/cgroup_v2/mountinfo_parser_test.cpp
     linux/cgroup_v2/cgroup_memory_parser_test.cpp
     linux/cgroup_v2/cgroup_memory_reader_test.cpp
+    linux/cgroup_v2/schema_v2_cgroup_memory_collector_test.cpp
+    linux/cgroup_v2/schema_v2_cgroup_memory_parser_test.cpp
     linux/cgroup_v2/docker_container_scanner_test.cpp
     linux/cgroup_v2/psi_parser_test.cpp
     linux/process_ranker_test.cpp
