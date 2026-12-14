@@ -2141,6 +2141,40 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   or value at that time); or retain one v2 skipped-container count (rejected because it preserves
   two distinct causes under a misleading name).
 
+## ADR-075: Place schema-v2 wire vocabulary in the artifact contract layer
+
+- **Status:** Approved
+- **Decision:** Schema-version-2 wire vocabulary belongs in the new public lower-level artifact
+  contract layer, under `include/memoptima/artifact/` and namespace `memoptima::artifact`.
+  `ArtifactMemorySource`, `ArtifactMemoryMetric`, `ArtifactUnavailableSourceCode`, their
+  canonical names and diagnostic details, metric-to-source ownership, and the finite-or-unlimited
+  rule move from the evidence schema header into that layer. The layer is a format contract shared
+  by schema-v2 writers and readers; it does not perform collection, JSON serialization, JSON
+  validation, or analysis.
+
+  The sampling writer and evidence reader may depend on the artifact contract layer. The evidence
+  schema header includes it and retains reader-side three-state signal types and validation
+  helpers. The Linux collector remains independent of the public artifact contract; its private
+  vocabulary is mapped to sampling's private schema-v2 model. Tests lock two complete mappings
+  before serialization: each of the 15 source values maps to its canonical source name, and each
+  of the seven diagnostic codes maps to its canonical code name and detail. This keeps the
+  dependency direction `linux -> sampling -> artifact` and `evidence -> artifact`, without a
+  sampling/evidence cycle.
+- **Reason:** Schema-v2 writer and reader must use exactly the same names, canonical diagnostic
+  details, source ownership, and unlimited-limit rule. Keeping those rules in evidence would make
+  sampling depend upward on its reader, while keeping them in sampling would make evidence depend
+  on a writer-owned module. A neutral artifact contract represents their actual ownership: the
+  stable wire format.
+- **Consequence:** This is a version-0.12 module-boundary and public C++ API migration. The
+  existing evidence declarations move to the artifact namespace, and downstream target consumers
+  update their includes and namespace references. Existing schema-v1 behavior, CLI output, and
+  Linux collector behavior remain unchanged. Future schema-v2 serializer, validator, and typed
+  stream work use this vocabulary as their single source of truth.
+- **Alternatives considered:** Keep the vocabulary in evidence (rejected because the sampling
+  writer would depend on a higher-level reader module); put it in sampling (rejected because a
+  reader would then depend on a writer-owned module); or let Linux include evidence directly
+  (rejected because it reverses the collector's established lower-level dependency direction).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
