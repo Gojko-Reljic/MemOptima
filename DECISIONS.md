@@ -2155,9 +2155,10 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   The sampling writer and evidence reader may depend on the artifact contract layer. The evidence
   schema header includes it and retains reader-side three-state signal types and validation
   helpers. The Linux collector remains independent of the public artifact contract; its private
-  vocabulary is mapped to sampling's private schema-v2 model. Tests lock the one-to-one mapping
-  between the 15 source names and seven unavailable-source codes before serialization. This keeps
-  the dependency direction `linux -> sampling -> artifact` and `evidence -> artifact`, without a
+  vocabulary is mapped to sampling's private schema-v2 model. Tests lock two complete mappings
+  before serialization: each of the 15 source values maps to its canonical source name, and each
+  of the seven diagnostic codes maps to its canonical code name and detail. This keeps the
+  dependency direction `linux -> sampling -> artifact` and `evidence -> artifact`, without a
   sampling/evidence cycle.
 - **Reason:** Schema-v2 writer and reader must use exactly the same names, canonical diagnostic
   details, source ownership, and unlimited-limit rule. Keeping those rules in evidence would make
