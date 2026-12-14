@@ -7,6 +7,7 @@ add_library(memoptima_core STATIC
     container_observation_summary.cpp
     docker_container_memory_snapshot.cpp
     evidence_replay_metadata.cpp
+    artifact/schema_v2_vocabulary.cpp
     evidence/artifact_catalog.cpp
     evidence/artifact_manifest.cpp
     evidence/schema_v2.cpp

@@ -33,6 +33,7 @@ add_executable(memoptima_core_tests
     evidence/artifact_catalog_test.cpp
     evidence/artifact_manifest_test.cpp
     evidence/replay_metadata_test.cpp
+    artifact/schema_v2_vocabulary_test.cpp
     evidence/schema_v2_test.cpp
     docker_container_memory_snapshot_test.cpp
     evidence_artifact_path_test.cpp
