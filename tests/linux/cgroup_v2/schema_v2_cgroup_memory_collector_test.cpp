@@ -62,6 +62,8 @@ class ScriptedSourceReader final : public CgroupMemoryV2SourceReader {
         return static_cast<std::size_t>(std::ranges::count(read_calls_, source_name));
     }
 
+    [[nodiscard]] std::size_t total_read_call_count() const { return read_calls_.size(); }
+
   private:
     int directory_error_number_{};
     std::map<std::string, std::vector<ReadResult>, std::less<>> scripted_results_;
@@ -164,7 +166,7 @@ TEST(SchemaV2CgroupMemoryCollector, ReclassifiesOnlyProvisionalSourcesWhenCgroup
         collected.at(CgroupMemoryV2Source::memory_current)));
     EXPECT_TRUE(std::holds_alternative<CgroupMemoryV2SourceContents>(
         collected.at(CgroupMemoryV2Source::memory_low)));
-    const auto *minimum = std::get_if<CgroupMemoryV2SourceUnavailable>(
+    const auto *minimum = std::get_if<CgroupMemoryV2RawSourceUnavailable>(
         &collected.at(CgroupMemoryV2Source::memory_min));
     ASSERT_NE(minimum, nullptr);
     EXPECT_EQ(minimum->code, CgroupMemoryV2UnavailableSourceCode::read_failed);
@@ -179,9 +181,9 @@ TEST(SchemaV2CgroupMemoryCollector, DoesNotInferNotExposedWhenInitialCurrentRead
     const CgroupMemoryV2CollectedSources collected = collect_cgroup_memory_v2_sources(
         reader, {.cgroup_root = "/cgroup", .relative_cgroup_path = "container"});
 
-    const auto *current = std::get_if<CgroupMemoryV2SourceUnavailable>(
+    const auto *current = std::get_if<CgroupMemoryV2RawSourceUnavailable>(
         &collected.at(CgroupMemoryV2Source::memory_current));
-    const auto *minimum = std::get_if<CgroupMemoryV2SourceUnavailable>(
+    const auto *minimum = std::get_if<CgroupMemoryV2RawSourceUnavailable>(
         &collected.at(CgroupMemoryV2Source::memory_min));
     ASSERT_NE(current, nullptr);
     ASSERT_NE(minimum, nullptr);
@@ -198,10 +200,74 @@ TEST(SchemaV2CgroupMemoryCollector, MakesEverySourceUnavailableWhenDirectoryCann
         reader, {.cgroup_root = "/cgroup", .relative_cgroup_path = "container"});
 
     for (const CgroupMemoryV2SourceRead &read : collected.reads) {
-        const auto *unavailable = std::get_if<CgroupMemoryV2SourceUnavailable>(&read);
+        const auto *unavailable = std::get_if<CgroupMemoryV2RawSourceUnavailable>(&read);
         ASSERT_NE(unavailable, nullptr);
         EXPECT_EQ(unavailable->code, CgroupMemoryV2UnavailableSourceCode::permission_denied);
     }
+}
+
+TEST(SchemaV2CgroupMemoryCollector, FinalizesOptionalSourcesBeforeExposingTheCollection) {
+    ScriptedSourceReader reader;
+    reader.append_success("memory.current", "100\n");
+    reader.append_success("memory.current", "101\n");
+    reader.append_failure("memory.min", ENOENT);
+
+    const auto collection = collect_cgroup_memory_v2(
+        reader, {.cgroup_root = "/cgroup", .relative_cgroup_path = "container"});
+
+    ASSERT_TRUE(collection.has_value());
+    EXPECT_TRUE(std::holds_alternative<CgroupMemoryV2SourceNotExposed>(
+        collection->at(CgroupMemoryV2Source::memory_min)));
+    EXPECT_FALSE(collection->at(CgroupMemoryV2Metric::min_bytes).has_value());
+}
+
+TEST(SchemaV2CgroupMemoryCollector, ReclassifiesOnlyProvisionalSourcesWhenFinalCurrentReadFails) {
+    ScriptedSourceReader reader;
+    reader.append_success("memory.current", "100\n");
+    reader.append_failure("memory.current", EIO);
+    reader.append_failure("memory.min", ENOENT);
+
+    const auto collection = collect_cgroup_memory_v2(
+        reader, {.cgroup_root = "/cgroup", .relative_cgroup_path = "container"});
+
+    ASSERT_TRUE(collection.has_value());
+    const auto *minimum = std::get_if<CgroupMemoryV2SourceUnavailable>(
+        &collection->at(CgroupMemoryV2Source::memory_min));
+    ASSERT_NE(minimum, nullptr);
+    EXPECT_EQ(minimum->code, CgroupMemoryV2UnavailableSourceCode::read_failed);
+    EXPECT_TRUE(std::holds_alternative<CgroupMemoryV2SourceAvailable>(
+        collection->at(CgroupMemoryV2Source::memory_low)));
+}
+
+TEST(SchemaV2CgroupMemoryCollector, RetainsEachReadDiagnosticWhenInitialCurrentReadFails) {
+    ScriptedSourceReader reader;
+    reader.append_failure("memory.current", EACCES);
+    reader.append_failure("memory.min", ENOENT);
+
+    const auto collection = collect_cgroup_memory_v2(
+        reader, {.cgroup_root = "/cgroup", .relative_cgroup_path = "container"});
+
+    ASSERT_TRUE(collection.has_value());
+    const auto *current = std::get_if<CgroupMemoryV2SourceUnavailable>(
+        &collection->at(CgroupMemoryV2Source::memory_current));
+    const auto *minimum = std::get_if<CgroupMemoryV2SourceUnavailable>(
+        &collection->at(CgroupMemoryV2Source::memory_min));
+    ASSERT_NE(current, nullptr);
+    ASSERT_NE(minimum, nullptr);
+    EXPECT_EQ(current->code, CgroupMemoryV2UnavailableSourceCode::permission_denied);
+    EXPECT_EQ(minimum->code, CgroupMemoryV2UnavailableSourceCode::not_found);
+    EXPECT_EQ(reader.read_call_count("memory.current"), 1U);
+}
+
+TEST(SchemaV2CgroupMemoryCollector, RejectsInvalidPathWithoutReadingAnySource) {
+    ScriptedSourceReader reader;
+
+    const auto collection = collect_cgroup_memory_v2(
+        reader, {.cgroup_root = "/cgroup", .relative_cgroup_path = "../container"});
+
+    ASSERT_FALSE(collection.has_value());
+    EXPECT_EQ(collection.error(), CgroupMemoryV2PathError::invalid_relative_path);
+    EXPECT_EQ(reader.total_read_call_count(), 0U);
 }
 
 TEST_F(SchemaV2CgroupMemoryCollectorFilesystemTest, ReadsRegularFilesWithoutFollowingSymlinks) {
@@ -213,7 +279,7 @@ TEST_F(SchemaV2CgroupMemoryCollectorFilesystemTest, ReadsRegularFilesWithoutFoll
 
     const auto *current = std::get_if<CgroupMemoryV2SourceContents>(
         &collected.at(CgroupMemoryV2Source::memory_current));
-    const auto *minimum = std::get_if<CgroupMemoryV2SourceUnavailable>(
+    const auto *minimum = std::get_if<CgroupMemoryV2RawSourceUnavailable>(
         &collected.at(CgroupMemoryV2Source::memory_min));
     ASSERT_NE(current, nullptr);
     ASSERT_NE(minimum, nullptr);
@@ -234,7 +300,7 @@ TEST_F(SchemaV2CgroupMemoryCollectorFilesystemTest, EnforcesTheMetricFileSizeLim
          .contents = std::string(sampling::kSamplingMaximumCgroupMetricFileBytes + 1U, '1')});
     const CgroupMemoryV2CollectedSources beyond_limit = collect_cgroup_memory_v2_sources(
         {.cgroup_root = root_, .relative_cgroup_path = "container"});
-    const auto *current = std::get_if<CgroupMemoryV2SourceUnavailable>(
+    const auto *current = std::get_if<CgroupMemoryV2RawSourceUnavailable>(
         &beyond_limit.at(CgroupMemoryV2Source::memory_current));
     ASSERT_NE(current, nullptr);
     EXPECT_EQ(current->code, CgroupMemoryV2UnavailableSourceCode::size_limit_exceeded);

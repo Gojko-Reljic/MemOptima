@@ -173,26 +173,27 @@ template <typename Value, std::size_t Size>
 
 } // namespace
 
-std::string_view cgroup_memory_v2_source_name(CgroupMemoryV2Source source) {
+std::string_view raw_cgroup_memory_v2_source_name(CgroupMemoryV2Source source) {
     return name_for(kSources, source);
 }
 
-std::optional<CgroupMemoryV2Source> cgroup_memory_v2_source_from_name(const std::string_view name) {
+std::optional<CgroupMemoryV2Source>
+raw_cgroup_memory_v2_source_from_name(const std::string_view name) {
     return value_for(kSources, name);
 }
 
 std::string_view
-cgroup_memory_v2_unavailable_source_code_name(CgroupMemoryV2UnavailableSourceCode code) {
+raw_cgroup_memory_v2_unavailable_source_code_name(CgroupMemoryV2UnavailableSourceCode code) {
     return name_for(kUnavailableCodes, code);
 }
 
 std::optional<CgroupMemoryV2UnavailableSourceCode>
-cgroup_memory_v2_unavailable_source_code_from_name(const std::string_view name) {
+raw_cgroup_memory_v2_unavailable_source_code_from_name(const std::string_view name) {
     return value_for(kUnavailableCodes, name);
 }
 
 CgroupMemoryV2UnavailableSourceCode
-map_cgroup_memory_v2_read_errno(const int error_number) noexcept {
+raw_map_cgroup_memory_v2_read_errno(const int error_number) noexcept {
     if (error_number == ENOENT)
         return CgroupMemoryV2UnavailableSourceCode::not_found;
     if (error_number == EACCES || error_number == EPERM)
@@ -213,8 +214,8 @@ collect_cgroup_memory_v2_sources(CgroupMemoryV2SourceReader &reader,
     CgroupMemoryV2CollectedSources collected;
     const auto opened_directory = reader.open_directory(directory);
     if (!opened_directory.has_value()) {
-        const CgroupMemoryV2SourceUnavailable unavailable{
-            .code = map_cgroup_memory_v2_read_errno(opened_directory.error())};
+        const CgroupMemoryV2RawSourceUnavailable unavailable{
+            .code = raw_map_cgroup_memory_v2_read_errno(opened_directory.error())};
         std::ranges::fill(collected.reads, CgroupMemoryV2SourceRead{unavailable});
         return collected;
     }
@@ -235,21 +236,21 @@ collect_cgroup_memory_v2_sources(CgroupMemoryV2SourceReader &reader,
             collected.reads[source_index(source)] = CgroupMemoryV2SourceProvisionallyNotExposed{};
             continue;
         }
-        collected.reads[source_index(source)] =
-            CgroupMemoryV2SourceUnavailable{.code = map_cgroup_memory_v2_read_errno(read.error())};
+        collected.reads[source_index(source)] = CgroupMemoryV2RawSourceUnavailable{
+            .code = raw_map_cgroup_memory_v2_read_errno(read.error())};
     }
 
     if (!first_current_read_succeeded)
         return collected;
 
     const auto final_current =
-        reader.read_source(cgroup_memory_v2_source_name(CgroupMemoryV2Source::memory_current),
+        reader.read_source(raw_cgroup_memory_v2_source_name(CgroupMemoryV2Source::memory_current),
                            sampling::kSamplingMaximumCgroupMetricFileBytes);
     if (final_current.has_value())
         return collected;
 
-    const CgroupMemoryV2SourceUnavailable unavailable{
-        .code = map_cgroup_memory_v2_read_errno(final_current.error())};
+    const CgroupMemoryV2RawSourceUnavailable unavailable{
+        .code = raw_map_cgroup_memory_v2_read_errno(final_current.error())};
     for (auto &read : collected.reads)
         if (std::holds_alternative<CgroupMemoryV2SourceProvisionallyNotExposed>(read))
             read = unavailable;
