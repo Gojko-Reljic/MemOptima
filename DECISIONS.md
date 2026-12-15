@@ -2175,6 +2175,56 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   reader would then depend on a writer-owned module); or let Linux include evidence directly
   (rejected because it reverses the collector's established lower-level dependency direction).
 
+## ADR-076: Expose finalized Linux schema-v2 memory collection
+
+- **Status:** Approved
+- **Decision:** The Linux layer exposes a version-0.12 public C++ collection interface under
+  `include/memoptima/linux/cgroup_memory_v2_collection.hpp`. It accepts a detected cgroup root
+  and a relative cgroup path and returns
+  `std::expected<CgroupMemoryV2Collection, CgroupMemoryV2PathError>`. The interface returns
+  parsed source and metric states only; it does not expose source-file text, JSON, artifact
+  vocabulary types, the collector's fake-reader seam, or overloads used only by tests.
+
+  A returned source is exactly one of available, not exposed, or unavailable with a Linux
+  diagnostic code. `provisional_not_exposed` remains an internal collector state and is finalized
+  before the public function returns. An unavailable source makes each of its metrics unavailable;
+  a not-exposed source makes each of its metrics not exposed; and an available source contains
+  only values or individually not-exposed metrics for keys absent from a successfully parsed
+  source. Metric-to-source ownership is defined once in the Linux collection contract. Its 15
+  source values and seven diagnostic-code values intentionally mirror the artifact vocabulary;
+  the sampling layer owns a complete bidirectional mapping test before serialization.
+
+  A relative cgroup path that is empty, absolute, or contains `.` or `..` is a caller error and
+  returns `CgroupMemoryV2PathError` without attempting to open a directory or read a source. A
+  valid path whose cgroup directory cannot be opened is an observation: the collection returns all
+  15 sources unavailable with the diagnostic code mapped from that operation's `errno`. In
+  particular, an absent valid directory is represented as `not_found`, not as a path error.
+
+  The Linux implementation owns reading, parsing, and finalization. It retains the ADR-074 rule:
+  an optional file initially absent or unsupported becomes not exposed only after the final
+  `memory.current` read confirms that the cgroup remains available; otherwise it becomes
+  unavailable with the final-read diagnostic. A parser failure makes the whole successfully read
+  source unavailable, while an absent key in an otherwise valid source makes only that metric not
+  exposed.
+- **Reason:** Sampling must consume a lower-level public contract, not Linux private headers or
+  raw cgroup-file text. Exposing provisional state would force consumers to know collector timing
+  rules and would permit a state that the completed collection must never report. Separating caller
+  path errors from observations prevents a malformed call from being serialized as false source
+  diagnostics. Keeping artifact types out of Linux preserves the dependency direction established
+  by ADR-075: Linux maps into sampling, and sampling maps into the artifact wire contract.
+- **Consequence:** This is a version-0.12 public C++ API addition governed by ADR-069 and ADR-073.
+  The Linux implementation gains a public finalized collection entry point while its fake reader,
+  raw collector, parsers, and provisional state remain private `linux::detail` implementation
+  details. Sampling can build its private schema-v2 model from this interface and verify complete
+  Linux-to-artifact vocabulary mappings without creating a Linux-to-artifact dependency. Existing
+  schema-v1 readers, sampling behavior, CLI output, and artifact formats remain unchanged.
+- **Alternatives considered:** Let sampling include a private Linux header (rejected because it
+  violates the lower-module public-interface boundary); expose raw source contents for sampling to
+  parse (rejected because cgroup parsing and finalization are Linux collection rules); expose
+  provisional not-exposed state publicly (rejected because it leaks an internal state machine);
+  or represent an invalid caller path as all unavailable sources (rejected because no source read
+  was attempted and the resulting diagnostics would be false).
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
