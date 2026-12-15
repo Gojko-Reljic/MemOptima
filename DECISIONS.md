@@ -2205,7 +2205,11 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   `memory.current` read confirms that the cgroup remains available; otherwise it becomes
   unavailable with the final-read diagnostic. A parser failure makes the whole successfully read
   source unavailable, while an absent key in an otherwise valid source makes only that metric not
-  exposed.
+  exposed. If the initial `memory.current` read fails, no source enters the provisional state and
+  no final current read occurs: every source remains unavailable with the diagnostic code from its
+  own attempted read. For example, a permission-denied initial current read and an absent
+  `memory.min` file produce `permission_denied` and `not_found` respectively; neither source is
+  reported as not exposed.
 - **Reason:** Sampling must consume a lower-level public contract, not Linux private headers or
   raw cgroup-file text. Exposing provisional state would force consumers to know collector timing
   rules and would permit a state that the completed collection must never report. Separating caller
