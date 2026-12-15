@@ -1,45 +1,15 @@
 #pragma once
 
+#include <memoptima/linux/cgroup_memory_v2_collection.hpp>
+
 #include <array>
-#include <cstddef>
-#include <cstdint>
 #include <expected>
 #include <filesystem>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
 
 namespace memoptima::linux::detail {
-
-// This private vocabulary mirrors ADR-074 without making the linux layer depend on evidence.
-enum class CgroupMemoryV2Source : std::uint8_t {
-    memory_current,
-    memory_min,
-    memory_low,
-    memory_high,
-    memory_max,
-    memory_peak,
-    memory_events,
-    memory_events_local,
-    memory_stat,
-    memory_swap_current,
-    memory_swap_high,
-    memory_swap_max,
-    memory_swap_peak,
-    memory_swap_events,
-    memory_pressure,
-};
-
-enum class CgroupMemoryV2UnavailableSourceCode : std::uint8_t {
-    not_found,
-    permission_denied,
-    read_failed,
-    size_limit_exceeded,
-    invalid_syntax,
-    duplicate_key,
-    numeric_overflow,
-};
 
 struct CgroupMemoryV2SourceContents {
     std::string text;
@@ -47,15 +17,13 @@ struct CgroupMemoryV2SourceContents {
 
 struct CgroupMemoryV2SourceProvisionallyNotExposed {};
 
-struct CgroupMemoryV2SourceUnavailable {
+struct CgroupMemoryV2RawSourceUnavailable {
     CgroupMemoryV2UnavailableSourceCode code;
 };
 
 using CgroupMemoryV2SourceRead =
     std::variant<CgroupMemoryV2SourceContents, CgroupMemoryV2SourceProvisionallyNotExposed,
-                 CgroupMemoryV2SourceUnavailable>;
-
-inline constexpr std::size_t kCgroupMemoryV2SourceCount = 15U;
+                 CgroupMemoryV2RawSourceUnavailable>;
 
 struct CgroupMemoryV2CollectedSources {
     std::array<CgroupMemoryV2SourceRead, kCgroupMemoryV2SourceCount> reads;
@@ -80,15 +48,15 @@ class CgroupMemoryV2SourceReader {
     read_source(std::string_view source_name, std::size_t maximum_bytes) = 0;
 };
 
-[[nodiscard]] std::string_view cgroup_memory_v2_source_name(CgroupMemoryV2Source source);
+[[nodiscard]] std::string_view raw_cgroup_memory_v2_source_name(CgroupMemoryV2Source source);
 [[nodiscard]] std::optional<CgroupMemoryV2Source>
-cgroup_memory_v2_source_from_name(std::string_view name);
+raw_cgroup_memory_v2_source_from_name(std::string_view name);
 [[nodiscard]] std::string_view
-cgroup_memory_v2_unavailable_source_code_name(CgroupMemoryV2UnavailableSourceCode code);
+raw_cgroup_memory_v2_unavailable_source_code_name(CgroupMemoryV2UnavailableSourceCode code);
 [[nodiscard]] std::optional<CgroupMemoryV2UnavailableSourceCode>
-cgroup_memory_v2_unavailable_source_code_from_name(std::string_view name);
+raw_cgroup_memory_v2_unavailable_source_code_from_name(std::string_view name);
 [[nodiscard]] CgroupMemoryV2UnavailableSourceCode
-map_cgroup_memory_v2_read_errno(int error_number) noexcept;
+raw_map_cgroup_memory_v2_read_errno(int error_number) noexcept;
 
 // Reads each schema-v2 source through one directory descriptor. This overload exists so state
 // machine tests can script open and read outcomes independently of host filesystem behavior.
@@ -97,5 +65,11 @@ collect_cgroup_memory_v2_sources(CgroupMemoryV2SourceReader &reader,
                                  const CgroupMemoryV2Directory &directory);
 [[nodiscard]] CgroupMemoryV2CollectedSources
 collect_cgroup_memory_v2_sources(const CgroupMemoryV2Directory &directory);
+
+// Private test seam: returns the same finalized public result as the production entry point but
+// accepts scripted source reads. It is intentionally not part of the installed Linux interface.
+[[nodiscard]] std::expected<CgroupMemoryV2Collection, CgroupMemoryV2PathError>
+collect_cgroup_memory_v2(CgroupMemoryV2SourceReader &reader,
+                         const CgroupMemoryV2Directory &directory);
 
 } // namespace memoptima::linux::detail
