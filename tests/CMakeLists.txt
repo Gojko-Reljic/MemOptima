@@ -73,6 +73,7 @@ add_executable(memoptima_core_tests
     sampling/jsonl_serializer_test.cpp
     sampling/jsonl_writer_test.cpp
     sampling/sampling_configuration_test.cpp
+    sampling/schema_v2_model_test.cpp
     sampling/session_runner_test.cpp
     trends/trend_analysis_service_test.cpp
     trends/trend_analyzer_test.cpp
