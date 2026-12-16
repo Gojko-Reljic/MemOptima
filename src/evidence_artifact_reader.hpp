@@ -1,4 +1,5 @@
 #pragma once
+#include <memoptima/evidence/evidence_artifact_stream.hpp>
 
 #define MEMOPTIMA_PRIVATE_EVIDENCE_ARTIFACT_READER 1
 
@@ -8,6 +9,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <span>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -19,6 +21,7 @@ struct EvidenceArtifactRecord {
     EvidenceRecordType type;
     // This reference is valid only for the duration of EvidenceArtifactRecordSink::consume.
     const nlohmann::ordered_json &value;
+    std::span<const evidence::ArtifactSchemaV2Memory> memory{};
 };
 
 struct EvidenceArtifactTraversalResult {
@@ -32,6 +35,7 @@ struct EvidenceArtifactTraversalError {
 class EvidenceArtifactRecordSink {
   public:
     virtual ~EvidenceArtifactRecordSink() = default;
+    virtual bool accepts_schema_v2() const noexcept { return false; }
 
     virtual std::expected<void, EvidenceArtifactTraversalError>
     consume(const EvidenceArtifactRecord &record) = 0;

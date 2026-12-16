@@ -102,6 +102,8 @@ if(MEMOPTIMA_BUILD_FUZZERS)
 
     add_executable(memoptima_evidence_record_fuzz
         "${PROJECT_SOURCE_DIR}/src/evidence_record_parser.cpp"
+        "${PROJECT_SOURCE_DIR}/src/evidence_record_v2.cpp"
+        "${PROJECT_SOURCE_DIR}/src/artifact/schema_v2_vocabulary.cpp"
         "${PROJECT_SOURCE_DIR}/src/strict_json_parser.cpp"
         evidence_record_fuzz.cpp
         evidence_record_invariants.cpp

@@ -37,6 +37,7 @@ namespace {
 class PublicArtifactSinkAdapter final : public detail::TypedEvidenceArtifactSink {
   public:
     explicit PublicArtifactSinkAdapter(ArtifactSink &sink) : sink_{sink} {}
+    bool accepts_schema_v2() const noexcept override { return sink_.accepts_schema_v2(); }
 
     std::expected<void, detail::EvidenceArtifactTraversalError>
     consume(const detail::TypedEvidenceSessionStart &start) override {
@@ -51,14 +52,16 @@ class PublicArtifactSinkAdapter final : public detail::TypedEvidenceArtifactSink
 
     std::expected<void, detail::EvidenceArtifactTraversalError>
     consume(const detail::TypedEvidenceSample &sample) override {
-        ArtifactSample public_sample{.line_number = sample.line_number,
-                                     .sequence = sample.sequence,
-                                     .captured_at = sample.captured_at,
-                                     .captured_at_utc =
-                                         detail::format_canonical_utc_timestamp(sample.captured_at),
-                                     .skipped_container_count = sample.skipped_container_count,
-                                     .discovery_warning_count = sample.discovery_warning_count,
-                                     .containers = {}};
+        ArtifactSample public_sample{
+            .line_number = sample.line_number,
+            .sequence = sample.sequence,
+            .captured_at = sample.captured_at,
+            .captured_at_utc = detail::format_canonical_utc_timestamp(sample.captured_at),
+            .skipped_container_count = sample.skipped_container_count,
+            .discovery_warning_count = sample.discovery_warning_count,
+            .containers = {},
+            .invalid_container_id_entry_count = sample.invalid_container_id_entry_count,
+            .container_limit_omitted_entry_count = sample.container_limit_omitted_entry_count};
         public_sample.containers.reserve(sample.containers.size());
         for (const auto &container : sample.containers) {
             public_sample.containers.push_back(
@@ -71,6 +74,8 @@ class PublicArtifactSinkAdapter final : public detail::TypedEvidenceArtifactSink
                  .max_events = container.max_events,
                  .oom_events = container.oom_events,
                  .oom_kills = container.oom_kills});
+            if (container.schema_v2_memory)
+                public_sample.containers.back().schema_v2_memory = *container.schema_v2_memory;
         }
         return forward(sink_.consume(public_sample));
     }

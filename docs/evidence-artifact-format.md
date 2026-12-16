@@ -4,8 +4,23 @@ MemOptima writes one local JSON Lines (`.jsonl`) evidence artifact for one expli
 JSON Lines means that every physical line is one complete JSON object. Earlier complete lines remain
 readable if a later interruption prevents a final line.
 
-Every record has `record_type` and `schema_version`. The current schema version is `1`.
+Every record has `record_type` and `schema_version`. The production sampler writes version `1`.
 Record keys have a stable writer order, but consumers must select fields by key name.
+
+### Version 2 in the C++ typed stream
+
+Both traversal functions accept version 2 when the sink overrides
+`ArtifactSink::accepts_schema_v2()` to return `true`. The default sink, the standalone record
+parser and the existing CLI commands still accept only version 1. A session must use one version
+throughout. A sink that declines version 2 receives no callbacks for a version-2 session.
+
+For version 2, `ArtifactContainerObservation::schema_v2_memory` retains each signal as an observed
+value, a metric that the kernel does not expose, or an unavailable source. Index the signals by
+`ArtifactMemoryMetric`. The two scan-entry counts are present only for version 2. Their checked
+sum populates `skipped_container_count`. See ADR-071, ADR-074 and ADR-077 in
+[DECISIONS.md](../DECISIONS.md) for wire rules and compatibility requirements.
+
+The remaining sections describe the production version-1 format.
 
 ## Validation and input integrity
 

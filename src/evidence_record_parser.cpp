@@ -143,13 +143,7 @@ bool decimal_string(const Json &value, std::string_view key, std::uint64_t line,
                     std::vector<EvidenceValidationError> &errors) {
     if (!string_field(value, key, line, errors))
         return false;
-    const auto text = value.at(key).get<std::string>();
-    std::uint64_t parsed{};
-    const auto [position, conversion_error] =
-        std::from_chars(text.data(), text.data() + text.size(), parsed);
-    const bool valid = !text.empty() && !(text.size() > 1 && text.front() == '0') &&
-                       std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; }) &&
-                       conversion_error == std::errc{} && position == text.data() + text.size();
+    const bool valid = detail::unsigned_decimal(value.at(key)).has_value();
     if (!valid)
         add_error(errors, line, "$." + std::string{key}, EvidenceValidationErrorCode::invalid_value,
                   "Expected a canonical unsigned decimal string.");
@@ -276,7 +270,8 @@ error(std::uint64_t line_number, std::string path, EvidenceValidationErrorCode c
 } // namespace
 
 std::expected<detail::ValidatedEvidenceRecord, std::vector<EvidenceValidationError>>
-detail::parse_validated_evidence_record(std::string_view line, std::uint64_t line_number) {
+detail::parse_validated_evidence_record(std::string_view line, std::uint64_t line_number,
+                                        bool allow_v2) {
     auto parsed_json = detail::parse_strict_json(line, evidence_json_limits());
     if (!parsed_json.has_value()) {
         return std::visit(
@@ -315,7 +310,9 @@ detail::parse_validated_evidence_record(std::string_view line, std::uint64_t lin
         return error(line_number, "$.schema_version", EvidenceValidationErrorCode::wrong_type,
                      "Expected an unsigned JSON number.");
     }
-    if (value.at("schema_version") != 1) {
+    const bool v2 = allow_v2 && value.at("schema_version") == 2;
+    std::vector<evidence::ArtifactSchemaV2Memory> decoded;
+    if (!v2 && value.at("schema_version") != 1) {
         return error(line_number, "$.schema_version",
                      EvidenceValidationErrorCode::unsupported_schema_version,
                      "Only schema_version 1 is supported.");
@@ -416,15 +413,32 @@ detail::parse_validated_evidence_record(std::string_view line, std::uint64_t lin
         }
     }
     if (parsed_type == EvidenceRecordType::sample) {
-        exact_keys(value,
-                   {"record_type", "schema_version", "sample_sequence", "planned_offset_ms",
-                    "captured_at_utc", "schedule_delay_ms", "skipped_container_count",
-                    "discovery_warnings", "containers"},
-                   "$", line_number, errors);
+        if (v2) {
+            exact_keys(value,
+                       {"record_type", "schema_version", "sample_sequence", "planned_offset_ms",
+                        "captured_at_utc", "schedule_delay_ms", "invalid_container_id_entry_count",
+                        "container_limit_omitted_entry_count", "discovery_warnings", "containers"},
+                       "$", line_number, errors);
+            if (errors.empty()) {
+                const auto invalid =
+                    detail::unsigned_decimal(value.at("invalid_container_id_entry_count"));
+                const auto omitted =
+                    detail::unsigned_decimal(value.at("container_limit_omitted_entry_count"));
+                if (!invalid || !omitted ||
+                    *invalid > std::numeric_limits<std::uint64_t>::max() - *omitted)
+                    return error(line_number, "$", EvidenceValidationErrorCode::invalid_value,
+                                 "Expected canonical scan counts with a representable sum.");
+            }
+        } else
+            exact_keys(value,
+                       {"record_type", "schema_version", "sample_sequence", "planned_offset_ms",
+                        "captured_at_utc", "schedule_delay_ms", "skipped_container_count",
+                        "discovery_warnings", "containers"},
+                       "$", line_number, errors);
         if (value.contains("sample_sequence"))
             positive_uint32_field(value, "sample_sequence", line_number, errors);
         for (const auto key : {"planned_offset_ms", "schedule_delay_ms", "skipped_container_count"})
-            if (value.contains(key))
+            if (value.contains(key) && !(v2 && std::string_view(key) == "skipped_container_count"))
                 decimal_string(value, key, line_number, errors);
         if (value.contains("captured_at_utc"))
             timestamp(value, "captured_at_utc", line_number, errors);
@@ -445,8 +459,12 @@ detail::parse_validated_evidence_record(std::string_view line, std::uint64_t lin
                               "Expected an object.");
                     continue;
                 }
-                exact_keys(container, {"container_id", "cgroup_path", "memory", "assessment"}, path,
-                           line_number, errors);
+                if (v2)
+                    exact_keys(container, {"container_id", "cgroup_path", "memory"}, path,
+                               line_number, errors);
+                else
+                    exact_keys(container, {"container_id", "cgroup_path", "memory", "assessment"},
+                               path, line_number, errors);
                 for (const auto key : {"container_id", "cgroup_path"})
                     if (container.contains(key) && !container.at(key).is_string())
                         add_error(errors, line_number, path + "." + std::string{key},
@@ -465,6 +483,14 @@ detail::parse_validated_evidence_record(std::string_view line, std::uint64_t lin
                     add_error(errors, line_number, path + ".container_id",
                               EvidenceValidationErrorCode::invalid_value,
                               "Expected exactly 64 hexadecimal characters.");
+                if (v2) {
+                    if (errors.empty() &&
+                        !detail::decode_v2_memory(container.at("memory"), decoded.emplace_back()))
+                        return error(line_number, path + ".memory",
+                                     EvidenceValidationErrorCode::invalid_value,
+                                     "Invalid schema-v2 memory signals or source diagnostics.");
+                    continue;
+                }
                 if (container.contains("memory") && !container.at("memory").is_object())
                     add_error(errors, line_number, path + ".memory",
                               EvidenceValidationErrorCode::wrong_type, "Expected an object.");
@@ -679,11 +705,16 @@ detail::parse_validated_evidence_record(std::string_view line, std::uint64_t lin
                 }
             }
     }
+    if (v2)
+        for (auto &issue : errors)
+            if (issue.code == EvidenceValidationErrorCode::unknown_field)
+                issue.detail = "The field is not defined by schema version 2.";
     if (!errors.empty())
         return std::unexpected(std::move(errors));
     return ValidatedEvidenceRecord{
         .type = parsed_type,
         .value = std::move(value),
+        .memory = std::move(decoded),
     };
 }
 
