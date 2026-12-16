@@ -116,10 +116,12 @@ bool decode_v2_memory(const Json &memory, evidence::ArtifactSchemaV2Memory &out)
                 break;
             path.remove_prefix(dot + 1);
         }
-        const auto source = *artifact::artifact_memory_metric_source(metric);
+        const auto source = artifact::artifact_memory_metric_source(metric);
+        if (!source.has_value())
+            return false;
         const bool absent = std::ranges::binary_search(out.not_exposed_metrics, metric);
         const bool unavailable =
-            std::ranges::binary_search(out.unavailable_sources, source, {},
+            std::ranges::binary_search(out.unavailable_sources, *source, {},
                                        &evidence::ArtifactUnavailableSourceDiagnostic::source);
         if (value->is_null()) {
             if (absent == unavailable)
@@ -127,7 +129,7 @@ bool decode_v2_memory(const Json &memory, evidence::ArtifactSchemaV2Memory &out)
             if (absent)
                 out.signals[i] = evidence::ArtifactMemoryMetricNotExposed{metric};
             else
-                out.signals[i] = evidence::ArtifactMemoryMetricUnavailable{source};
+                out.signals[i] = evidence::ArtifactMemoryMetricUnavailable{*source};
         } else if (absent || unavailable || !decode_v2_value(*value, metric, out.signals[i]))
             return false;
     }
