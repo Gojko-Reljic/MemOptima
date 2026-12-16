@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memoptima/artifact/schema_v2_vocabulary.hpp>
+#include <memoptima/docker_container_memory_snapshot.hpp>
 #include <memoptima/evidence/schema_v2.hpp>
 #include <memoptima/linux/cgroup_memory_v2_collection.hpp>
 
@@ -8,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <variant>
@@ -32,6 +34,14 @@ struct SchemaV2MemoryModel {
 struct SchemaV2SampleModel {
     std::size_t invalid_container_id_entry_count{};
     std::size_t container_limit_omitted_entry_count{};
+};
+
+// This is the private writer input for one schema-v2 container. It deliberately contains no
+// schema-v1 assessment: schema-v2 records preserve collected source signals directly.
+struct SchemaV2ContainerModel {
+    DockerContainerId container_id;
+    std::filesystem::path cgroup_path;
+    SchemaV2MemoryModel memory;
 };
 
 enum class SchemaV2MemoryModelError : std::uint8_t {

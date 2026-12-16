@@ -27,6 +27,7 @@ add_library(memoptima_core STATIC
     sampling/jsonl_serializer.cpp
     sampling/jsonl_writer.cpp
     sampling/schema_v2_model.cpp
+    sampling/schema_v2_serializer.cpp
     sampling/session_runner.cpp
     trends/trend_analysis_service.cpp
     trends/trend_analyzer.cpp
