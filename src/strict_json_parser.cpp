@@ -139,6 +139,10 @@ maximum_array_items_for_member(std::string_view member, const StrictJsonResource
         return limits.maximum_containers;
     if (member == "discovery_warnings")
         return limits.maximum_discovery_warnings;
+    if (member == "not_exposed_metrics")
+        return limits.maximum_not_exposed_metrics;
+    if (member == "unavailable_sources")
+        return limits.maximum_unavailable_sources;
     if (member == "unavailable_metrics")
         return limits.maximum_unavailable_metrics;
     if (member == "unavailable_evidence")

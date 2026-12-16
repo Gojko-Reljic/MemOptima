@@ -37,6 +37,8 @@ struct StrictJsonResourceLimits {
     std::optional<std::size_t> maximum_key_bytes;
     std::optional<std::size_t> maximum_containers;
     std::optional<std::size_t> maximum_discovery_warnings;
+    std::optional<std::size_t> maximum_not_exposed_metrics;
+    std::optional<std::size_t> maximum_unavailable_sources;
     std::optional<std::size_t> maximum_unavailable_metrics;
     std::optional<std::size_t> maximum_unavailable_evidence;
     std::optional<std::size_t> maximum_findings;

@@ -4,6 +4,7 @@
 #include <memoptima/sampling/sampling_configuration.hpp>
 
 #include "evidence_artifact_reader.hpp"
+#include "sampling/schema_v2_serializer.hpp"
 
 #include <gtest/gtest.h>
 
@@ -136,6 +137,8 @@ class CurrentPathGuard final {
 
 class CapturingSink final : public ArtifactSink {
   public:
+    bool allow_v2{};
+    bool accepts_schema_v2() const noexcept override { return allow_v2; }
     std::expected<void, ArtifactTraversalError>
     consume(const ArtifactSessionStart &start) override {
         starts.push_back(start);
@@ -156,6 +159,145 @@ class CapturingSink final : public ArtifactSink {
     std::vector<ArtifactSample> samples;
     std::vector<ArtifactSessionEnd> ends;
 };
+
+using Metric = artifact::ArtifactMemoryMetric;
+
+std::vector<std::string> v2_records() {
+    const auto count = sampling::SamplingCount::create(1U).value();
+    const auto interval = sampling::SamplingInterval::create(std::chrono::seconds{10}).value();
+    sampling::detail::SchemaV2MemoryModel memory{};
+    memory.signals[static_cast<std::size_t>(Metric::high_bytes)] =
+        artifact::ArtifactFiniteOrUnlimitedMemoryLimit{
+            artifact::ArtifactFiniteOrUnlimitedMemoryLimitKind::unlimited};
+    memory.signals[static_cast<std::size_t>(Metric::psi_some)] =
+        ArtifactPsiMeasurement{10000, 0, 45, 99};
+    memory.signals[static_cast<std::size_t>(Metric::psi_full)] =
+        ArtifactMemoryMetricNotExposed{Metric::psi_full};
+    memory.not_exposed_metrics = {Metric::psi_full};
+    const auto source = artifact::ArtifactMemorySource::memory_swap_events;
+    for (auto metric :
+         {Metric::swap_events_high, Metric::swap_events_max, Metric::swap_events_fail})
+        memory.signals[static_cast<std::size_t>(metric)] = ArtifactMemoryMetricUnavailable{source};
+    memory.unavailable_sources = {
+        {source, artifact::ArtifactUnavailableSourceCode::read_failed, {}}};
+    const sampling::detail::SchemaV2SampleRecord sample{
+        .sequence = count,
+        .planned_offset = {},
+        .captured_at = {},
+        .schedule_delay = {},
+        .containers = {{.container_id = DockerContainerId::parse(std::string(64, 'A')).value(),
+                        .cgroup_path = "/docker/test",
+                        .memory = memory}},
+        .invalid_container_id_entry_count = 2,
+        .container_limit_omitted_entry_count = 3,
+        .discovery_warnings = {}};
+    return {sampling::detail::serialize_schema_v2_session_start(count, interval, {}).value(),
+            sampling::detail::serialize_schema_v2_sample(sample).value(),
+            sampling::detail::serialize_schema_v2_session_end(
+                sampling::SamplingSessionOutcome::completed, 1, {}, std::nullopt)
+                .value()};
+}
+
+TEST_F(EvidenceArtifactStreamTest, SchemaV2RequiresOptInBeforeAnyCallback) {
+    const auto records = v2_records();
+    const auto path = write_records("v2.jsonl", records);
+    for (bool beneath : {false, true}) {
+        CapturingSink sink;
+        const auto result = beneath ? traverse_artifact_beneath(directory_, path.filename(), sink)
+                                    : traverse_artifact(path, sink);
+        ASSERT_FALSE(result);
+        EXPECT_TRUE(sink.starts.empty() && sink.samples.empty() && sink.ends.empty());
+        EXPECT_EQ(result.error().detail,
+                  "Line 1 at $.schema_version [unsupported_schema_version]: Only schema_version 1 "
+                  "is supported.\nLine 2 at $.schema_version [unsupported_schema_version]: Only "
+                  "schema_version 1 is supported.\nLine 3 at $.schema_version "
+                  "[unsupported_schema_version]: Only schema_version 1 is supported.");
+        sink.allow_v2 = true;
+        const auto accepted = beneath ? traverse_artifact_beneath(directory_, path.filename(), sink)
+                                      : traverse_artifact(path, sink);
+        ASSERT_TRUE(accepted.has_value()) << accepted.error().detail;
+        EXPECT_FALSE(accepted->incomplete);
+        ASSERT_EQ(sink.starts.size(), 1U);
+        ASSERT_EQ(sink.ends.size(), 1U);
+        ASSERT_EQ(sink.samples.size(), 1U);
+        const auto &sample = sink.samples.front();
+        EXPECT_EQ(sample.skipped_container_count, 5U);
+        EXPECT_EQ(sample.invalid_container_id_entry_count, 2U);
+        EXPECT_EQ(sample.container_limit_omitted_entry_count, 3U);
+        ASSERT_EQ(sample.containers.size(), 1U);
+        const auto &observation = sample.containers.front();
+        EXPECT_EQ(observation.high_memory.kind, ArtifactMemoryLimitKind::unlimited);
+        ASSERT_TRUE(observation.schema_v2_memory);
+        const auto &memory = *observation.schema_v2_memory;
+        const auto signal = [&](Metric metric) -> const auto & {
+            return memory.signals.at(static_cast<std::size_t>(metric));
+        };
+        EXPECT_EQ(std::get<ArtifactPsiMeasurement>(
+                      std::get<ArtifactSchemaV2MemoryValue>(signal(Metric::psi_some)))
+                      .average_10_centipercent,
+                  10000U);
+        EXPECT_EQ(std::get<ArtifactMemoryMetricNotExposed>(signal(Metric::psi_full)).metric,
+                  Metric::psi_full);
+        EXPECT_EQ(
+            std::get<ArtifactMemoryMetricUnavailable>(signal(Metric::swap_events_fail)).source,
+            artifact::ArtifactMemorySource::memory_swap_events);
+        EXPECT_EQ(std::get<artifact::ArtifactFiniteOrUnlimitedMemoryLimit>(
+                      std::get<ArtifactSchemaV2MemoryValue>(signal(Metric::low_bytes)))
+                      .kind,
+                  artifact::ArtifactFiniteOrUnlimitedMemoryLimitKind::finite);
+    }
+}
+
+TEST_F(EvidenceArtifactStreamTest, SchemaV2RejectsInvalidSignalsBeforeSampleDelivery) {
+    auto records = v2_records();
+    using Json = nlohmann::json;
+    const auto valid = Json::parse(records[1]);
+    const auto reject = [&](const auto &mutate) {
+        auto sample = valid;
+        mutate(sample, sample["containers"][0]["memory"]);
+        records[1] = sample.dump();
+        CapturingSink sink;
+        sink.allow_v2 = true;
+        const auto result = traverse_artifact(write_records("bad.jsonl", records), sink);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(sink.starts.size(), 1U);
+        EXPECT_TRUE(sink.samples.empty() && sink.ends.empty());
+        EXPECT_TRUE(result.error().detail.starts_with("Line 2 "));
+    };
+    reject([](Json &s, Json &) { s["invalid_container_id_entry_count"] = "18446744073709551615"; });
+    reject([](Json &s, Json &) { s["skipped_container_count"] = "1"; });
+    reject([](Json &s, Json &) { s["containers"][0]["assessment"] = {}; });
+    reject([](Json &, Json &m) { m["current_bytes"] = "max"; });
+    reject([](Json &, Json &m) { m["peak_bytes"] = "01"; });
+    reject([](Json &, Json &m) { m["events"]["high"] = nullptr; });
+    reject([](Json &, Json &m) { m["events_local"]["extra"] = "0"; });
+    reject([](Json &, Json &m) { m["psi"]["some"]["avg10_centipercent"] = "10001"; });
+    reject([](Json &, Json &m) { m["psi"]["some"].erase("total_microseconds"); });
+    reject([](Json &, Json &m) { m["swap"]["events"]["fail"] = "1"; });
+    reject([](Json &, Json &m) { m["unavailable_sources"][0]["detail"] = "wrong"; });
+    reject([](Json &, Json &m) {
+        m["not_exposed_metrics"] = {"memory.swap.events.fail", "memory.psi.full"};
+    });
+    reject([](Json &, Json &m) { m["not_exposed_metrics"].push_back("memory.psi.full"); });
+    reject([](Json &, Json &m) {
+        m["low_bytes"] = nullptr;
+        m["not_exposed_metrics"].push_back("memory.low_bytes");
+    });
+}
+
+TEST_F(EvidenceArtifactStreamTest, RejectsMixedSchemaVersions) {
+    auto records = v2_records();
+    for (std::size_t i = 0; i < 3; ++i) {
+        auto mixed = records;
+        mixed[i] = std::array{session_start_record(1), sample_record(1), session_end_record(1)}[i];
+        CapturingSink sink;
+        sink.allow_v2 = true;
+        const auto result = traverse_artifact(write_records("mixed.jsonl", mixed), sink);
+        ASSERT_FALSE(result);
+        EXPECT_NE(result.error().detail.find("schema version changed"), std::string::npos);
+        EXPECT_TRUE(sink.ends.empty());
+    }
+}
 
 class DiscardingRecordSink final : public detail::EvidenceArtifactRecordSink {
   public:

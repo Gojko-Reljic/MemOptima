@@ -60,6 +60,8 @@ format_validation_errors(const std::vector<EvidenceValidationError> &errors) {
 
 std::expected<EvidenceArtifactTraversalResult, EvidenceArtifactTraversalError>
 traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink) {
+    const bool allow_v2 = sink.accepts_schema_v2();
+    unsigned session_version{};
     bool saw_start{};
     bool saw_end{};
     std::uint32_t requested_sample_count{};
@@ -81,7 +83,7 @@ traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink) {
         }
         ++line_number;
 
-        const auto parsed = parse_validated_evidence_record(**line, line_number);
+        const auto parsed = parse_validated_evidence_record(**line, line_number, allow_v2);
         if (!parsed.has_value()) {
             // Bound diagnostics so one malformed artifact cannot create unbounded error output.
             for (const auto &validation_error : parsed.error()) {
@@ -110,6 +112,11 @@ traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink) {
         // The closed-schema validator has already accepted this DOM, so traversal and sinks do
         // not parse an untrusted raw line or its canonical serialization again.
         const auto &value = parsed->value;
+        const auto version = value.at("schema_version").get<unsigned>();
+        if (saw_start && version != session_version)
+            return error("Line " + std::to_string(line_number) +
+                         ": schema version changed during the session.");
+        session_version = version;
         if (parsed->type == EvidenceRecordType::session_start) {
             saw_start = true;
             requested_sample_count = value.at("requested_sample_count").get<std::uint32_t>();
@@ -143,6 +150,7 @@ traverse(EvidenceInputReader &input, EvidenceArtifactRecordSink &sink) {
             .line_number = line_number,
             .type = parsed->type,
             .value = value,
+            .memory = parsed->memory,
         });
         if (!consumed.has_value()) {
             return std::unexpected(consumed.error());

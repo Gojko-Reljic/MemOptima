@@ -1,4 +1,5 @@
 #pragma once
+#include <memoptima/evidence/evidence_artifact_stream.hpp>
 
 #include "evidence_artifact_reader.hpp"
 
@@ -44,6 +45,7 @@ struct TypedEvidenceContainerObservation {
     std::optional<std::uint64_t> max_events;
     std::optional<std::uint64_t> oom_events;
     std::optional<std::uint64_t> oom_kills;
+    const evidence::ArtifactSchemaV2Memory *schema_v2_memory{}; // Valid only during consume().
 };
 
 struct TypedEvidenceSample {
@@ -53,6 +55,8 @@ struct TypedEvidenceSample {
     std::uint64_t skipped_container_count;
     std::uint32_t discovery_warning_count;
     std::vector<TypedEvidenceContainerObservation> containers;
+    std::optional<std::uint64_t> invalid_container_id_entry_count{};
+    std::optional<std::uint64_t> container_limit_omitted_entry_count{};
 };
 
 struct TypedEvidenceSessionEnd {
@@ -64,6 +68,7 @@ struct TypedEvidenceSessionEnd {
 class TypedEvidenceArtifactSink {
   public:
     virtual ~TypedEvidenceArtifactSink() = default;
+    virtual bool accepts_schema_v2() const noexcept { return false; }
 
     virtual std::expected<void, EvidenceArtifactTraversalError>
     consume(const TypedEvidenceSessionStart &start) = 0;
@@ -73,8 +78,7 @@ class TypedEvidenceArtifactSink {
     consume(const TypedEvidenceSessionEnd &end) = 0;
 };
 
-// Streams schema-v1 evidence through the existing validator and exposes only the typed v0.7
-// projection needed by cross-session trends.
+// The legacy projection is available for both versions. Only opted-in sinks receive v2.
 [[nodiscard]] std::expected<EvidenceArtifactTraversalResult, EvidenceArtifactTraversalError>
 traverse_typed_evidence_artifact(const std::filesystem::path &path,
                                  TypedEvidenceArtifactSink &sink);

@@ -2229,6 +2229,18 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   or represent an invalid caller path as all unavailable sources (rejected because no source read
   was attempted and the resulting diagnostics would be false).
 
+## ADR-077: Make schema-v2 typed traversal explicitly opt-in
+
+- **Status:** Approved
+- **Decision:** A sink opts into schema version 2 by returning true from
+  `ArtifactSink::accepts_schema_v2()`. The default is false. Both traversal entry points reject
+  a version-2 session before the first callback to a sink that has not opted in. Existing CLI
+  consumers remain on version 1 until a separate decision approves each consumer’s required
+  signals and output contract.
+- **Reason:** Adding the version-2 adapter must preserve the four existing CLI contracts.
+- **Consequence:** The version-0.12 typed stream supports explicit opt-in. Existing commands
+  retain their unsupported-schema diagnostics and exit codes.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

@@ -78,6 +78,16 @@ class ForecastEvaluationServiceTest : public testing::Test {
     std::filesystem::path directory_;
 };
 
+TEST_F(ForecastEvaluationServiceTest, RejectsSchemaV2DuringCatalogConstruction) {
+    const auto path = directory_ / "v2.jsonl";
+    std::ofstream{path} << R"({"record_type":"session_start","schema_version":2})" << '\n';
+    const auto result =
+        evaluate_forecast_manifest({.directory = directory_, .artifact_paths = {path}});
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, ForecastEvaluationErrorCode::catalog_failed);
+    EXPECT_EQ(result.error().artifact_path, path);
+}
+
 TEST_F(ForecastEvaluationServiceTest, ReplaysEvidenceIntoRollingOriginHorizonRows) {
     const auto artifact = write_artifact();
     const auto report =

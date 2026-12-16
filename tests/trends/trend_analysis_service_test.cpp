@@ -104,6 +104,15 @@ class TrendAnalysisServiceTest : public testing::Test {
     std::filesystem::path directory_;
 };
 
+TEST_F(TrendAnalysisServiceTest, RejectsSchemaV2DuringCatalogConstruction) {
+    const auto path = directory_ / "v2.jsonl";
+    std::ofstream{path} << R"({"record_type":"session_start","schema_version":2})" << '\n';
+    const auto result = analyze_trend_manifest({.directory = directory_, .artifact_paths = {path}});
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, TrendAnalysisErrorCode::catalog_failed);
+    EXPECT_EQ(result.error().artifact_path, path);
+}
+
 TEST_F(TrendAnalysisServiceTest, ReplaysCompleteAndIncompleteCatalogSessions) {
     constexpr std::string_view complete_id{
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};

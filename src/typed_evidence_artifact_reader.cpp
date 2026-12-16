@@ -140,6 +140,7 @@ parse_outcome(const Json &value, std::uint64_t line_number) {
 class TypedRecordAdapter final : public EvidenceArtifactRecordSink {
   public:
     explicit TypedRecordAdapter(TypedEvidenceArtifactSink &sink) : sink_{sink} {}
+    bool accepts_schema_v2() const noexcept override { return sink_.accepts_schema_v2(); }
 
     std::expected<void, EvidenceArtifactTraversalError>
     consume(const EvidenceArtifactRecord &record) override {
@@ -171,24 +172,34 @@ class TypedRecordAdapter final : public EvidenceArtifactRecordSink {
             if (!captured_at.has_value()) {
                 return std::unexpected(captured_at.error());
             }
-            const auto skipped = parse_decimal(value.at("skipped_container_count"),
-                                               record.line_number, "skipped_container_count");
-            if (!skipped.has_value()) {
-                return std::unexpected(skipped.error());
-            }
+            const auto count = [&](std::string_view key) {
+                return parse_decimal(value.at(key), record.line_number, key).value();
+            };
             TypedEvidenceSample sample{.line_number = record.line_number,
                                        .sequence = value.at("sample_sequence").get<std::uint32_t>(),
                                        .captured_at = *captured_at,
-                                       .skipped_container_count = *skipped,
+                                       .skipped_container_count = 0,
                                        .discovery_warning_count = static_cast<std::uint32_t>(
                                            value.at("discovery_warnings").size()),
                                        .containers = {}};
+            if (value.at("schema_version") == 2) {
+                sample.invalid_container_id_entry_count = count("invalid_container_id_entry_count");
+                sample.container_limit_omitted_entry_count =
+                    count("container_limit_omitted_entry_count");
+                // The closed validator has checked the sum for overflow.
+                sample.skipped_container_count = *sample.invalid_container_id_entry_count +
+                                                 *sample.container_limit_omitted_entry_count;
+            } else
+                sample.skipped_container_count = count("skipped_container_count");
             for (const auto &container : value.at("containers")) {
                 const auto observation = parse_container(container, record.line_number);
                 if (!observation.has_value()) {
                     return std::unexpected(observation.error());
                 }
                 sample.containers.push_back(*observation);
+                if (!record.memory.empty())
+                    sample.containers.back().schema_v2_memory =
+                        &record.memory[sample.containers.size() - 1];
             }
             return sink_.consume(sample);
         }
