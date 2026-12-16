@@ -74,6 +74,7 @@ add_executable(memoptima_core_tests
     sampling/jsonl_writer_test.cpp
     sampling/sampling_configuration_test.cpp
     sampling/schema_v2_model_test.cpp
+    sampling/schema_v2_serializer_test.cpp
     sampling/session_runner_test.cpp
     trends/trend_analysis_service_test.cpp
     trends/trend_analyzer_test.cpp
@@ -97,6 +98,23 @@ target_include_directories(memoptima_evidence_record_resource_benchmark
         "${PROJECT_SOURCE_DIR}/src"
 )
 set_target_properties(memoptima_evidence_record_resource_benchmark PROPERTIES
+    CXX_EXTENSIONS OFF
+)
+
+add_executable(memoptima_schema_v2_record_resource_benchmark
+    sampling/schema_v2_record_resource_benchmark.cpp
+)
+target_link_libraries(memoptima_schema_v2_record_resource_benchmark
+    PRIVATE
+        memoptima_build_options
+        memoptima_core
+        nlohmann_json::nlohmann_json
+)
+target_include_directories(memoptima_schema_v2_record_resource_benchmark
+    PRIVATE
+        "${PROJECT_SOURCE_DIR}/src"
+)
+set_target_properties(memoptima_schema_v2_record_resource_benchmark PROPERTIES
     CXX_EXTENSIONS OFF
 )
 
