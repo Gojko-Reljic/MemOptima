@@ -77,6 +77,8 @@ class ArtifactSink {
   public:
     virtual ~ArtifactSink() = default;
 
+    [[nodiscard]] virtual bool accepts_schema_v2() const noexcept { return false; }
+
     // Events are provisional until traversal returns successfully. A later
     // validation or I/O failure does not roll back callbacks already delivered to the sink.
     virtual std::expected<void, ArtifactTraversalError>

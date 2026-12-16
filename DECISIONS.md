@@ -2231,6 +2231,13 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 
 ## Pending decisions
 
+## ADR-077: Make schema-v2 typed traversal explicitly opt-in
+
+- **Status:** Approved
+- **Decision:** `ArtifactSink` explicitly opts into schema-version-2 records; the default remains schema-version-1-only. Existing CLI consumers remain schema-version-1-only until a consumer-specific decision approves its required signals and output contract. Traversal rejects a schema-version-2 session before delivering a callback to a sink that has not opted in.
+- **Reason:** Adding the schema-version-2 adapter must not silently change four existing CLI contracts.
+- **Consequence:** The typed stream gains a version-0.12 opt-in capability. Existing commands retain their unsupported-schema behavior until separately migrated.
+
 | ID | Decision required before implementation |
 |---|---|
 | Public factory parameter objects | Before v0.12 changes `MemorySnapshot::create`, `SamplingEvidenceSample::create`, `MemoryCurrentProjection`, or `ForecastEvaluationRow`, decide whether their adjacent same-type parameters should become named public parameter objects while preserving compatibility expectations. |

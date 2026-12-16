@@ -150,6 +150,22 @@ TEST(StrictJsonParser, RejectsNamedArraysBeyondConfiguredLimit) {
     EXPECT_TRUE(std::holds_alternative<StrictJsonResourceLimitExceeded>(parsed.error()));
 }
 
+TEST(StrictJsonParser, LimitsSchemaV2DiagnosticArraysIndependently) {
+    StrictJsonResourceLimits limits;
+    limits.maximum_not_exposed_metrics = 1U;
+    limits.maximum_unavailable_sources = 1U;
+
+    const auto metrics =
+        parse_strict_json(R"({"not_exposed_metrics":["memory.current","memory.min"]})", limits);
+    const auto sources = parse_strict_json(
+        R"({"unavailable_sources":[{"source":"memory.current"},{"source":"memory.min"}]})", limits);
+
+    ASSERT_FALSE(metrics.has_value());
+    ASSERT_FALSE(sources.has_value());
+    EXPECT_TRUE(std::holds_alternative<StrictJsonResourceLimitExceeded>(metrics.error()));
+    EXPECT_TRUE(std::holds_alternative<StrictJsonResourceLimitExceeded>(sources.error()));
+}
+
 TEST(StrictJsonParser, AppliesNoResourceLimitsByDefault) {
     const auto parsed = parse_strict_json(R"({"first":0,"second":0})");
 
