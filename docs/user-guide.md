@@ -199,11 +199,11 @@ Use `sample containers` to retain a bounded local record of repeated Docker cgro
 ./build/debug/src/memoptima sample containers --count 12 --interval 5s --output evidence.jsonl
 ```
 
-Use the default version 1 for `inspect evidence`, `forecast evidence`, `trends analyze` and
+Use the default version 1 for `forecast evidence`, `trends analyze` and
 `forecast evaluate`. These commands reject version 2. Passing `--schema-version 1` explicitly
 has the same effect as omitting it.
 
-For a C++ reader that accepts version 2, request extended memory metrics and source diagnostics
+For inspection or an opted-in C++ reader, request extended memory metrics and source diagnostics
 with the optional `--schema-version 2` flag.
 
 ```bash
@@ -270,6 +270,21 @@ physical line and the aggregate physical input to 512 MiB, validates the schema 
 lifecycle, then prints a human-readable session and container summary. An artifact without
 `session_end` remains readable but is clearly marked `Incomplete`; it does not claim a trend,
 forecast, diagnosis, health result, recommendation, or action.
+
+Inspection accepts both versions. Version 2 reports invalid container ID entries separately
+from entries omitted at the retention limit. These counts describe directory entries and can
+include multiple entries for one container.
+
+The version-2 coverage table counts one observation per signal for each container present in
+each sample. A value of zero and an unlimited limit both count as `OBSERVED`. A kernel metric
+that was not exposed counts as `NOT EXPOSED`. A failed source read or parse counts as
+`UNAVAILABLE` for every signal from that source. An absent container contributes nothing.
+Each PSI measurement counts once. With no container observations all 37 rows contain zeros.
+
+For example, the [reference report](../tests/fixtures/inspect_v2.txt) shows one unavailable
+observation for each local event counter. Both hierarchical event observations are still
+available. The per-container `UNAVAILABLE SAMPLES` column checks only current memory and
+the hierarchical high, max, oom and oom_kill counters. Missing local counters do not increase it.
 
 ### Forecast a retained artifact
 

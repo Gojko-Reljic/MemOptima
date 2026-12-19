@@ -9,6 +9,26 @@
 namespace memoptima::cli {
 namespace {
 
+constexpr std::array kCoverageColumns{
+    TableColumn{"SIGNAL", TableColumnAlignment::left},
+    TableColumn{"OBSERVED", TableColumnAlignment::right},
+    TableColumn{"NOT EXPOSED", TableColumnAlignment::right},
+    TableColumn{"UNAVAILABLE", TableColumnAlignment::right},
+};
+
+std::string format_coverage(const EvidenceInspectionSummaryV2 &summary) {
+    std::vector<std::vector<std::string>> rows;
+    rows.reserve(summary.signals.size());
+    for (std::size_t i = 0; i < summary.signals.size(); ++i) {
+        const auto metric = static_cast<artifact::ArtifactMemoryMetric>(i);
+        const auto &counts = summary.signals[i];
+        rows.push_back({std::string{artifact::artifact_memory_metric_name(metric)},
+                        std::to_string(counts.observed), std::to_string(counts.not_exposed),
+                        std::to_string(counts.unavailable)});
+    }
+    return render_table(kCoverageColumns, rows);
+}
+
 constexpr std::array kContainerColumns{
     TableColumn{"CONTAINER", TableColumnAlignment::left},
     TableColumn{"CGROUP PATH", TableColumnAlignment::left},
@@ -70,7 +90,13 @@ std::string format_evidence_inspection(const EvidenceInspectionSummary &summary)
     output += "Completion: " +
               (summary.incomplete ? std::string{"Incomplete"} : summary.terminal_outcome) + '\n';
     output += "Discovery warnings: " + std::to_string(summary.discovery_warning_count) + '\n';
-    output += "Skipped containers: " + std::to_string(summary.skipped_container_count) + "\n\n";
+    if (summary.schema_v2.has_value()) {
+        output += "Invalid container ID entries: " +
+                  std::to_string(summary.schema_v2->invalid_container_id_entry_count) + '\n';
+        output += "Entries omitted at container limit: " +
+                  std::to_string(summary.schema_v2->container_limit_omitted_entry_count) + "\n\n";
+    } else
+        output += "Skipped containers: " + std::to_string(summary.skipped_container_count) + "\n\n";
     output += "First capture: " +
               (summary.first_capture_at_utc.empty() ? std::string{"None"}
                                                     : summary.first_capture_at_utc) +
@@ -107,9 +133,16 @@ std::string format_evidence_inspection(const EvidenceInspectionSummary &summary)
         output += render_table(kEventColumns, event_rows);
         output += "\n" + std::string{kEventObservationDescription} + '\n';
         output += std::string{kCompleteEventIntervalsDescription} + '\n';
-        output +=
-            "\nThis artifact also contains embedded point-in-time assessments written under the "
-            "legacy schema-v1 rules. They are not used as evidence and are not summarized here.\n";
+        if (!summary.schema_v2.has_value())
+            output += "\nThis artifact also contains embedded point-in-time assessments written "
+                      "under the "
+                      "legacy schema-v1 rules. They are not used as evidence and are not "
+                      "summarized here.\n";
+    }
+
+    if (summary.schema_v2.has_value()) {
+        output += "\nMemory signal coverage (container observations)\n";
+        output += format_coverage(*summary.schema_v2);
     }
 
     if (summary.incomplete)

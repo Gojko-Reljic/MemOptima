@@ -315,7 +315,8 @@ detail::parse_validated_evidence_record(std::string_view line, std::uint64_t lin
     if (!v2 && value.at("schema_version") != 1) {
         return error(line_number, "$.schema_version",
                      EvidenceValidationErrorCode::unsupported_schema_version,
-                     "Only schema_version 1 is supported.");
+                     allow_v2 ? "Supported schema_version values are 1 and 2."
+                              : "Only schema_version 1 is supported.");
     }
     if (!value.contains("record_type")) {
         return error(line_number, "$.record_type",

@@ -164,6 +164,7 @@ class TypedRecordAdapter final : public EvidenceArtifactRecordSink {
                 .application_version = value.at("application_version").get<std::string>(),
                 .requested_sample_count = value.at("requested_sample_count").get<std::uint32_t>(),
                 .requested_interval_ms = *interval,
+                .schema_version = value.at("schema_version").get<std::uint32_t>(),
             });
         }
         if (record.type == EvidenceRecordType::sample) {
