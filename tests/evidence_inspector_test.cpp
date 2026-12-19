@@ -91,6 +91,85 @@ std::filesystem::path write_artifact(const std::string_view name,
     return path;
 }
 
+std::vector<Json> v2_records() {
+    std::ifstream input{MEMOPTIMA_V2_FIXTURE};
+    std::vector<Json> records;
+    std::string line;
+    while (std::getline(input, line))
+        records.push_back(Json::parse(line));
+    return records;
+}
+
+auto inspect_v2_records(const std::vector<Json> &records) {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("memoptima-inspect-v2-" + std::to_string(::getpid()) + ".jsonl");
+    {
+        std::ofstream output{path};
+        for (const auto &record : records)
+            output << record.dump() << '\n';
+    }
+    auto result = inspect_evidence_artifact(path);
+    std::filesystem::remove(path);
+    return result;
+}
+
+TEST(EvidenceInspector, CountsAllV2SignalStatesWithoutMixingEventSources) {
+    const auto result = inspect_evidence_artifact(MEMOPTIMA_V2_FIXTURE);
+    ASSERT_TRUE(result.has_value()) << result.error().detail;
+    EXPECT_EQ(result->schema_version, 2U);
+    EXPECT_EQ(result->skipped_container_count, 10U);
+    ASSERT_TRUE(result->schema_v2.has_value());
+    const auto &v2 = *result->schema_v2;
+    EXPECT_EQ(v2.invalid_container_id_entry_count, 4U);
+    EXPECT_EQ(v2.container_limit_omitted_entry_count, 6U);
+    ASSERT_EQ(result->containers.size(), 1U);
+    EXPECT_EQ(result->containers.front().unavailable_samples, 0U);
+    EXPECT_EQ(result->containers.front().complete_event_interval_count, 1U);
+    ASSERT_EQ(v2.signals.size(), 37U);
+    using Metric = artifact::ArtifactMemoryMetric;
+    for (std::size_t i = 0; i < v2.signals.size(); ++i) {
+        SCOPED_TRACE(i);
+        const auto metric = static_cast<Metric>(i);
+        const bool local =
+            metric >= Metric::events_local_low && metric <= Metric::events_local_oom_group_kill;
+        const auto &row = v2.signals[i];
+        EXPECT_EQ(row.observed, local || metric == Metric::psi_full ? 1U : 2U);
+        EXPECT_EQ(row.not_exposed, metric == Metric::psi_full ? 1U : 0U);
+        EXPECT_EQ(row.unavailable, local ? 1U : 0U);
+    }
+}
+
+TEST(EvidenceInspector, CountsZeroAndIgnoresAbsentContainersInIncompleteV2Session) {
+    auto records = v2_records();
+    records.at(1)["containers"][0]["memory"]["current_bytes"] = "0";
+    auto other = records.at(1).at("containers").at(0);
+    other["cgroup_path"] = "/another/path";
+    records.at(1)["containers"].push_back(other);
+    records.at(2)["containers"] = Json::array();
+    records.pop_back();
+    const auto result = inspect_v2_records(records);
+    ASSERT_TRUE(result.has_value()) << result.error().detail;
+    EXPECT_TRUE(result->incomplete);
+    EXPECT_EQ(result->containers.size(), 2U);
+    ASSERT_TRUE(result->schema_v2.has_value());
+    for (const auto &row : result->schema_v2->signals)
+        EXPECT_EQ(row.observed, 2U);
+}
+
+TEST(EvidenceInspector, V2RejectsCountOverflowAndDuplicateIdentities) {
+    auto records = v2_records();
+    records.at(1)["invalid_container_id_entry_count"] = "18446744073709551612";
+    const auto overflow = inspect_v2_records(records);
+    ASSERT_FALSE(overflow.has_value());
+    EXPECT_NE(overflow.error().detail.find("cannot be aggregated safely"), std::string::npos);
+    records = v2_records();
+    const auto duplicate = records.at(1).at("containers").at(0);
+    records.at(1)["containers"].push_back(duplicate);
+    const auto repeated = inspect_v2_records(records);
+    ASSERT_FALSE(repeated.has_value());
+    EXPECT_NE(repeated.error().detail.find("more than once"), std::string::npos);
+}
+
 TEST(EvidenceInspector, SummarizesCompletedAndIncompleteArtifacts) {
     const auto path = std::filesystem::temp_directory_path() /
                       ("memoptima-inspect-" + std::to_string(::getpid()) + ".jsonl");
@@ -110,6 +189,7 @@ TEST(EvidenceInspector, SummarizesCompletedAndIncompleteArtifacts) {
     ASSERT_TRUE(completed.has_value());
     EXPECT_FALSE(completed->incomplete);
     EXPECT_EQ(completed->schema_version, 1U);
+    EXPECT_FALSE(completed->schema_v2.has_value());
     EXPECT_EQ(completed->requested_interval_ms, "100");
     EXPECT_EQ(completed->completed_sample_count, 1U);
     EXPECT_EQ(completed->first_capture_at_utc, "2026-11-13T12:00:00.000Z");

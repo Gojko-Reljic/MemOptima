@@ -15,8 +15,8 @@ evidence without modifying the system automatically.
 - `memoptima container <FULL_ID>` displays the complete available cgroup memory snapshot for one Docker container.
 - `memoptima assess containers` summarizes currently observable cgroup memory-boundary and OOM risk for supported rootful Docker containers.
 - `memoptima assess container <FULL_ID>` explains the findings, evidence, and safe recommendations for one supported rootful Docker container.
-- `memoptima sample containers --count <COUNT> --interval <DURATION> --output <NEW_FILE> [--schema-version 1|2]` creates a bounded local JSONL evidence artifact from repeated Docker cgroup snapshots. Version 1 is the default and is required by the CLI readers. Version 2 requires an opted-in C++ reader.
-- `memoptima inspect evidence <FILE>` validates and summarizes a local evidence artifact.
+- `memoptima sample containers --count <COUNT> --interval <DURATION> --output <NEW_FILE> [--schema-version 1|2]` creates a bounded local JSONL evidence artifact from repeated Docker cgroup snapshots. Version 1 is the default and is required for forecasts, trends and evaluation.
+- `memoptima inspect evidence <FILE>` validates and summarizes a version-1 or version-2 artifact. Version 2 includes session-wide coverage for all 37 signals.
 - `memoptima forecast evidence <FILE>` estimates a cgroup `memory.max` crossing only from sufficient validated evidence.
 - `memoptima trends analyze <MANIFEST>` analyzes validated memory-current trends across explicitly selected local evidence sessions.
 - `memoptima forecast evaluate <MANIFEST>` evaluates rolling historical `memory.current` forecasts at 1m, 5m, 15m, and 1h horizons.

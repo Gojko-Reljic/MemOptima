@@ -47,7 +47,8 @@ class PublicArtifactSinkAdapter final : public detail::TypedEvidenceArtifactSink
              .started_at_utc = detail::format_canonical_utc_timestamp(start.started_at),
              .application_version = start.application_version,
              .requested_sample_count = start.requested_sample_count,
-             .requested_interval_ms = start.requested_interval_ms}));
+             .requested_interval_ms = start.requested_interval_ms,
+             .schema_version = start.schema_version}));
     }
 
     std::expected<void, detail::EvidenceArtifactTraversalError>

@@ -47,6 +47,8 @@ class InspectionSink final : public evidence::ArtifactSink {
     static constexpr std::size_t kMaximumIdentities = 4096;
 
   public:
+    bool accepts_schema_v2() const noexcept override { return true; }
+
     explicit InspectionSink(const std::filesystem::path &artifact_path)
         : summary_{.artifact_path = artifact_path,
                    .schema_version = 1,
@@ -64,6 +66,9 @@ class InspectionSink final : public evidence::ArtifactSink {
 
     std::expected<void, evidence::ArtifactTraversalError>
     consume(const evidence::ArtifactSessionStart &start) override {
+        summary_.schema_version = start.schema_version;
+        if (start.schema_version == 2)
+            summary_.schema_v2.emplace();
         summary_.application_version = start.application_version;
         summary_.requested_sample_count = start.requested_sample_count;
         summary_.requested_interval_ms = std::to_string(start.requested_interval_ms);
@@ -86,6 +91,17 @@ class InspectionSink final : public evidence::ArtifactSink {
                            "skipped container count cannot be aggregated safely.");
         }
         summary_.skipped_container_count += sample.skipped_container_count;
+
+        if (summary_.schema_v2.has_value()) {
+            if (!sample.invalid_container_id_entry_count.has_value() ||
+                !sample.container_limit_omitted_entry_count.has_value())
+                return failure(sample.line_number, "missing schema-v2 scan counts.");
+            // Both nonnegative subtotals are bounded by the checked combined total above.
+            summary_.schema_v2->invalid_container_id_entry_count +=
+                *sample.invalid_container_id_entry_count;
+            summary_.schema_v2->container_limit_omitted_entry_count +=
+                *sample.container_limit_omitted_entry_count;
+        }
 
         std::set<ContainerIdentity> sample_identities;
         for (const auto &container : sample.containers) {
@@ -111,6 +127,23 @@ class InspectionSink final : public evidence::ArtifactSink {
                                "container sample count cannot be aggregated safely.");
             }
             ++aggregate.samples_seen;
+            if (summary_.schema_v2.has_value()) {
+                if (!container.schema_v2_memory.has_value())
+                    return failure(sample.line_number, "missing schema-v2 memory signals.");
+                const auto &signals = container.schema_v2_memory->signals;
+                // At most 4096 identities times UINT32_MAX observations fit in uint64_t.
+                for (std::size_t i = 0; i < signals.size(); ++i) {
+                    auto &counts = summary_.schema_v2->signals[i];
+                    if (std::holds_alternative<evidence::ArtifactMemoryMetricNotExposed>(
+                            signals[i]))
+                        ++counts.not_exposed;
+                    else if (std::holds_alternative<evidence::ArtifactMemoryMetricUnavailable>(
+                                 signals[i]))
+                        ++counts.unavailable;
+                    else
+                        ++counts.observed;
+                }
+            }
             if (aggregate.first_seen_at_utc.empty()) {
                 aggregate.first_seen_at_utc = captured_at;
             }

@@ -127,9 +127,11 @@ foreach(version IN ITEMS 1 2)
             endif()
         endforeach()
         execute_process(COMMAND "${MEMOPTIMA_EXECUTABLE}" inspect evidence "${artifact_path}"
-            RESULT_VARIABLE inspect_status ERROR_VARIABLE inspect_error)
-        if(NOT inspect_status EQUAL 1 OR NOT inspect_error MATCHES "unsupported_schema_version")
-            message(FATAL_ERROR "The version-1 inspector must reject version 2.")
+            RESULT_VARIABLE inspect_status OUTPUT_VARIABLE report ERROR_VARIABLE inspect_error)
+        if(NOT inspect_status EQUAL 0 OR NOT inspect_error STREQUAL ""
+            OR NOT report MATCHES "Schema version: 2" OR NOT report MATCHES "Memory signal coverage"
+            OR report MATCHES "legacy schema-v1 rules")
+            message(FATAL_ERROR "Unexpected version-2 inspection output: ${report} ${inspect_error}")
         endif()
     endif()
     file(REMOVE "${artifact_path}")

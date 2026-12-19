@@ -278,3 +278,10 @@ add_test(
         "-DMEMOPTIMA_EXECUTABLE=$<TARGET_FILE:memoptima>"
         -P "${PROJECT_SOURCE_DIR}/tests/schema_v2_rejection_command_test.cmake"
 )
+
+add_test(
+    NAME MemOptimaCli.InspectVersions
+    COMMAND "${CMAKE_COMMAND}"
+        "-DMEMOPTIMA_EXECUTABLE=$<TARGET_FILE:memoptima>"
+        -P "${PROJECT_SOURCE_DIR}/tests/inspect_versions_command_test.cmake"
+)
