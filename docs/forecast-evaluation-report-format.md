@@ -7,6 +7,15 @@ evaluates the shared linear `memory.current` model at fixed horizons: `1m`, `5m`
 It is read-only. It does not predict OOM events, diagnose memory leaks, recommend limits, or change
 a host, container, or cgroup.
 
+## Input compatibility
+
+A version-1 manifest can select any combination of version-1 and version-2 sessions.
+Each artifact must use one version throughout. Both versions use the same canonical Docker
+ID, cgroup path, sample times and projected `memory.current` values. A missing current
+value affects the epoch. A valid unavailable, unlimited or changing `memory.max` does
+not affect evaluation. All signals still undergo validation before a report is emitted.
+The model includes potentially reclaimable file cache in `memory.current`.
+
 ## Rolling-Origin Method
 
 An origin requires at least three continuous observations spanning ten seconds. The model receives

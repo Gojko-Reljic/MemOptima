@@ -2408,6 +2408,60 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   Update the format guides, CLI documentation and release notes with implementation.
   Run formatting, sanitizer, Release memory-safety and CodeQL checks.
 
+## ADR-083: Accept schema-v2 evidence in forecast evaluation
+
+- **Status:** Approved
+- **Scope:** Allow `forecast evaluate <MANIFEST>` and `evaluate_forecast_manifest` to
+  evaluate version-1 and version-2 sessions in any combination. Each artifact must use
+  one schema version throughout. This supersedes the evaluation-only restriction in
+  ADR-082. Keep `manifest_version` at 1, preserve the manifest grammar, public signatures,
+  report types, CLI arguments, exit codes and byte-for-byte version-1 output.
+- **Two-pass selection:** Use ADR-082's `evidence::load_artifact_catalog_v1_v2` for
+  catalog construction and opt the evaluation replay sink into ADR-077 through
+  `accepts_schema_v2()`. Both passes must validate complete records, including unused
+  signals. Retain safe path traversal, resource bounds, ordering, overlap rejection and
+  replay metadata checks. Fail the whole command without partial output on error.
+  Selection metadata excludes schema version and sample values, so a substitution with
+  matching metadata can go undetected between passes. Keep `load_artifact_catalog`,
+  default sinks and the standalone record parser restricted to version 1.
+- **Alternatives considered:**
+  - Keeping evaluation on version 1 would preserve the existing rejection behavior but
+    prevent users from evaluating version-2 sessions or mixed manifests.
+  - Enabling version 2 unconditionally in `load_artifact_catalog` would change the input
+    contract for all callers. A caller with a version-1-only replay sink could then
+    accept a session during catalog construction and reject it during replay.
+  - Reading `schema_v2_memory` directly would require a separate evaluation path for
+    version 2. Duplicating ADR-077's handling of unavailable and not-exposed current
+    values could yield different epoch closures for equivalent observations.
+- **Inputs:** For each container, replay passes only the strict `identity` (canonical
+  Docker ID and cgroup path) and `current_memory_bytes` from the ADR-077 projection to
+  the analyzer. Preserve requested interval, sample capture times and session completion
+  handling. Replay never reads `maximum_memory` or `schema_v2_memory`. A valid unavailable,
+  unlimited or changing maximum alone cannot affect evaluation. The model still measures
+  `memory.current`, including potentially reclaimable file cache. Evaluating its error
+  does not predict an OOM event or establish a leak.
+- **Session isolation:** Every session ends its own evaluation epochs, even for the same
+  identity at a compatible cadence in the next session. Never pair a forecast origin in
+  one artifact with a holdout in another. Keep the existing rolling-origin eligibility,
+  retention bounds, horizon selection, time tolerances, metrics and aggregation rules.
+  Preserve completed pairs on early epoch closure and the distinction between primary
+  status, underlying status and closure reason under ADR-052 and ADR-054. An incomplete
+  session still excludes its rows from aggregates, including rows closed before its end.
+- **Verification before merge:** Compare all-v1, all-v2 and both mixed chronological
+  orders using equivalent projections and reversed manifest order. Require identical
+  C++ rows and horizon aggregates and byte-identical CLI reports at the same paths.
+  Include enough observations for evaluated origins with nonzero error, plus a case
+  where only a later session could provide a holdout. Verify that no such pair forms.
+  Cover distinct paths for one ID, cross-version overlap, missing observations,
+  non-increasing times, unavailable and hand-authored not-exposed current values,
+  incomplete sessions, varying maxima and unavailable optional sources.
+  Replace the obsolete evaluation v2 rejection tests with acceptance and failure cases.
+  Reject version changes within an artifact and malformed optional data in a later
+  artifact with exit code 1, empty stdout and the expected diagnostic. Retain tests for
+  version-1-only readers, unsupported versions, replay mismatches, path and resource limits.
+  Update the user, manifest, evidence and evaluation guides and release notes. Run
+  formatting, static analysis, sanitizer, Release memory-safety and CodeQL checks.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
