@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memoptima/docker_container_memory_snapshot.hpp>
+#include <memoptima/linux/docker_container_scanner.hpp>
 #include <memoptima/sampling/evidence_models.hpp>
 #include <memoptima/sampling/sampling_configuration.hpp>
 
@@ -53,5 +54,20 @@ struct SamplingSessionDependencies {
 [[nodiscard]] std::expected<SamplingSessionResult, SamplingSessionRunError>
 run_sampling_session(const SamplingSessionConfiguration &configuration,
                      const SamplingSessionDependencies &dependencies);
+
+struct SamplingSessionDependenciesV2 {
+    std::function<std::expected<void, std::string>()> preflight;
+    std::function<
+        std::expected<linux::DockerContainerScanResultV2, linux::CgroupMemoryV2PathError>()>
+        scan_containers;
+    std::function<std::chrono::system_clock::time_point()> current_utc_time;
+    std::function<std::chrono::steady_clock::time_point()> current_steady_time;
+    std::function<void(std::chrono::milliseconds)> sleep_for;
+    std::function<bool()> stop_requested;
+};
+
+[[nodiscard]] std::expected<SamplingSessionResult, SamplingSessionRunError>
+run_sampling_session_v2(const SamplingSessionConfiguration &configuration,
+                        const SamplingSessionDependenciesV2 &dependencies);
 
 } // namespace memoptima::sampling

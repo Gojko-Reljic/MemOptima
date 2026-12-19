@@ -24,7 +24,6 @@ struct SchemaV2SampleRecord {
 };
 
 // Each function returns one complete schema-v2 JSON object without its trailing JSON Lines newline.
-// The production sampler remains on schema v1 until the v2 reader and typed adapter are available.
 [[nodiscard]] std::expected<std::string, SamplingJsonlSerializationError>
 serialize_schema_v2_session_start(SamplingCount requested_count,
                                   SamplingInterval requested_interval,
