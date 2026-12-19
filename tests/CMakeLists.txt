@@ -83,6 +83,10 @@ add_executable(memoptima_core_tests
     unicode_terminal_policy_test.cpp
 )
 
+set_source_files_properties(forecast/evidence_forecast_test.cpp PROPERTIES
+    COMPILE_DEFINITIONS "MEMOPTIMA_FORECAST_FIXTURES=\"${CMAKE_CURRENT_SOURCE_DIR}/fixtures\""
+)
+
 configure_file(fixtures/schema_v2.jsonl schema_v2.jsonl COPYONLY)
 target_compile_definitions(memoptima_core_tests PRIVATE
     MEMOPTIMA_V2_FIXTURE="${CMAKE_CURRENT_BINARY_DIR}/schema_v2.jsonl"

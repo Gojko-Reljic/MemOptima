@@ -52,6 +52,7 @@ file(REMOVE "${sample_artifact_path}")
 run_valgrind_command(sample-containers-v2 0 sample containers "--count" 1 "--interval" 100ms
     "--output" "${sample_artifact_path}" "--schema-version" 2)
 run_valgrind_command(inspect-evidence-v2 0 inspect evidence "${sample_artifact_path}")
+run_valgrind_command(forecast-evidence-v2 0 forecast evidence "${sample_artifact_path}")
 file(REMOVE "${sample_artifact_path}")
 
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef trend_artifact_suffix)

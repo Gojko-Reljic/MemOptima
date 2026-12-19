@@ -2313,6 +2313,52 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   and incomplete sessions, source failures, unexposed metrics, split counts, overflow and
   continued version-2 rejection by the three other CLI consumers.
 
+## ADR-081: Accept schema-v2 evidence for single-artifact memory forecasts
+
+- **Status:** Approved
+- **Decision:** In version 0.12, opt the sink used by `forecast evidence <ARTIFACT>` and
+  `forecast_evidence_artifact` into schema version 2 under ADR-077. Accept either version for
+  a single session. Keep the existing function signature, result types, status vocabulary,
+  CLI arguments, output format and exit codes. Preserve version-1 output byte for byte.
+  Leave `trends analyze`, `forecast evaluate` and the standalone record parser on version 1.
+- **Inputs:** For each container the sink reads exclusively `identity.container_id`,
+  `current_memory_bytes` and `maximum_memory`. It never reads `schema_v2_memory`. The typed
+  adapter supplies these legacy fields for both versions under ADR-077. Sample order and
+  capture timestamps come from the same stream. The entire artifact still undergoes validation.
+  This makes equivalent projected inputs yield equivalent forecasts by construction.
+- **Eligibility:** The eligibility rules and status precedence of `memory_limit_forecast`
+  and the evidence consumer remain unchanged. For context, the current model uses at least
+  three observations spanning at least ten seconds, continuous presence, increasing capture
+  times, a stable finite maximum, positive fitted growth and a latest value below the limit.
+  An unlimited maximum currently yields `not_applicable_unlimited_memory_max`. A later
+  missing required value prevents an estimate. Numeric bounds, incomplete-session reporting
+  and status precedence remain the responsibility of the existing implementation.
+- **Identity:** Retain ADR-072 grouping by lowercase Docker ID alone. In both versions, if
+  the same canonical ID appears in two cgroup layouts in one sample, equal projected current
+  and maximum observations count once. A difference in either rejects the entire artifact
+  without partial output, with the existing line-numbered diagnostic
+  `a canonical container ID has conflicting memory observations in one sample.`
+  A path change alone does not break continuity. Full ID and path grouping requires the
+  separate decision described in ADR-070.
+- **Limitations:** The estimate uses `memory.current`, which includes potentially reclaimable
+  file cache. Schema-v2 composition signals such as `memory.stat.file_backed_bytes` and
+  `memory.stat.inactive_file_bytes` are unused. A working-set adjustment requires a separate
+  decision. Time to the configured limit does not predict an OOM event or establish a leak.
+- **Format boundary:** The production collector reads `memory.current` and `memory.max` as
+  required single-value files. Neither can enter provisional absence or lack an individual
+  key, so production sampling never marks either metric as not exposed. The validator
+  currently accepts that state in hand-authored artifacts. Any change to its acceptance
+  rules belongs to a separate format decision.
+- **Verification before merge:** Compare equivalent sessions through the C++ API and CLI.
+  Require byte-identical CLI output apart from the artifact path when only optional sources
+  (PSI, swap and local events) are unavailable in version 2. Use a hand-authored artifact
+  with not-exposed current and maximum metrics and verify the corresponding existing
+  unavailable statuses. Cover unavailable required sources, unlimited and changing limits,
+  gaps, non-increasing time, duplicates across layouts, incomplete sessions and malformed
+  records. Preserve the ADR-077 golden checks for both manifest commands, including exact
+  stderr, empty stdout and exit code 1. Run formatting, sanitizer, Release memory-safety
+  and CodeQL checks.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

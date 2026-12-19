@@ -55,6 +55,8 @@ EvidenceForecastStatus map_status(MemoryLimitForecastAvailability value) {
 
 class Sink final : public evidence::ArtifactSink {
   public:
+    bool accepts_schema_v2() const noexcept override { return true; }
+
     std::expected<void, evidence::ArtifactTraversalError>
     consume(const evidence::ArtifactSessionStart &) override {
         return {};

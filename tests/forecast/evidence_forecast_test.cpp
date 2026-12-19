@@ -88,6 +88,137 @@ write_artifact(const std::vector<std::optional<DockerContainerMemorySnapshot>> &
     return path;
 }
 
+std::filesystem::path fixture(const char *name) {
+    return std::filesystem::path{MEMOPTIMA_FORECAST_FIXTURES} / name;
+}
+
+TEST(EvidenceForecast, OptionalV2SourceFailuresPreserveVersionOneForecast) {
+    const auto v1 = forecast_evidence_artifact(fixture("forecast_v1.jsonl"));
+    const auto v2 = forecast_evidence_artifact(fixture("forecast_v2.jsonl"));
+    ASSERT_TRUE(v1.has_value()) << v1.error().detail;
+    ASSERT_TRUE(v2.has_value()) << v2.error().detail;
+    EXPECT_EQ(v2->sample_count, v1->sample_count);
+    EXPECT_EQ(v2->incomplete, v1->incomplete);
+    ASSERT_EQ(v1->containers.size(), 1U);
+    ASSERT_EQ(v2->containers.size(), 1U);
+    const auto &expected = v1->containers.front();
+    const auto &actual = v2->containers.front();
+    EXPECT_EQ(actual.container_id, expected.container_id);
+    EXPECT_EQ(actual.observed_sample_count, expected.observed_sample_count);
+    EXPECT_EQ(actual.status, EvidenceForecastStatus::available);
+    EXPECT_EQ(actual.status, expected.status);
+    EXPECT_EQ(actual.growth_bytes_per_second, expected.growth_bytes_per_second);
+    EXPECT_EQ(actual.estimated_time_to_memory_max, expected.estimated_time_to_memory_max);
+    EXPECT_EQ(actual.estimated_time_to_memory_max, std::chrono::seconds{5});
+}
+
+TEST(EvidenceForecast, HandAuthoredNotExposedRequiredMetricsHaveNoEstimate) {
+    // The production collector cannot emit this state for required single-value files.
+    const auto result = forecast_evidence_artifact(fixture("forecast_v2_not_exposed.jsonl"));
+    ASSERT_TRUE(result.has_value()) << result.error().detail;
+    ASSERT_EQ(result->containers.size(), 2U);
+    EXPECT_EQ(result->containers.front().status,
+              EvidenceForecastStatus::unavailable_current_memory);
+    EXPECT_EQ(result->containers.back().status, EvidenceForecastStatus::unavailable_memory_max);
+    for (const auto &row : result->containers) {
+        EXPECT_FALSE(row.growth_bytes_per_second.has_value());
+        EXPECT_FALSE(row.estimated_time_to_memory_max.has_value());
+    }
+}
+
+class V2ForecastTest : public testing::Test {
+  protected:
+    void SetUp() override {
+        std::ifstream input{fixture("forecast_v2.jsonl")};
+        std::string line;
+        while (std::getline(input, line))
+            records.push_back(Json::parse(line));
+        ASSERT_EQ(records.size(), 5U);
+    }
+
+    auto forecast() const {
+        const auto path = std::filesystem::temp_directory_path() /
+                          ("memoptima-forecast-v2-" + std::to_string(::getpid()) + ".jsonl");
+        {
+            std::ofstream output{path};
+            for (const auto &record : records)
+                output << record.dump() << '\n';
+        }
+        auto result = forecast_evidence_artifact(path);
+        std::filesystem::remove(path);
+        return result;
+    }
+
+    void expect_unavailable(EvidenceForecastStatus status) const {
+        const auto result = forecast();
+        ASSERT_TRUE(result.has_value()) << result.error().detail;
+        ASSERT_EQ(result->containers.size(), 1U);
+        const auto &row = result->containers.front();
+        EXPECT_EQ(row.status, status);
+        EXPECT_FALSE(row.growth_bytes_per_second.has_value());
+        EXPECT_FALSE(row.estimated_time_to_memory_max.has_value());
+    }
+
+    std::vector<Json> records;
+};
+
+TEST_F(V2ForecastTest, RetainsEligibilityAndStatusRules) {
+    auto &middle = records.at(2);
+    const auto original = middle;
+    middle["containers"][0]["memory"]["max_bytes"] = "max";
+    expect_unavailable(EvidenceForecastStatus::not_applicable_unlimited_memory_max);
+    middle["containers"][0]["memory"]["max_bytes"] = "500";
+    expect_unavailable(EvidenceForecastStatus::unavailable_unstable_memory_max);
+    middle = original;
+    middle["captured_at_utc"] = records.at(1).at("captured_at_utc");
+    expect_unavailable(EvidenceForecastStatus::unavailable_non_increasing_timestamps);
+    middle = original;
+    middle["containers"] = Json::array();
+    expect_unavailable(EvidenceForecastStatus::unavailable_container_not_observed_continuously);
+}
+
+TEST_F(V2ForecastTest, RequiredSourceFailureClearsEstimates) {
+    auto &memory = records.at(3)["containers"][0]["memory"];
+    const auto original = memory;
+    for (const std::string source : {"current", "max"}) {
+        memory = original;
+        memory[source + "_bytes"] = nullptr;
+        auto &sources = memory.at("unavailable_sources");
+        const Json diagnostic{{"source", "memory." + source},
+                              {"code", "read_failed"},
+                              {"detail", "The source file could not be read."}};
+        sources.insert(sources.begin(), diagnostic);
+        expect_unavailable(source == "current" ? EvidenceForecastStatus::unavailable_current_memory
+                                               : EvidenceForecastStatus::unavailable_memory_max);
+    }
+}
+
+TEST_F(V2ForecastTest, GroupsLayoutsByCanonicalIdAndRejectsEitherConflict) {
+    auto &entries = records.at(1).at("containers");
+    auto duplicate = entries.at(0);
+    duplicate["container_id"] = std::string(64, 'A');
+    duplicate["cgroup_path"] = "/system.slice/docker-" + std::string(kId) + ".scope";
+    duplicate["memory"]["stat"]["file_backed_bytes"] = "99";
+    entries.push_back(duplicate);
+    records.at(2)["containers"][0]["cgroup_path"] = duplicate.at("cgroup_path");
+    records.pop_back();
+    const auto result = forecast();
+    ASSERT_TRUE(result.has_value()) << result.error().detail;
+    EXPECT_TRUE(result->incomplete);
+    ASSERT_EQ(result->containers.size(), 1U);
+    EXPECT_EQ(result->containers.front().observed_sample_count, 3U);
+    EXPECT_EQ(result->containers.front().estimated_time_to_memory_max, std::chrono::seconds{5});
+    for (const auto *field : {"current_bytes", "max_bytes"}) {
+        entries.at(1) = duplicate;
+        entries.at(1)["memory"][field] = "401";
+        const auto conflict = forecast();
+        ASSERT_FALSE(conflict.has_value());
+        EXPECT_EQ(
+            conflict.error().detail,
+            "Line 2: a canonical container ID has conflicting memory observations in one sample.");
+    }
+}
+
 TEST(EvidenceForecast, ForecastsAndReportsEvidenceAvailability) {
     const auto path = write_artifact({snapshot(100, 400), snapshot(200, 400), snapshot(300, 400)});
     const auto result = forecast_evidence_artifact(path);
