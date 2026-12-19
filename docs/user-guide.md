@@ -199,11 +199,14 @@ Use `sample containers` to retain a bounded local record of repeated Docker cgro
 ./build/debug/src/memoptima sample containers --count 12 --interval 5s --output evidence.jsonl
 ```
 
-Use the default version 1 for `trends analyze` and `forecast evaluate`. These commands reject
-version 2. Passing `--schema-version 1` explicitly has the same effect as omitting it.
+Use the default version 1 for `forecast evaluate`. This command rejects version 2.
+Passing `--schema-version 1` explicitly has the same effect as omitting it.
 
-For inspection, single-artifact forecasting or an opted-in C++ reader, request extended metrics
-with the optional `--schema-version 2` flag.
+`trends analyze` accepts both versions in one manifest, with one version per artifact.
+A version change alone does not interrupt a trend for the same Docker ID and cgroup path.
+
+For inspection, trend analysis, single-artifact forecasting or an opted-in C++ reader, request
+extended metrics with the optional `--schema-version 2` flag.
 
 ```bash
 ./build/debug/src/memoptima sample containers --count 12 --interval 5s --output evidence-v2.jsonl --schema-version 2

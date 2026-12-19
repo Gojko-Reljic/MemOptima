@@ -1,9 +1,11 @@
+#include <memoptima/evidence/artifact_catalog.hpp>
 #include <memoptima/sampling/evidence_models.hpp>
 #include <memoptima/sampling/jsonl_serializer.hpp>
 #include <memoptima/sampling/sampling_configuration.hpp>
 #include <memoptima/trends/trend_analysis_service.hpp>
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -104,7 +106,159 @@ class TrendAnalysisServiceTest : public testing::Test {
     std::filesystem::path directory_;
 };
 
-TEST_F(TrendAnalysisServiceTest, RejectsSchemaV2DuringCatalogConstruction) {
+using Records = std::vector<nlohmann::ordered_json>;
+
+Records read_session(const std::string &name) {
+    std::ifstream input{std::filesystem::path{MEMOPTIMA_FORECAST_FIXTURES} / name};
+    Records records;
+    for (std::string line; std::getline(input, line);)
+        records.push_back(nlohmann::ordered_json::parse(line));
+    return records;
+}
+
+void write_session(const std::filesystem::path &path, const Records &records) {
+    std::ofstream output{path};
+    for (const auto &record : records)
+        output << record.dump() << '\n';
+    output.close();
+    ASSERT_TRUE(output);
+}
+
+TEST_F(TrendAnalysisServiceTest, PreservesEpochAcrossVersionsInEitherOrder) {
+    const auto early = directory_ / "z.jsonl";
+    const auto late = directory_ / "a.jsonl";
+    const evidence::ArtifactManifest manifest{.directory = directory_,
+                                              .artifact_paths = {late, early}};
+    for (const int first : {1, 2}) {
+        for (const int second : {1, 2}) {
+            SCOPED_TRACE(first * 10 + second);
+            write_session(early, read_session("forecast_v" + std::to_string(first) + ".jsonl"));
+            auto next = read_session("forecast_v" + std::to_string(second) + ".jsonl");
+            ASSERT_EQ(next.size(), 5U);
+            next.front()["started_at_utc"] = "2026-01-01T00:00:15.000Z";
+            next[1]["captured_at_utc"] = "2026-01-01T00:00:15.000Z";
+            next[2]["captured_at_utc"] = "2026-01-01T00:00:20.000Z";
+            next[3]["captured_at_utc"] = "2026-01-01T00:00:25.000Z";
+            next.pop_back();
+            write_session(late, next);
+            EXPECT_EQ(evidence::load_artifact_catalog(manifest).has_value(),
+                      first == 1 && second == 1);
+            const auto catalog = evidence::load_artifact_catalog_v1_v2(manifest);
+            ASSERT_TRUE(catalog) << catalog.error().detail;
+            ASSERT_EQ(catalog->sessions.size(), 2U);
+            EXPECT_EQ(catalog->sessions.front().artifact_path, early);
+            const auto analysis = analyze_trend_manifest(manifest);
+            ASSERT_TRUE(analysis) << analysis.error().detail;
+            ASSERT_EQ(analysis->epochs.size(), 1U);
+            const auto &epoch = analysis->epochs.front();
+            EXPECT_EQ(epoch.observation_count, 6U);
+            EXPECT_EQ(epoch.observation_window_ms, 25000U);
+            EXPECT_EQ(epoch.largest_gap_ms, 5000U);
+            EXPECT_TRUE(epoch.contains_incomplete_session);
+            EXPECT_EQ(epoch.current_memory.rate_status, TrendRateStatus::available);
+            EXPECT_EQ(epoch.time_to_limit.status, TrendTimeToLimitStatus::available);
+        }
+    }
+}
+
+TEST_F(TrendAnalysisServiceTest, CrossVersionOverlapUsesFullIdentityAndPathTieBreaker) {
+    const auto v1 = directory_ / "z.jsonl";
+    const auto v2 = directory_ / "a.jsonl";
+    const evidence::ArtifactManifest manifest{.directory = directory_, .artifact_paths = {v1, v2}};
+    write_session(v1, read_session("forecast_v1.jsonl"));
+    auto records = read_session("forecast_v2.jsonl");
+    write_session(v2, records);
+    const auto overlap = evidence::load_artifact_catalog_v1_v2(manifest);
+    ASSERT_FALSE(overlap);
+    EXPECT_EQ(overlap.error().code, evidence::ArtifactCatalogErrorCode::ambiguous_session_overlap);
+    for (auto &record : records)
+        if (record.contains("containers"))
+            record["containers"][0]["cgroup_path"] = "/docker/other";
+    write_session(v2, records);
+    const auto catalog = evidence::load_artifact_catalog_v1_v2(manifest);
+    ASSERT_TRUE(catalog);
+    ASSERT_EQ(catalog->sessions.size(), 2U);
+    EXPECT_EQ(catalog->sessions.front().artifact_path, v2);
+    const auto result = analyze_trend_manifest(manifest);
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->epochs.size(), 2U);
+    auto &containers = records.at(1).at("containers");
+    const auto duplicate = containers.at(0);
+    containers.push_back(duplicate);
+    write_session(v2, records);
+    EXPECT_FALSE(analyze_trend_manifest(manifest));
+}
+
+TEST_F(TrendAnalysisServiceTest, V2MissingCurrentAndMaximumHaveDifferentEffects) {
+    const auto path = directory_ / "v2.jsonl";
+    const evidence::ArtifactManifest manifest{.directory = directory_, .artifact_paths = {path}};
+    write_session(path, read_session("forecast_v2_not_exposed.jsonl"));
+    const auto hand_authored = analyze_trend_manifest(manifest);
+    ASSERT_TRUE(hand_authored);
+    ASSERT_EQ(hand_authored->epochs.size(), 1U);
+    EXPECT_EQ(hand_authored->epochs.front().time_to_limit.status,
+              TrendTimeToLimitStatus::unavailable_maximum);
+    for (const std::string source : {"current", "max"}) {
+        auto records = read_session("forecast_v2.jsonl");
+        for (std::size_t i = 1; i <= 3; ++i) {
+            if (source == "current" && i != 2)
+                continue;
+            auto &memory = records.at(i)["containers"][0]["memory"];
+            memory[source + "_bytes"] = nullptr;
+            auto &sources = memory.at("unavailable_sources");
+            const nlohmann::ordered_json failure{{"source", "memory." + source},
+                                                 {"code", "read_failed"},
+                                                 {"detail", "The source file could not be read."}};
+            sources.insert(sources.begin(), failure);
+        }
+        write_session(path, records);
+        const auto result = analyze_trend_manifest(manifest);
+        ASSERT_TRUE(result) << result.error().detail;
+        if (source == "current") {
+            ASSERT_EQ(result->epochs.size(), 2U);
+            EXPECT_EQ(result->epochs.front().termination_reason,
+                      TrendContinuityBreakReason::current_memory_unavailable);
+        } else {
+            ASSERT_EQ(result->epochs.size(), 1U);
+            EXPECT_EQ(result->epochs.front().current_memory.growth_bytes_per_second, 20.0);
+            EXPECT_EQ(result->epochs.front().time_to_limit.status,
+                      TrendTimeToLimitStatus::unavailable_maximum);
+        }
+    }
+}
+
+TEST_F(TrendAnalysisServiceTest, V2PreservesContinuityAndLimitRules) {
+    const auto path = directory_ / "v2.jsonl";
+    const auto original = read_session("forecast_v2.jsonl");
+    auto records = original;
+    const auto analyze = [&] {
+        write_session(path, records);
+        return analyze_trend_manifest({.directory = directory_, .artifact_paths = {path}});
+    };
+    records.at(2)["containers"] = nlohmann::ordered_json::array();
+    const auto gap = analyze();
+    ASSERT_TRUE(gap);
+    ASSERT_EQ(gap->epochs.size(), 1U);
+    EXPECT_EQ(gap->epochs.front().largest_gap_ms, 10000U);
+    records = original;
+    records.at(2)["captured_at_utc"] = original.at(1).at("captured_at_utc");
+    const auto tie = analyze();
+    ASSERT_TRUE(tie);
+    ASSERT_EQ(tie->epochs.size(), 2U);
+    EXPECT_EQ(tie->epochs.front().termination_reason,
+              TrendContinuityBreakReason::non_increasing_timestamp);
+    records = original;
+    records.at(3)["containers"][0]["memory"]["max_bytes"] = "max";
+    const auto changed = analyze();
+    ASSERT_TRUE(changed);
+    ASSERT_EQ(changed->epochs.size(), 2U);
+    EXPECT_EQ(changed->epochs.front().termination_reason,
+              TrendContinuityBreakReason::memory_maximum_changed);
+    EXPECT_EQ(changed->epochs.back().time_to_limit.status,
+              TrendTimeToLimitStatus::unlimited_maximum);
+}
+
+TEST_F(TrendAnalysisServiceTest, RejectsMalformedV2DuringCatalogConstruction) {
     const auto path = directory_ / "v2.jsonl";
     std::ofstream{path} << R"({"record_type":"session_start","schema_version":2})" << '\n';
     const auto result = analyze_trend_manifest({.directory = directory_, .artifact_paths = {path}});

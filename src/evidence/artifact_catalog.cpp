@@ -48,10 +48,14 @@ to_artifact_catalog_session(const std::filesystem::path &artifact_path,
     return session;
 }
 
+enum class SchemaPolicy { v1_only, v1_v2 };
+
 class CatalogSink final : public evidence::ArtifactSink {
   public:
-    explicit CatalogSink(const std::filesystem::path &artifact_path)
-        : artifact_path_{artifact_path} {}
+    CatalogSink(const std::filesystem::path &artifact_path, SchemaPolicy policy)
+        : artifact_path_{artifact_path}, policy_{policy} {}
+
+    bool accepts_schema_v2() const noexcept override { return policy_ == SchemaPolicy::v1_v2; }
 
     std::expected<void, evidence::ArtifactTraversalError>
     consume(const evidence::ArtifactSessionStart &start) override {
@@ -97,20 +101,21 @@ class CatalogSink final : public evidence::ArtifactSink {
 
   private:
     std::filesystem::path artifact_path_;
+    SchemaPolicy policy_;
     std::optional<evidence::detail::ReplayMetadataAccumulator> replay_metadata_;
     std::optional<evidence::detail::ReplayMetadataAccumulatorError> replay_error_;
 };
 
 [[nodiscard]] std::expected<ArtifactCatalogSession, ArtifactCatalogError>
 load_session(const std::filesystem::path &manifest_directory,
-             const std::filesystem::path &artifact_path) {
+             const std::filesystem::path &artifact_path, SchemaPolicy policy) {
     const auto relative_path =
         evidence::detail::relative_artifact_path(manifest_directory, artifact_path);
     if (!relative_path.has_value()) {
         return catalog_error(ArtifactCatalogErrorCode::artifact_validation_failed, artifact_path,
                              "The artifact path is outside the manifest directory.");
     }
-    CatalogSink sink{artifact_path};
+    CatalogSink sink{artifact_path, policy};
     const auto traversal =
         evidence::traverse_artifact_beneath(manifest_directory, *relative_path, sink);
     if (!traversal.has_value()) {
@@ -124,10 +129,8 @@ load_session(const std::filesystem::path &manifest_directory,
     return std::move(sink).finish(traversal->incomplete);
 }
 
-} // namespace
-
-std::expected<ArtifactCatalog, ArtifactCatalogError>
-load_artifact_catalog(const ArtifactManifest &manifest) {
+std::expected<ArtifactCatalog, ArtifactCatalogError> load_catalog(const ArtifactManifest &manifest,
+                                                                  SchemaPolicy policy) {
     if (manifest.artifact_paths.size() > kArtifactManifestMaximumArtifacts) {
         return catalog_error(ArtifactCatalogErrorCode::resource_limit_exceeded, {},
                              "The manifest exceeds the configured artifact limit.");
@@ -136,7 +139,7 @@ load_artifact_catalog(const ArtifactManifest &manifest) {
     ArtifactCatalog catalog;
     catalog.sessions.reserve(manifest.artifact_paths.size());
     for (const auto &artifact_path : manifest.artifact_paths) {
-        auto session = load_session(manifest.directory, artifact_path);
+        auto session = load_session(manifest.directory, artifact_path, policy);
         if (!session.has_value()) {
             return std::unexpected(session.error());
         }
@@ -173,6 +176,18 @@ load_artifact_catalog(const ArtifactManifest &manifest) {
         }
     }
     return catalog;
+}
+
+} // namespace
+
+std::expected<ArtifactCatalog, ArtifactCatalogError>
+load_artifact_catalog(const ArtifactManifest &manifest) {
+    return load_catalog(manifest, SchemaPolicy::v1_only);
+}
+
+std::expected<ArtifactCatalog, ArtifactCatalogError>
+load_artifact_catalog_v1_v2(const ArtifactManifest &manifest) {
+    return load_catalog(manifest, SchemaPolicy::v1_v2);
 }
 
 } // namespace memoptima::evidence
