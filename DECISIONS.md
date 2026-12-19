@@ -2241,6 +2241,22 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 - **Consequence:** The version-0.12 typed stream supports explicit opt-in. Existing commands
   retain their unsupported-schema diagnostics and exit codes.
 
+## ADR-078: Separate Docker scan-entry counts
+
+- **Status:** Approved
+- **Decision:** Append two zero-initialized `std::size_t` fields to the public
+  `DockerContainerScanResult` in version 0.12. Count each rejected Docker ID candidate in
+  `invalid_container_id_entry_count`. Count each valid candidate outside the retained set
+  encountered at capacity in `container_limit_omitted_entry_count`, including a candidate
+  that displaces the largest retained ID. A duplicate of a retained ID affects neither count.
+  The scanner returns their sum in the existing `skipped_container_count` field.
+- **Reason:** ADR-074 needs separate scan-entry counts. Warning truncation and duplicate IDs
+  make warning counts and unique container counts unsuitable for reconstructing them.
+- **Consequence:** Existing aggregate initializers may omit the trailing fields. Consumers must
+  rebuild for the changed layout and update any three-element structured bindings. Selection,
+  warning policy, schema-v1 output and CLI behavior remain unchanged. Production schema-v2
+  sampling remains a separate integration step.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

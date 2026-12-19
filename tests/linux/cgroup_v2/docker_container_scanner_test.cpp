@@ -116,6 +116,9 @@ TEST_F(DockerContainerScannerTest, KeepsSystemdSnapshotWhenAnIdentifierIsDuplica
     EXPECT_EQ(result.containers.front().cgroup_path, root_ / systemd_path);
     ASSERT_TRUE(result.containers.front().memory.current_memory.has_value());
     EXPECT_EQ(*result.containers.front().memory.current_memory, 200U);
+    EXPECT_EQ(result.invalid_container_id_entry_count, 0U);
+    EXPECT_EQ(result.container_limit_omitted_entry_count, 0U);
+    EXPECT_EQ(result.skipped_container_count, 0U);
     ASSERT_EQ(result.warnings.size(), 1U);
     EXPECT_EQ(result.warnings.front().code,
               DockerContainerScanWarningCode::duplicate_container_identifier);
@@ -130,6 +133,8 @@ TEST_F(DockerContainerScannerTest, ReportsInvalidContainerIdentifiersAndContinue
 
     ASSERT_EQ(result.containers.size(), 1U);
     EXPECT_EQ(result.containers.front().container_id.value(), valid_id);
+    EXPECT_EQ(result.invalid_container_id_entry_count, 1U);
+    EXPECT_EQ(result.container_limit_omitted_entry_count, 0U);
     EXPECT_EQ(result.skipped_container_count, 1U);
     ASSERT_EQ(result.warnings.size(), 1U);
     EXPECT_EQ(result.warnings.front().code,
@@ -160,10 +165,38 @@ TEST_F(DockerContainerScannerTest, RetainsOnlyTheLowestIdentifiersBeforeReadingM
     const DockerContainerScanResult result = scan_rootful_docker_containers_from_root(root_);
 
     ASSERT_EQ(result.containers.size(), sampling::kSamplingMaximumContainersPerSample);
+    EXPECT_EQ(result.invalid_container_id_entry_count, 0U);
+    EXPECT_EQ(result.container_limit_omitted_entry_count, 1U);
     EXPECT_EQ(result.skipped_container_count, 1U);
     EXPECT_EQ(result.containers.front().container_id.value(), indexed_container_id(0U));
     EXPECT_EQ(result.containers.back().container_id.value(),
               indexed_container_id(sampling::kSamplingMaximumContainersPerSample - 1U));
+}
+
+TEST_F(DockerContainerScannerTest, SeparatesInvalidEntriesFromEvictionsAndRejectionsAtCapacity) {
+    // The scanner visits cgroupfs before systemd. Fill the retained set before presenting
+    // both a lower and a higher ID, independently of directory iteration order.
+    const auto limit = sampling::kSamplingMaximumContainersPerSample;
+    const auto docker = root_ / "docker";
+    std::filesystem::create_directories(docker);
+    for (std::size_t index = 1; index <= limit; ++index)
+        std::filesystem::create_directory(docker / indexed_container_id(index));
+    std::filesystem::create_directory(docker / "invalid");
+    const auto systemd = root_ / "system.slice";
+    std::filesystem::create_directories(systemd);
+    for (const auto &id : {indexed_container_id(0), indexed_container_id(1), container_id('f')})
+        std::filesystem::create_directory(systemd / ("docker-" + id + ".scope"));
+    std::filesystem::create_directory(systemd / "docker-invalid.scope");
+    std::filesystem::create_directory(systemd / "unrelated.service");
+
+    const auto result = scan_rootful_docker_containers_from_root(root_);
+
+    ASSERT_EQ(result.containers.size(), limit);
+    EXPECT_EQ(result.containers.front().container_id.value(), indexed_container_id(0));
+    EXPECT_EQ(result.containers.back().container_id.value(), indexed_container_id(limit - 1U));
+    EXPECT_EQ(result.invalid_container_id_entry_count, 2U);
+    EXPECT_EQ(result.container_limit_omitted_entry_count, 2U);
+    EXPECT_EQ(result.skipped_container_count, 4U);
 }
 
 TEST_F(DockerContainerScannerTest, TruncatesDiscoveryWarningsWithOneExplicitMarker) {
@@ -178,6 +211,9 @@ TEST_F(DockerContainerScannerTest, TruncatesDiscoveryWarningsWithOneExplicitMark
     const DockerContainerScanResult result = scan_rootful_docker_containers_from_root(root_);
 
     EXPECT_TRUE(result.containers.empty());
+    EXPECT_EQ(result.invalid_container_id_entry_count,
+              sampling::kSamplingMaximumDiscoveryWarningsPerSample);
+    EXPECT_EQ(result.container_limit_omitted_entry_count, 0U);
     EXPECT_EQ(result.skipped_container_count, sampling::kSamplingMaximumDiscoveryWarningsPerSample);
     ASSERT_EQ(result.warnings.size(), sampling::kSamplingMaximumDiscoveryWarningsPerSample);
     EXPECT_EQ(result.warnings.back().code,
