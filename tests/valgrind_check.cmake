@@ -71,6 +71,8 @@ file(WRITE "${trend_artifact_path}"
 file(WRITE "${trend_manifest_path}" "{\"manifest_version\":1,\"artifacts\":[{\"path\":\"evidence.jsonl\"}]}")
 run_valgrind_command(trends-analyze 0 trends analyze "${trend_manifest_path}")
 run_valgrind_command(forecast-evaluate 0 forecast evaluate "${trend_manifest_path}")
+configure_file("${CMAKE_CURRENT_LIST_DIR}/fixtures/forecast_v2.jsonl" "${trend_artifact_path}" COPYONLY)
+run_valgrind_command(trends-analyze-v2 0 trends analyze "${trend_manifest_path}")
 file(REMOVE_RECURSE "${trend_directory}")
 
 execute_process(

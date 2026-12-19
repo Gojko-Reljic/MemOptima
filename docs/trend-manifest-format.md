@@ -83,6 +83,14 @@ ambiguous input and rejects the manifest.
 
 ## Compatibility and privacy
 
-The manifest does not change the evidence artifact schema. It consumes schema-version-1 artifacts
-through the existing safe validation path. Artifact paths can reveal local directory names, so the
+Manifest version 1 selects version-1 or version-2 artifacts for `trends analyze`.
+Sessions of different versions can share a manifest. Mixing versions within one artifact is
+invalid. For `forecast evaluate`, every selected artifact must still use version 1.
+
+Trend analysis uses the same typed current and maximum values for both versions. Changing
+schema between sessions does not start a new epoch. Optional signals must validate but do
+not adjust the rate for reclaimable file cache. The catalog and replay compare selection
+metadata, not schema versions or individual sample values. Keep files unchanged during analysis.
+
+Artifact paths can reveal local directory names, so the
 manifest and its evidence directory require the same access controls.

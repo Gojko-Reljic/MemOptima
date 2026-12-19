@@ -83,7 +83,7 @@ add_executable(memoptima_core_tests
     unicode_terminal_policy_test.cpp
 )
 
-set_source_files_properties(forecast/evidence_forecast_test.cpp PROPERTIES
+set_source_files_properties(forecast/evidence_forecast_test.cpp trends/trend_analysis_service_test.cpp PROPERTIES
     COMPILE_DEFINITIONS "MEMOPTIMA_FORECAST_FIXTURES=\"${CMAKE_CURRENT_SOURCE_DIR}/fixtures\""
 )
 

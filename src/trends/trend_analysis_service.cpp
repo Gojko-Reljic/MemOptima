@@ -62,6 +62,8 @@ to_artifact_replay_metadata(const evidence::ArtifactCatalogSession &session) {
 
 class ReplaySink final : public evidence::ArtifactSink {
   public:
+    bool accepts_schema_v2() const noexcept override { return true; }
+
     explicit ReplaySink(TrendAnalyzer &analyzer) : analyzer_{analyzer} {}
 
     std::expected<void, evidence::ArtifactTraversalError>
@@ -177,7 +179,7 @@ replay_session(const std::filesystem::path &manifest_directory,
 
 std::expected<TrendAnalysis, TrendAnalysisError>
 analyze_trend_manifest(const evidence::ArtifactManifest &manifest) {
-    const auto catalog = evidence::load_artifact_catalog(manifest);
+    const auto catalog = evidence::load_artifact_catalog_v1_v2(manifest);
     if (!catalog.has_value()) {
         return service_error(TrendAnalysisErrorCode::catalog_failed, catalog.error().artifact_path,
                              catalog.error().detail);

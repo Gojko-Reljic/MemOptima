@@ -2359,6 +2359,55 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   stderr, empty stdout and exit code 1. Run formatting, sanitizer, Release memory-safety
   and CodeQL checks.
 
+## ADR-082: Accept schema-v2 evidence in trend manifests
+
+- **Status:** Approved
+- **Scope:** Allow `trends analyze <MANIFEST>` and `analyze_trend_manifest` to consume
+  version-1 sessions, version-2 sessions or a mix of the two. Each artifact must use one
+  schema version throughout. Keep `manifest_version` at 1. Preserve the manifest grammar,
+  trend API, report format, exit codes and version-1 results. Leave `forecast evaluate`,
+  `evaluate_forecast_manifest` and the standalone record parser on version 1.
+- **Catalog API:** Add `evidence::load_artifact_catalog_v1_v2(const ArtifactManifest &)`
+  to the public evidence catalog header with the same return type as
+  `load_artifact_catalog` (`std::expected<ArtifactCatalog, ArtifactCatalogError>`).
+  Retain the original function and its version-1 rejection behavior. Share the catalog
+  implementation internally, passing the selected schema policy to each catalog sink.
+  Opt into ADR-077 only for the new entry point and the trend replay sink. The trend
+  service calls the new function. Forecast evaluation keeps the original function.
+  An unconditional catalog opt-in would let version 2 reach forecast evaluation replay
+  and could change which error is reported first. A distinct name also preserves existing
+  uses that take the address of the original function.
+- **Validation and replay:** Validate the entire artifact on both passes, including unused
+  optional signals. Preserve descriptor-relative traversal, resource limits, ordering by
+  session start and path, overlap rejection and the existing replay metadata comparison.
+  A validation, catalog or replay failure produces no partial report. Schema version is
+  not part of selection metadata. Replacing a session between passes with another accepted
+  version having matching metadata is not detected by that comparison. As today, it does
+  not guarantee identical sample values or file contents.
+- **Trend semantics:** Use only the typed adapter's existing container fields
+  `identity`, `current_memory_bytes` and `maximum_memory`, together with the existing
+  session and sample timing and completion data. Preserve strict identity by canonical
+  Docker ID and cgroup path. Different paths remain distinct even for equal IDs. A repeated
+  strict identity in one sample remains an error. A schema change between sessions alone
+  does not break an epoch. Keep continuity, gap handling, rate calculation, time-to-limit
+  status precedence and incomplete-session reporting unchanged. For example, unavailable
+  current memory interrupts continuity, while an unavailable maximum does not by itself
+  prevent a current-memory rate. The analyzer never reads `schema_v2_memory`.
+  Rates still include potentially reclaimable file cache. They establish neither a leak
+  nor an impending OOM event.
+- **Verification before merge:** Compare equivalent all-v1, all-v2 and mixed manifests
+  in both chronological version orders through the C++ API and CLI. Require identical
+  epochs and byte-identical reports at the same paths. Exercise reversed manifest order,
+  ties, cross-version overlap, distinct paths for one ID, duplicate identities, incomplete
+  sessions, gaps, non-increasing times, changing and unlimited limits, unavailable and
+  hand-authored not-exposed required metrics, and unavailable optional sources. Reject
+  mixed versions within a file and malformed optional data in a later artifact without
+  partial output. Test both catalog entry points, replay metadata mismatches and existing
+  path and resource limits. Preserve the exact ADR-077 stderr, empty stdout and exit code
+  1 for `forecast evaluate`, including a valid v1 session followed by a v2 artifact.
+  Update the format guides, CLI documentation and release notes with implementation.
+  Run formatting, sanitizer, Release memory-safety and CodeQL checks.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

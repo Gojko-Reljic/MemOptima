@@ -47,9 +47,13 @@ struct ArtifactCatalogError {
     std::string detail;
 };
 
-// Loads selected artifacts through the shared safe validator, sorts them by session start time,
+// Loads version-1 artifacts through the shared safe validator, sorts them by session start time,
 // and rejects overlapping observation windows for the same strict container identity.
 [[nodiscard]] std::expected<ArtifactCatalog, ArtifactCatalogError>
 load_artifact_catalog(const ArtifactManifest &manifest);
+
+// Accepts version 1 or 2 per artifact, with the same ordering and overlap rules.
+[[nodiscard]] std::expected<ArtifactCatalog, ArtifactCatalogError>
+load_artifact_catalog_v1_v2(const ArtifactManifest &manifest);
 
 } // namespace memoptima::evidence

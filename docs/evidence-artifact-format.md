@@ -12,7 +12,7 @@ Record keys have a stable writer order, but consumers must select fields by key 
 
 Both traversal functions accept version 2 when the sink overrides
 `ArtifactSink::accepts_schema_v2()` to return `true`. The default sink, the standalone record
-parser, trend analysis and forecast evaluation still accept only version 1. Inspection and
+parser and forecast evaluation still accept only version 1. Inspection, trend analysis and
 single-artifact forecasting accept both versions. A session must use one version throughout.
 A sink that declines version 2 receives no callbacks for a version-2 session.
 
