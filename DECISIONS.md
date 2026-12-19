@@ -2424,6 +2424,15 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   Selection metadata excludes schema version and sample values, so a substitution with
   matching metadata can go undetected between passes. Keep `load_artifact_catalog`,
   default sinks and the standalone record parser restricted to version 1.
+- **Alternatives considered:**
+  - Keeping evaluation on version 1 would preserve the existing rejection behavior but
+    prevent users from evaluating version-2 sessions or mixed manifests.
+  - Enabling version 2 unconditionally in `load_artifact_catalog` would change the input
+    contract for all callers. A caller with a version-1-only replay sink could then
+    accept a session during catalog construction and reject it during replay.
+  - Reading `schema_v2_memory` directly would require a separate evaluation path for
+    version 2. Duplicating ADR-077's handling of unavailable and not-exposed current
+    values could yield different epoch closures for equivalent observations.
 - **Inputs:** For each container, replay passes only the strict `identity` (canonical
   Docker ID and cgroup path) and `current_memory_bytes` from the ADR-077 projection to
   the analyzer. Preserve requested interval, sample capture times and session completion
