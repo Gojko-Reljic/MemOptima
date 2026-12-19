@@ -76,7 +76,7 @@ void print_help(std::ostream &output) {
            << "  memoptima forecast evaluate <MANIFEST>\n"
            << "  memoptima trends analyze <MANIFEST>\n"
            << "  memoptima sample containers --count <COUNT> --interval <DURATION> --output "
-              "<NEW_FILE>\n\n"
+              "<NEW_FILE> [--schema-version 1|2]\n\n"
            << "Options:\n"
            << "  -h, --help       Display this help message.\n"
            << "  assess           Assess Docker container memory-boundary and OOM signals.\n"
@@ -440,21 +440,30 @@ struct SampleContainersArguments {
     sampling::SamplingCount count;
     sampling::SamplingInterval interval;
     std::filesystem::path output_path;
+    bool schema_v2{};
 };
 
 [[nodiscard]] std::expected<SampleContainersArguments, std::string>
 parse_sample_containers_arguments(CommandArguments arguments) {
-    if (arguments.size() != 7) {
+    if (arguments.size() < 7 || arguments.size() % 2 == 0) {
         return std::unexpected(
             "'sample containers' requires --count, --interval, and --output exactly once.");
     }
+    std::optional<std::string_view> schema;
     std::optional<std::string_view> count_text;
     std::optional<std::string_view> interval_text;
     std::optional<std::string_view> output_text;
     for (std::size_t index = 1; index < arguments.size(); index += 2) {
         const std::string_view option = arguments[index];
         const std::string_view value = arguments[index + 1];
-        if (option == "--count") {
+        if (option == "--schema-version") {
+            if (schema.has_value())
+                return std::unexpected(
+                    "'sample containers' received --schema-version more than once.");
+            if (value != "1" && value != "2")
+                return std::unexpected("invalid --schema-version: expected 1 or 2.");
+            schema = value;
+        } else if (option == "--count") {
             if (count_text.has_value()) {
                 return std::unexpected("'sample containers' received --count more than once.");
             }
@@ -490,6 +499,24 @@ parse_sample_containers_arguments(CommandArguments arguments) {
         .count = *count,
         .interval = *interval,
         .output_path = std::filesystem::path{*output_text},
+        .schema_v2 = schema == "2",
+    };
+}
+
+template <typename Dependencies>
+Dependencies sampling_dependencies(const auto &environment, auto scan) {
+    return Dependencies{
+        .preflight = [&environment] -> std::expected<void, std::string> {
+            if (!environment.has_value())
+                return std::unexpected(environment.error().detail);
+            return {};
+        },
+        .scan_containers = [&environment, scan] { return scan(environment.value()); },
+        .current_utc_time = [] { return std::chrono::system_clock::now(); },
+        .current_steady_time = [] { return std::chrono::steady_clock::now(); },
+        .sleep_for =
+            [](std::chrono::milliseconds duration) { std::this_thread::sleep_for(duration); },
+        .stop_requested = [] { return sampling_stop_requested != 0; },
     };
 }
 
@@ -501,36 +528,26 @@ int run_sample_containers_command(CommandArguments arguments) {
         print_help(std::cerr);
         return kExitUsageError;
     }
-    std::optional<linux::CgroupV2Environment> environment;
     sampling_stop_requested = 0;
     const auto previous_signal_handler = std::signal(SIGINT, request_sampling_stop);
     if (previous_signal_handler == SIG_ERR) {
         std::cerr << "Error: unable to register the sampling interrupt handler.\n";
         return kExitRuntimeError;
     }
-    const sampling::SamplingSessionDependencies dependencies{
-        .preflight = [&environment] -> std::expected<void, std::string> {
-            const auto detected_environment = linux::detect_cgroup_v2_environment();
-            if (!detected_environment.has_value()) {
-                return std::unexpected(detected_environment.error().detail);
-            }
-            environment = *detected_environment;
-            return {};
-        },
-        .scan_containers =
-            [&environment] { return linux::scan_rootful_docker_containers(*environment); },
-        .current_utc_time = [] { return std::chrono::system_clock::now(); },
-        .current_steady_time = [] { return std::chrono::steady_clock::now(); },
-        .sleep_for =
-            [](std::chrono::milliseconds duration) { std::this_thread::sleep_for(duration); },
-        .stop_requested = [] { return sampling_stop_requested != 0; },
-    };
+    const auto environment = linux::detect_cgroup_v2_environment();
     const sampling::SamplingSessionConfiguration configuration{
         .count = parsed_arguments->count,
         .interval = parsed_arguments->interval,
         .output_path = parsed_arguments->output_path,
     };
-    const auto result = sampling::run_sampling_session(configuration, dependencies);
+    const auto result =
+        parsed_arguments->schema_v2
+            ? sampling::run_sampling_session_v2(
+                  configuration, sampling_dependencies<sampling::SamplingSessionDependenciesV2>(
+                                     environment, linux::scan_rootful_docker_containers_v2))
+            : sampling::run_sampling_session(
+                  configuration, sampling_dependencies<sampling::SamplingSessionDependencies>(
+                                     environment, linux::scan_rootful_docker_containers));
     // Restore the process-wide SIGINT behavior after the bounded session exits.
     static_cast<void>(std::signal(SIGINT, previous_signal_handler));
     if (!result.has_value()) {

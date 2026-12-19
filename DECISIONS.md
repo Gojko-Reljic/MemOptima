@@ -2257,6 +2257,31 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   warning policy, schema-v1 output and CLI behavior remain unchanged. Production schema-v2
   sampling remains a separate integration step.
 
+## ADR-079: Select the evidence version once per sampling session
+
+- **Status:** Approved
+- **Decision:** Add optional `--schema-version 1|2` to `sample containers`. Omission and
+  explicit `1` use the existing version-1 path. Only literal `2` selects version 2. Invalid,
+  missing or repeated values are usage errors (exit 2) before output creation. Keep the
+  existing success summary and exit codes. The four CLI consumers remain version-1-only.
+- **Linux interface:** Add `linux::scan_rootful_docker_containers_v2(environment)` returning
+  `std::expected<DockerContainerScanResultV2, CgroupMemoryV2PathError>`. Each retained entry
+  carries its Docker ID, absolute cgroup path and finalized `CgroupMemoryV2Collection`.
+  The result carries both ADR-078 counts and discovery warnings. Share discovery, ordering,
+  duplicate handling and retention with v1. Collect only the selected version after selection.
+- **Sampling interface:** Add `sampling::run_sampling_session_v2(configuration, dependencies)`
+  with `SamplingSessionDependenciesV2` using the v2 scan result and the same clock, preflight,
+  sleep and stop contracts. Keep existing v1 types and functions unchanged. Share scheduling,
+  output permissions, limits, terminal reservation and interruption handling. Select matching
+  start, sample and end serializers for the whole session, including failures. Reject invalid
+  paths and inconsistent collections before writing a sample. Preserve source failures as data.
+- **Reason:** The v1 snapshot cannot reconstruct missing v2 signals. Collecting twice would
+  mix observations and add work. A default switch would break current CLI readers.
+- **Compatibility:** This is a version-0.12 public API and CLI addition. The wire contracts
+  remain unchanged. Version-2 artifacts require an opted-in typed sink under ADR-077.
+- **Verification:** Test both selectors and invalid options, a fixture-backed scan through
+  typed replay, separate counts, partial reads, interruption, limits and v1 regression checks.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

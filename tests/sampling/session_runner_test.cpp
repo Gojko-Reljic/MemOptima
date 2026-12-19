@@ -108,6 +108,86 @@ class SamplingSessionRunnerTest : public testing::Test {
     return records;
 }
 
+SamplingSessionDependenciesV2 v2_dependencies() {
+    return {.preflight = [] { return std::expected<void, std::string>{}; },
+            .scan_containers = [] { return linux::DockerContainerScanResultV2{}; },
+            .current_utc_time = [] { return std::chrono::system_clock::time_point{}; },
+            .current_steady_time = [] { return std::chrono::steady_clock::time_point{}; },
+            .sleep_for = [](std::chrono::milliseconds) {},
+            .stop_requested = [] { return false; }};
+}
+
+TEST_F(SamplingSessionRunnerTest, V2InterruptBeforeCollectionUsesOnlyV2Boundaries) {
+    auto dependencies = v2_dependencies();
+    dependencies.stop_requested = [] { return true; };
+    dependencies.scan_containers = [] {
+        ADD_FAILURE() << "Interrupted session must not collect";
+        return linux::DockerContainerScanResultV2{};
+    };
+    const auto result = run_sampling_session_v2(
+        configuration(output_path(), 1, std::chrono::milliseconds{100}), dependencies);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, SamplingSessionOutcome::interrupted);
+    const auto records = read_records(output_path());
+    ASSERT_EQ(records.size(), 2U);
+    EXPECT_EQ(records.front().at("schema_version"), 2);
+    EXPECT_EQ(records.back().at("schema_version"), 2);
+    EXPECT_EQ(records.back().at("outcome"), "interrupted");
+    EXPECT_EQ(records.back().at("completed_sample_count"), 0);
+}
+
+TEST_F(SamplingSessionRunnerTest, V2RejectsInvalidScanPathBeforeSample) {
+    auto dependencies = v2_dependencies();
+    dependencies.scan_containers = [] {
+        return std::unexpected(linux::CgroupMemoryV2PathError::invalid_relative_path);
+    };
+    const auto result = run_sampling_session_v2(
+        configuration(output_path(), 1, std::chrono::milliseconds{100}), dependencies);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, SamplingSessionRunErrorCode::serialization_failed);
+    EXPECT_EQ(read_records(output_path()).size(), 1U);
+}
+
+TEST_F(SamplingSessionRunnerTest, V2RejectsContradictoryCollectionBeforeSample) {
+    auto dependencies = v2_dependencies();
+    dependencies.scan_containers = [] {
+        linux::DockerContainerScanResultV2 scan;
+        linux::CgroupMemoryV2Collection memory{};
+        memory.sources.at(0) = linux::CgroupMemoryV2SourceNotExposed{};
+        memory.metrics.at(0) = std::uint64_t{42};
+        scan.containers.push_back(
+            {DockerContainerId::parse(std::string(64, 'a')).value(), "/docker/test", memory});
+        return scan;
+    };
+    const auto result = run_sampling_session_v2(
+        configuration(output_path(), 1, std::chrono::milliseconds{100}), dependencies);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, SamplingSessionRunErrorCode::serialization_failed);
+    EXPECT_EQ(read_records(output_path()).size(), 1U);
+}
+
+TEST_F(SamplingSessionRunnerTest, V2ReservesFailedTerminalRecordForOversizedSample) {
+    auto dependencies = v2_dependencies();
+    dependencies.scan_containers = [] {
+        linux::DockerContainerScanResultV2 scan;
+        scan.containers.push_back(
+            {DockerContainerId::parse(std::string(64, 'a')).value(),
+             std::string(static_cast<std::size_t>(kSamplingRecordMaximumBytes) + 1U, 'x'),
+             {}});
+        return scan;
+    };
+    const auto result = run_sampling_session_v2(
+        configuration(output_path(), 1, std::chrono::milliseconds{100}), dependencies);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(result->outcome, SamplingSessionOutcome::failed);
+    const auto records = read_records(output_path());
+    ASSERT_EQ(records.size(), 2U);
+    EXPECT_EQ(records.back().at("schema_version"), 2);
+    EXPECT_EQ(records.back().at("record_type"), "session_end");
+    EXPECT_EQ(records.back().at("completed_sample_count"), 0);
+    EXPECT_EQ(records.back().at("failure").at("code"), "output_size_limit_reached");
+}
+
 TEST_F(SamplingSessionRunnerTest, SchemaOneWritesOnlyTheCombinedScanCount) {
     const SamplingSessionDependencies dependencies{
         .preflight = [] { return std::expected<void, std::string>{}; },

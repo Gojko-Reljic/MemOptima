@@ -199,7 +199,22 @@ Use `sample containers` to retain a bounded local record of repeated Docker cgro
 ./build/debug/src/memoptima sample containers --count 12 --interval 5s --output evidence.jsonl
 ```
 
-All three options are required. `--count` accepts `1` through `3600`. `--interval` accepts a
+Use the default version 1 for `inspect evidence`, `forecast evidence`, `trends analyze` and
+`forecast evaluate`. These commands reject version 2. Passing `--schema-version 1` explicitly
+has the same effect as omitting it.
+
+For a C++ reader that accepts version 2, request extended memory metrics and source diagnostics
+with the optional `--schema-version 2` flag.
+
+```bash
+./build/debug/src/memoptima sample containers --count 12 --interval 5s --output evidence-v2.jsonl --schema-version 2
+```
+
+The version applies to the entire session. Only the literal values `1` and `2` are accepted.
+An invalid, missing or repeated version argument exits with code 2 before creating a file.
+See the [reader migration guide](evidence-artifact-format.md#migrating-a-version-1-reader).
+
+The three required options are `--count`, `--interval` and `--output`. `--count` accepts `1` through `3600`. `--interval` accepts a
 canonical duration from `100ms` through `60m`, using `ms`, `s`, or `m`. `--output` must name a new
 path: MemOptima never overwrites or appends to an existing artifact.
 
@@ -231,10 +246,16 @@ jq -c '.record_type' evidence.jsonl
 jq -c 'select(.record_type == "sample") | {sample_sequence, captured_at_utc, containers: (.containers | length)}' evidence.jsonl
 ```
 
-The artifact retains raw metrics and assessments together. 64-bit bytes, counters, PSI totals, and
-durations are decimal strings; PSI averages are numbers. `"max"` means an unlimited cgroup limit.
-`null` means a metric was unavailable, with its reason in `unavailable_metrics`. An empty
-`containers` list is a successful collection with no supported rootful Docker cgroup.
+Both versions store 64-bit byte values, counters, PSI totals and durations as decimal strings.
+`"max"` means an unlimited cgroup limit. An empty `containers` list means the scan retained no
+containers. Check discovery warnings before drawing conclusions about the host.
+
+Version 1 retains raw metrics and assessments together. PSI averages are numbers. A null metric
+has its reason in `unavailable_metrics`.
+
+Version 2 omits assessments and stores PSI averages as decimal strings in hundredths of one
+percent. Each null signal is explained by its name in `not_exposed_metrics` or its source in
+`unavailable_sources`. A missing value does not imply zero usage.
 
 See [Evidence Artifact Format](evidence-artifact-format.md) for the complete versioned schema.
 

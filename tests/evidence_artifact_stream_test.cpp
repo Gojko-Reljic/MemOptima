@@ -1,7 +1,9 @@
+#include "linux/cgroup_v2/docker_container_scanner_impl.hpp"
 #include <memoptima/evidence/evidence_artifact_stream.hpp>
 #include <memoptima/sampling/evidence_models.hpp>
 #include <memoptima/sampling/jsonl_serializer.hpp>
 #include <memoptima/sampling/sampling_configuration.hpp>
+#include <memoptima/sampling/session_runner.hpp>
 
 #include "evidence_artifact_reader.hpp"
 #include "sampling/schema_v2_serializer.hpp"
@@ -196,6 +198,56 @@ std::vector<std::string> v2_records() {
             sampling::detail::serialize_schema_v2_session_end(
                 sampling::SamplingSessionOutcome::completed, 1, {}, std::nullopt)
                 .value()};
+}
+
+TEST_F(EvidenceArtifactStreamTest, ReplaysProductionV2SamplingWithPartialCgroupData) {
+    const auto root = directory_ / "cgroups";
+    const auto path = root / "docker" / std::string(64, 'a');
+    ASSERT_TRUE(std::filesystem::create_directories(path));
+    ASSERT_TRUE(std::filesystem::create_directory(root / "docker" / "invalid"));
+    std::ofstream{path / "memory.current"} << "1234\n";
+    std::ofstream{path / "memory.max"} << "max\n";
+    std::ofstream{path / "memory.events.local"} << "oom 7\n";
+    std::ofstream{path / "memory.stat"} << "anon broken\n";
+    const auto artifact_path = directory_ / "v2-session.jsonl";
+    const sampling::SamplingSessionConfiguration configuration{
+        sampling::SamplingCount::create(1).value(),
+        sampling::SamplingInterval::create(std::chrono::seconds{1}).value(), artifact_path};
+    const sampling::SamplingSessionDependenciesV2 dependencies{
+        .preflight = [] { return std::expected<void, std::string>{}; },
+        .scan_containers =
+            [&] { return linux::detail::scan_rootful_docker_containers_v2_from_root(root); },
+        .current_utc_time = [] { return std::chrono::system_clock::time_point{}; },
+        .current_steady_time = [] { return std::chrono::steady_clock::time_point{}; },
+        .sleep_for = [](std::chrono::milliseconds) {},
+        .stop_requested = [] { return false; }};
+    const auto result = sampling::run_sampling_session_v2(configuration, dependencies);
+    ASSERT_TRUE(result.has_value()) << result.error().detail;
+    EXPECT_EQ(result->outcome, sampling::SamplingSessionOutcome::completed);
+    CapturingSink sink;
+    sink.allow_v2 = true;
+    const auto replay = traverse_artifact(artifact_path, sink);
+    ASSERT_TRUE(replay.has_value()) << replay.error().detail;
+    EXPECT_FALSE(replay->incomplete);
+    ASSERT_EQ(sink.samples.size(), 1U);
+    const auto &sample = sink.samples.front();
+    EXPECT_EQ(sample.invalid_container_id_entry_count, 1U);
+    EXPECT_EQ(sample.container_limit_omitted_entry_count, 0U);
+    EXPECT_EQ(sample.discovery_warning_count, 1U);
+    ASSERT_EQ(sample.containers.size(), 1U);
+    const auto &container = sample.containers.front();
+    EXPECT_EQ(container.identity.cgroup_path, path.string());
+    EXPECT_EQ(container.current_memory_bytes, 1234U);
+    EXPECT_EQ(container.maximum_memory.kind, ArtifactMemoryLimitKind::unlimited);
+    ASSERT_TRUE(container.schema_v2_memory.has_value());
+    const auto &signals = container.schema_v2_memory->signals;
+    EXPECT_EQ(std::get<std::uint64_t>(std::get<ArtifactSchemaV2MemoryValue>(
+                  signals.at(static_cast<std::size_t>(Metric::events_local_oom)))),
+              7U);
+    EXPECT_TRUE(std::holds_alternative<ArtifactMemoryMetricUnavailable>(
+        signals.at(static_cast<std::size_t>(Metric::stat_anonymous_bytes))));
+    EXPECT_TRUE(std::holds_alternative<ArtifactMemoryMetricNotExposed>(
+        signals.at(static_cast<std::size_t>(Metric::min_bytes))));
 }
 
 TEST_F(EvidenceArtifactStreamTest, GoldenV2PreservesEverySignalAndSampleEncoding) {

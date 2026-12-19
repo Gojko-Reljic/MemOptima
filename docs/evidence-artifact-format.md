@@ -4,7 +4,8 @@ MemOptima writes one local JSON Lines (`.jsonl`) evidence artifact for one expli
 JSON Lines means that every physical line is one complete JSON object. Earlier complete lines remain
 readable if a later interruption prevents a final line.
 
-Every record has `record_type` and `schema_version`. The production sampler writes version `1`.
+Every record has `record_type` and `schema_version`. The sampler defaults to version `1`.
+Passing `--schema-version 2` selects version 2 for all records, including the terminal record.
 Record keys have a stable writer order, but consumers must select fields by key name.
 
 ### Version 2 in the C++ typed stream
@@ -43,7 +44,7 @@ second sample, `memory.psi.some` remains available while `memory.psi.full` is no
 The failed `memory.events.local` read leaves all six local counters unavailable. The hierarchical
 counters still have values. Both samples have two invalid entries and three omitted entries.
 
-The remaining sections describe the production version-1 format.
+The remaining sections describe the default version-1 format.
 
 ## Validation and input integrity
 

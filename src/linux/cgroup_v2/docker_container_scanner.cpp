@@ -197,13 +197,15 @@ void scan_location(const std::filesystem::path &cgroup_root, const DockerCgroupL
     }
 }
 
-} // namespace
-
-DockerContainerScanResult
-scan_rootful_docker_containers_from_root(const std::filesystem::path &cgroup_root) {
-    std::map<std::string, DiscoveredContainer> discovered;
+struct Discovery {
+    std::map<std::string, DiscoveredContainer> containers;
     SkippedEntries skipped;
     std::vector<DockerContainerScanWarning> warnings;
+};
+
+Discovery discover(const std::filesystem::path &cgroup_root) {
+    Discovery result;
+    auto &[discovered, skipped, warnings] = result;
     bool found_layout{};
 
     for (const DockerCgroupLocation &location : kDockerCgroupLocations) {
@@ -217,6 +219,34 @@ scan_rootful_docker_containers_from_root(const std::filesystem::path &cgroup_roo
                                     "No standard rootful Docker cgroup v2 layout was found."));
     }
 
+    return result;
+}
+
+} // namespace
+
+std::expected<DockerContainerScanResultV2, CgroupMemoryV2PathError>
+scan_rootful_docker_containers_v2_from_root(const std::filesystem::path &cgroup_root) {
+    auto [discovered, skipped, warnings] = discover(cgroup_root);
+    DockerContainerScanResultV2 result{.containers = {},
+                                       .invalid_container_id_entry_count = skipped.invalid_ids,
+                                       .container_limit_omitted_entry_count =
+                                           skipped.omitted_at_limit,
+                                       .warnings = std::move(warnings)};
+    result.containers.reserve(discovered.size());
+    for (const auto &entry : discovered) {
+        const auto &container = entry.second;
+        auto memory = collect_cgroup_memory_v2(cgroup_root, container.relative_cgroup_path);
+        if (!memory.has_value())
+            return std::unexpected(memory.error());
+        result.containers.push_back(
+            {container.container_id, cgroup_root / container.relative_cgroup_path, *memory});
+    }
+    return result;
+}
+
+DockerContainerScanResult
+scan_rootful_docker_containers_from_root(const std::filesystem::path &cgroup_root) {
+    auto [discovered, skipped, warnings] = discover(cgroup_root);
     std::vector<DockerContainerMemorySnapshot> containers;
     containers.reserve(discovered.size());
     for (const auto &entry : discovered) {
@@ -240,6 +270,11 @@ scan_rootful_docker_containers_from_root(const std::filesystem::path &cgroup_roo
 } // namespace memoptima::linux::detail
 
 namespace memoptima::linux {
+
+std::expected<DockerContainerScanResultV2, CgroupMemoryV2PathError>
+scan_rootful_docker_containers_v2(const CgroupV2Environment &environment) {
+    return detail::scan_rootful_docker_containers_v2_from_root(environment.cgroup_root());
+}
 
 DockerContainerScanResult scan_rootful_docker_containers(const CgroupV2Environment &environment) {
     return detail::scan_rootful_docker_containers_from_root(environment.cgroup_root());
