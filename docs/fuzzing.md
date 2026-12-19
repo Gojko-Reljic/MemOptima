@@ -48,10 +48,16 @@ The corpus is also executed by ordinary CTest through `memoptima_strict_json_cor
 minimized input discovered by libFuzzer must be added to `tests/fuzz/corpus/strict_json/` so it
 becomes a permanent regression test.
 
-The evidence-record target applies the same process to `parse_evidence_record`, including its
-strict JSON validation and schema validation:
+The evidence-record target feeds each input to the public version-1 parser and the internal
+validator with version 2 enabled. Both must agree on valid version-1 records. Only the opted-in
+validator may accept version 2. Each accepted version-2 sample must decode one memory model per
+container and retain that count after canonical serialization and revalidation. The seeds include
+a local event counter that contradicts a source failure, alongside the valid mixed-state sample.
+
+Create a separate writable corpus and run the target.
 
 ```bash
+mkdir -p build/fuzz/corpus
 ./build/fuzz/tests/fuzz/memoptima_evidence_record_fuzz \
   -max_total_time=60 \
   -max_len=65536 \

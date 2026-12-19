@@ -20,6 +20,29 @@ value, a metric that the kernel does not expose, or an unavailable source. Index
 sum populates `skipped_container_count`. See ADR-071, ADR-074 and ADR-077 in
 [DECISIONS.md](../DECISIONS.md) for wire rules and compatibility requirements.
 
+### Migrating a version-1 reader
+
+Keep historical artifacts in their original version. Changing the version number cannot recover
+local event counts, source diagnostics or the two scan counts from a version-1 sample.
+
+1. List the signals required by the consumer before opting in. Use the existing projection for
+   shared fields. On version 1, the optional version-2 memory and count fields are empty. Treat
+   missing information as unknown and skip analyses that require it.
+2. On version 2, read the typed signals and check their alternatives before doing arithmetic.
+   A finite limit carries bytes and an unlimited limit has no numeric ceiling. PSI averages
+   use hundredths of one percent. Divide by 100 for display. PSI totals remain microseconds.
+3. Keep hierarchical `events` separate from `events_local`. A source failure explains every
+   null from that source. An unexposed metric explains only its own null. Neither represents
+   a measured zero. Version 2 omits the version-1 container `assessment` object.
+4. Use either the two scan-entry counts or their compatibility sum. Adding all three would
+   double-count skipped entries. Commit results only after traversal succeeds and check
+   `incomplete` before assuming the session ended normally.
+
+The [reference session](../tests/fixtures/schema_v2.jsonl) exercises all 37 signals. In the
+second sample, `memory.psi.some` remains available while `memory.psi.full` is not exposed.
+The failed `memory.events.local` read leaves all six local counters unavailable. The hierarchical
+counters still have values. Both samples have two invalid entries and three omitted entries.
+
 The remaining sections describe the production version-1 format.
 
 ## Validation and input integrity

@@ -29,10 +29,12 @@ add_executable(memoptima_evidence_record_corpus_tests
     evidence_record_corpus_runner.cpp
     evidence_record_invariants.cpp
 )
+target_include_directories(memoptima_evidence_record_corpus_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(memoptima_evidence_record_corpus_tests
     PRIVATE
         memoptima_build_options
         memoptima_core
+        nlohmann_json::nlohmann_json
 )
 set_target_properties(memoptima_evidence_record_corpus_tests PROPERTIES
     CXX_EXTENSIONS OFF

@@ -1,0 +1,1 @@
+{"record_type":"session_start","schema_version":2,"application_version":"0.12.0","started_at_utc":"2026-01-01T00:00:00.000Z","requested_sample_count":2,"requested_interval_ms":"1000","output_max_bytes":"536870912","output_permissions_octal":"0600","flush_after_each_record":true,"host_identifiers_included":false}
