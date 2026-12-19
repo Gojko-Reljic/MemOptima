@@ -12,8 +12,9 @@ Record keys have a stable writer order, but consumers must select fields by key 
 
 Both traversal functions accept version 2 when the sink overrides
 `ArtifactSink::accepts_schema_v2()` to return `true`. The default sink, the standalone record
-parser, forecasts, trends and evaluation still accept only version 1. The inspector accepts
-both versions. A session must use one version throughout. A sink that declines version 2 receives no callbacks for a version-2 session.
+parser, trend analysis and forecast evaluation still accept only version 1. Inspection and
+single-artifact forecasting accept both versions. A session must use one version throughout.
+A sink that declines version 2 receives no callbacks for a version-2 session.
 
 For version 2, `ArtifactContainerObservation::schema_v2_memory` retains each signal as an observed
 value, a metric that the kernel does not expose, or an unavailable source. Index the signals by
@@ -156,9 +157,13 @@ diagnose a leak, certify workload health, recommend a change, or apply an action
 
 ## Forecast consumers
 
-`memoptima forecast evidence <FILE>` uses the existing schema-1 fields and does not modify the
-artifact. A forecast consumer requires at least three observations over ten seconds of actual UTC
-capture time, one continuously observed container, strictly increasing timestamps, available
+`memoptima forecast evidence <FILE>` accepts either version through the typed adapter. It reads
+only the canonical Docker ID, current memory and maximum memory from each container. The
+adapter owns the projection for both versions. Optional signals must still be valid, even
+when they do not influence the estimate.
+
+A forecast requires at least three observations spanning ten seconds of actual UTC capture
+time, one continuously observed container, strictly increasing timestamps, available
 `memory.current`, and a stable finite `memory.max`. A literal `"max"` is a normal unlimited limit
 and makes the memory-limit forecast not applicable. Missing or inconsistent metrics produce an
 explicit unavailable reason rather than a best-effort estimate.

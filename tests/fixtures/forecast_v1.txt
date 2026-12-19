@@ -1,0 +1,10 @@
+Evidence forecast
+
+Path: tests/fixtures/forecast_v1.jsonl
+Samples: 3
+Artifact: Closed
+
+CONTAINER ID                                                      SAMPLES   GROWTH                STATUS / ESTIMATE
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  3         20.000000 B/s         Available; estimate: 5s to memory.max
+
+Forecast estimates a memory.max crossing, not an OOM event or memory leak.

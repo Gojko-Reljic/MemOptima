@@ -25,7 +25,6 @@ function(check_rejection prefix)
     endif()
 endfunction()
 
-check_rejection("forecast evidence artifact" forecast evidence "${artifact}")
 check_rejection("analyze trend manifest" trends analyze "${manifest}")
 check_rejection("evaluate forecast manifest" forecast evaluate "${manifest}")
 file(REMOVE_RECURSE "${directory}")

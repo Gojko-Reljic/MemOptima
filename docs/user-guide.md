@@ -199,11 +199,10 @@ Use `sample containers` to retain a bounded local record of repeated Docker cgro
 ./build/debug/src/memoptima sample containers --count 12 --interval 5s --output evidence.jsonl
 ```
 
-Use the default version 1 for `forecast evidence`, `trends analyze` and
-`forecast evaluate`. These commands reject version 2. Passing `--schema-version 1` explicitly
-has the same effect as omitting it.
+Use the default version 1 for `trends analyze` and `forecast evaluate`. These commands reject
+version 2. Passing `--schema-version 1` explicitly has the same effect as omitting it.
 
-For inspection or an opted-in C++ reader, request extended memory metrics and source diagnostics
+For inspection, single-artifact forecasting or an opted-in C++ reader, request extended metrics
 with the optional `--schema-version 2` flag.
 
 ```bash
@@ -292,7 +291,14 @@ the hierarchical high, max, oom and oom_kill counters. Missing local counters do
 ./build/debug/src/memoptima forecast evidence evidence.jsonl
 ```
 
-Forecasting reads the same explicit local artifact and validates it before analysis. A container
+Single-artifact forecasting accepts either version and validates the whole session. It groups
+observations by lowercase Docker ID, even across cgroup paths. Within one sample, matching
+current and maximum values for the same ID count once. Conflicting values reject the entire
+artifact without a partial forecast.
+
+The model uses `memory.current`, including file cache that the kernel may reclaim. It does
+not subtract inactive file pages or estimate a working set. Unavailable PSI, swap or local
+events do not prevent an estimate when the required observations are available. A container
 needs at least three observations across ten seconds, continuous presence in every sample, strictly
 increasing capture times, and a stable finite `memory.max`. The estimate is time to that cgroup
 limit based on the latest observed memory and a linear growth trend. It is not an OOM prediction,
