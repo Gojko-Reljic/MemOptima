@@ -25,6 +25,11 @@ struct DockerCgroupLocation {
     DockerCgroupLayout layout;
 };
 
+struct SkippedEntries {
+    std::size_t invalid_ids{};
+    std::size_t omitted_at_limit{};
+};
+
 struct DiscoveredContainer {
     DockerContainerId container_id;
     std::filesystem::path relative_cgroup_path;
@@ -79,13 +84,12 @@ void append_warning(std::vector<DockerContainerScanWarning> &warnings,
 void add_candidate(const std::filesystem::path &cgroup_root,
                    const std::filesystem::path &relative_cgroup_path, DockerCgroupLayout layout,
                    std::string_view container_id_text,
-                   std::map<std::string, DiscoveredContainer> &containers,
-                   std::size_t &skipped_container_count,
+                   std::map<std::string, DiscoveredContainer> &containers, SkippedEntries &skipped,
                    std::vector<DockerContainerScanWarning> &warnings) {
     const std::filesystem::path absolute_cgroup_path = cgroup_root / relative_cgroup_path;
     auto container_id = DockerContainerId::parse(container_id_text);
     if (!container_id.has_value()) {
-        ++skipped_container_count;
+        ++skipped.invalid_ids;
         append_warning(
             warnings,
             make_warning(DockerContainerScanWarningCode::invalid_container_identifier,
@@ -103,7 +107,8 @@ void add_candidate(const std::filesystem::path &cgroup_root,
             return;
         }
 
-        ++skipped_container_count;
+        // Either this entry or the largest retained entry will be omitted.
+        ++skipped.omitted_at_limit;
         const auto largest = std::prev(containers.end());
         if (container_id->value() < largest->first) {
             containers.erase(largest);
@@ -126,8 +131,7 @@ void add_candidate(const std::filesystem::path &cgroup_root,
 }
 
 void scan_location(const std::filesystem::path &cgroup_root, const DockerCgroupLocation &location,
-                   std::map<std::string, DiscoveredContainer> &containers,
-                   std::size_t &skipped_container_count,
+                   std::map<std::string, DiscoveredContainer> &containers, SkippedEntries &skipped,
                    std::vector<DockerContainerScanWarning> &warnings, bool &found_layout) {
     const std::filesystem::path relative_parent_path{location.relative_parent_path};
     const std::filesystem::path absolute_parent_path = cgroup_root / relative_parent_path;
@@ -173,12 +177,11 @@ void scan_location(const std::filesystem::path &cgroup_root, const DockerCgroupL
             if (location.layout == DockerCgroupLayout::systemd) {
                 if (is_systemd_container_directory(name)) {
                     add_candidate(cgroup_root, relative_parent_path / name, location.layout,
-                                  systemd_container_id_text(name), containers,
-                                  skipped_container_count, warnings);
+                                  systemd_container_id_text(name), containers, skipped, warnings);
                 }
             } else {
                 add_candidate(cgroup_root, relative_parent_path / name, location.layout, name,
-                              containers, skipped_container_count, warnings);
+                              containers, skipped, warnings);
             }
         }
 
@@ -199,13 +202,12 @@ void scan_location(const std::filesystem::path &cgroup_root, const DockerCgroupL
 DockerContainerScanResult
 scan_rootful_docker_containers_from_root(const std::filesystem::path &cgroup_root) {
     std::map<std::string, DiscoveredContainer> discovered;
-    std::size_t skipped_container_count{};
+    SkippedEntries skipped;
     std::vector<DockerContainerScanWarning> warnings;
     bool found_layout{};
 
     for (const DockerCgroupLocation &location : kDockerCgroupLocations) {
-        scan_location(cgroup_root, location, discovered, skipped_container_count, warnings,
-                      found_layout);
+        scan_location(cgroup_root, location, discovered, skipped, warnings, found_layout);
     }
 
     if (!found_layout) {
@@ -228,8 +230,10 @@ scan_rootful_docker_containers_from_root(const std::filesystem::path &cgroup_roo
     }
     return {
         .containers = std::move(containers),
-        .skipped_container_count = skipped_container_count,
+        .skipped_container_count = skipped.invalid_ids + skipped.omitted_at_limit,
         .warnings = std::move(warnings),
+        .invalid_container_id_entry_count = skipped.invalid_ids,
+        .container_limit_omitted_entry_count = skipped.omitted_at_limit,
     };
 }
 

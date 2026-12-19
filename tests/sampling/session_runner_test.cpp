@@ -108,6 +108,34 @@ class SamplingSessionRunnerTest : public testing::Test {
     return records;
 }
 
+TEST_F(SamplingSessionRunnerTest, SchemaOneWritesOnlyTheCombinedScanCount) {
+    const SamplingSessionDependencies dependencies{
+        .preflight = [] { return std::expected<void, std::string>{}; },
+        .scan_containers =
+            [] {
+                return DockerContainerScanResult{.containers = {},
+                                                 .skipped_container_count = 5U,
+                                                 .warnings = {},
+                                                 .invalid_container_id_entry_count = 2U,
+                                                 .container_limit_omitted_entry_count = 3U};
+            },
+        .current_utc_time = [] { return std::chrono::system_clock::time_point{}; },
+        .current_steady_time = [] { return std::chrono::steady_clock::time_point{}; },
+        .sleep_for = [](std::chrono::milliseconds) {},
+        .stop_requested = [] { return false; },
+    };
+    const auto result = run_sampling_session(
+        configuration(output_path(), 1, std::chrono::milliseconds{100}), dependencies);
+    ASSERT_TRUE(result.has_value());
+    const auto records = read_records(output_path());
+    ASSERT_EQ(records.size(), 3U);
+    const auto &sample = records.at(1);
+    EXPECT_EQ(sample.at("schema_version"), 1);
+    EXPECT_EQ(sample.at("skipped_container_count"), "5");
+    EXPECT_FALSE(sample.contains("invalid_container_id_entry_count"));
+    EXPECT_FALSE(sample.contains("container_limit_omitted_entry_count"));
+}
+
 TEST_F(SamplingSessionRunnerTest, WritesImmediateFixedRateSamplesAndACompletedTerminalRecord) {
     auto steady_now = std::chrono::steady_clock::time_point{};
     const auto epoch = std::chrono::system_clock::time_point{};

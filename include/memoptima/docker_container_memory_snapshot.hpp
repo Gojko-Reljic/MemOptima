@@ -62,6 +62,10 @@ struct DockerContainerScanResult {
     std::vector<DockerContainerMemorySnapshot> containers;
     std::size_t skipped_container_count;
     std::vector<DockerContainerScanWarning> warnings;
+    // Scanner results count entries, including evictions at capacity. Their sum is
+    // skipped_container_count. Duplicates of retained IDs contribute to neither count.
+    std::size_t invalid_container_id_entry_count{};
+    std::size_t container_limit_omitted_entry_count{};
 };
 
 } // namespace memoptima
