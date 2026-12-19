@@ -83,6 +83,11 @@ add_executable(memoptima_core_tests
     unicode_terminal_policy_test.cpp
 )
 
+configure_file(fixtures/schema_v2.jsonl schema_v2.jsonl COPYONLY)
+target_compile_definitions(memoptima_core_tests PRIVATE
+    MEMOPTIMA_V2_FIXTURE="${CMAKE_CURRENT_BINARY_DIR}/schema_v2.jsonl"
+)
+
 add_dependencies(memoptima_core_tests memoptima_unicode_terminal_policy_data)
 
 add_executable(memoptima_evidence_record_resource_benchmark

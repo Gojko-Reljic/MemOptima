@@ -198,6 +198,85 @@ std::vector<std::string> v2_records() {
                 .value()};
 }
 
+TEST_F(EvidenceArtifactStreamTest, GoldenV2PreservesEverySignalAndSampleEncoding) {
+    const std::filesystem::path path{MEMOPTIMA_V2_FIXTURE};
+    CapturingSink sink;
+    sink.allow_v2 = true;
+    const auto result = traverse_artifact(path, sink);
+    ASSERT_TRUE(result.has_value()) << result.error().detail;
+    EXPECT_FALSE(result->incomplete);
+    ASSERT_EQ(sink.samples.size(), 2U);
+    std::ifstream input{path};
+    std::string line;
+    ASSERT_TRUE(std::getline(input, line));
+    for (const auto &sample : sink.samples) {
+        ASSERT_TRUE(std::getline(input, line));
+        ASSERT_EQ(sample.containers.size(), 1U);
+        const auto &container = sample.containers.front();
+        ASSERT_TRUE(container.schema_v2_memory.has_value());
+        const auto &memory = *container.schema_v2_memory;
+        ASSERT_EQ(memory.signals.size(), 37U);
+        for (std::size_t i = 0; i < memory.signals.size(); ++i) {
+            SCOPED_TRACE(i);
+            const auto metric = static_cast<Metric>(i);
+            const auto &signal = memory.signals[i];
+            if (sample.sequence == 2 && metric == Metric::psi_full) {
+                EXPECT_EQ(std::get<ArtifactMemoryMetricNotExposed>(signal).metric, metric);
+                continue;
+            }
+            if (sample.sequence == 2 && metric >= Metric::events_local_low &&
+                metric <= Metric::events_local_oom_group_kill) {
+                EXPECT_EQ(std::get<ArtifactMemoryMetricUnavailable>(signal).source,
+                          artifact::ArtifactMemorySource::memory_events_local);
+                continue;
+            }
+            const auto &value = std::get<ArtifactSchemaV2MemoryValue>(signal);
+            if (metric == Metric::psi_some || metric == Metric::psi_full) {
+                const auto &psi = std::get<ArtifactPsiMeasurement>(value);
+                EXPECT_EQ(psi.total_microseconds, metric == Metric::psi_some ? 39U : 43U);
+            } else if (artifact::artifact_memory_metric_accepts_unlimited(metric)) {
+                const auto &limit = std::get<artifact::ArtifactFiniteOrUnlimitedMemoryLimit>(value);
+                using Kind = artifact::ArtifactFiniteOrUnlimitedMemoryLimitKind;
+                EXPECT_EQ(limit.kind,
+                          metric == Metric::high_bytes ? Kind::unlimited : Kind::finite);
+                if (metric != Metric::high_bytes) {
+                    EXPECT_EQ(limit.bytes, i + 1U);
+                }
+            } else {
+                EXPECT_EQ(std::get<std::uint64_t>(value), i + 1U);
+            }
+        }
+        ASSERT_TRUE(sample.invalid_container_id_entry_count.has_value());
+        ASSERT_TRUE(sample.container_limit_omitted_entry_count.has_value());
+        const sampling::detail::SchemaV2SampleRecord record{
+            .sequence = sampling::SamplingCount::create(sample.sequence).value(),
+            .planned_offset = sample.captured_at - sink.starts.at(0).started_at,
+            .captured_at = sample.captured_at,
+            .schedule_delay = {},
+            .containers = {{.container_id =
+                                DockerContainerId::parse(container.identity.container_id).value(),
+                            .cgroup_path = container.identity.cgroup_path,
+                            .memory = {memory.signals, memory.not_exposed_metrics,
+                                       memory.unavailable_sources}}},
+            .invalid_container_id_entry_count = sample.invalid_container_id_entry_count.value(),
+            .container_limit_omitted_entry_count =
+                sample.container_limit_omitted_entry_count.value(),
+            .discovery_warnings = {}};
+        EXPECT_EQ(sampling::detail::serialize_schema_v2_sample(record).value(), line);
+    }
+}
+
+TEST_F(EvidenceArtifactStreamTest, OptedInReaderKeepsVersionOneProjection) {
+    CapturingSink sink;
+    sink.allow_v2 = true;
+    ASSERT_TRUE(traverse_artifact(write_artifact(), sink).has_value());
+    const auto &sample = sink.samples.at(0);
+    EXPECT_FALSE(sample.invalid_container_id_entry_count.has_value());
+    EXPECT_FALSE(sample.container_limit_omitted_entry_count.has_value());
+    EXPECT_FALSE(sample.containers.at(0).schema_v2_memory.has_value());
+    EXPECT_EQ(sample.containers.at(0).current_memory_bytes, 100U);
+}
+
 TEST_F(EvidenceArtifactStreamTest, SchemaV2RequiresOptInBeforeAnyCallback) {
     const auto records = v2_records();
     const auto path = write_records("v2.jsonl", records);
@@ -274,6 +353,16 @@ TEST_F(EvidenceArtifactStreamTest, SchemaV2RejectsInvalidSignalsBeforeSampleDeli
     reject([](Json &, Json &m) { m["psi"]["some"]["avg10_centipercent"] = "10001"; });
     reject([](Json &, Json &m) { m["psi"]["some"].erase("total_microseconds"); });
     reject([](Json &, Json &m) { m["swap"]["events"]["fail"] = "1"; });
+    reject([](Json &, Json &m) { m["psi"]["some"]["avg60_centipercent"] = 100; });
+    reject(
+        [](Json &, Json &m) { m["psi"]["some"]["total_microseconds"] = "18446744073709551616"; });
+    reject([](Json &, Json &m) { m["unavailable_sources"][0]["code"] = "unknown"; });
+    reject([](Json &, Json &m) { m["unavailable_sources"][0]["source"] = "memory.unknown"; });
+    reject([](Json &, Json &m) {
+        const auto duplicate = m["unavailable_sources"][0];
+        m["unavailable_sources"].push_back(duplicate);
+    });
+    reject([](Json &, Json &m) { m["psi"]["full"] = m["psi"]["some"]; });
     reject([](Json &, Json &m) { m["unavailable_sources"][0]["detail"] = "wrong"; });
     reject([](Json &, Json &m) {
         m["not_exposed_metrics"] = {"memory.swap.events.fail", "memory.psi.full"};
