@@ -83,6 +83,11 @@ add_executable(memoptima_core_tests
     unicode_terminal_policy_test.cpp
 )
 
+set_source_files_properties(forecast_evaluation/forecast_evaluation_service_test.cpp PROPERTIES
+    COMPILE_DEFINITIONS "MEMOPTIMA_EVALUATION_FIXTURES=\"${CMAKE_CURRENT_BINARY_DIR}\""
+)
+include(evaluation_fixtures.cmake)
+
 set_source_files_properties(forecast/evidence_forecast_test.cpp trends/trend_analysis_service_test.cpp PROPERTIES
     COMPILE_DEFINITIONS "MEMOPTIMA_FORECAST_FIXTURES=\"${CMAKE_CURRENT_SOURCE_DIR}/fixtures\""
 )
@@ -277,10 +282,10 @@ add_test(
 )
 
 add_test(
-    NAME MemOptimaCli.SchemaV2Rejection
+    NAME MemOptimaCli.ForecastEvaluationVersions
     COMMAND "${CMAKE_COMMAND}"
         "-DMEMOPTIMA_EXECUTABLE=$<TARGET_FILE:memoptima>"
-        -P "${PROJECT_SOURCE_DIR}/tests/schema_v2_rejection_command_test.cmake"
+        -P "${PROJECT_SOURCE_DIR}/tests/forecast_evaluation_versions_test.cmake"
 )
 
 add_test(

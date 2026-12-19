@@ -83,9 +83,10 @@ ambiguous input and rejects the manifest.
 
 ## Compatibility and privacy
 
-Manifest version 1 selects version-1 or version-2 artifacts for `trends analyze`.
+Manifest version 1 selects version-1 or version-2 artifacts for both manifest commands.
 Sessions of different versions can share a manifest. Mixing versions within one artifact is
-invalid. For `forecast evaluate`, every selected artifact must still use version 1.
+invalid. `forecast evaluate` never pairs a forecast origin with an observation from another
+session, even when both sessions describe the same Docker ID and cgroup path.
 
 Trend analysis uses the same typed current and maximum values for both versions. Changing
 schema between sessions does not start a new epoch. Optional signals must validate but do

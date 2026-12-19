@@ -47,6 +47,8 @@ class ReplaySink final : public evidence::ArtifactSink {
   public:
     explicit ReplaySink(ForecastEvaluationAnalyzer &analyzer) : analyzer_{analyzer} {}
 
+    bool accepts_schema_v2() const noexcept override { return true; }
+
     std::expected<void, evidence::ArtifactTraversalError>
     consume(const evidence::ArtifactSessionStart &start) override {
         replay_metadata_.emplace(start.started_at_utc, start.requested_interval_ms);
@@ -150,7 +152,7 @@ replay_session(const std::filesystem::path &manifest_directory,
 
 std::expected<ForecastEvaluationReport, ForecastEvaluationError>
 evaluate_forecast_manifest(const evidence::ArtifactManifest &manifest) {
-    const auto catalog = evidence::load_artifact_catalog(manifest);
+    const auto catalog = evidence::load_artifact_catalog_v1_v2(manifest);
     if (!catalog.has_value()) {
         return service_error(ForecastEvaluationErrorCode::catalog_failed,
                              catalog.error().artifact_path, catalog.error().detail);
