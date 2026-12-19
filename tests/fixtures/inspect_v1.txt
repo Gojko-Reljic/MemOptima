@@ -1,0 +1,27 @@
+Evidence artifact
+
+Path: tests/fixtures/inspect_v1.jsonl
+Schema version: 1
+Application version: 0.4.0
+Requested samples: 1
+Requested interval: 100 ms
+Completed samples: 1
+Completion: completed
+Discovery warnings: 0
+Skipped containers: 0
+
+First capture: 2026-11-13T12:00:00.000Z
+Last capture: 2026-11-13T12:00:00.000Z
+
+Containers
+CONTAINER     CGROUP PATH      SAMPLES  FIRST SEEN                LAST SEEN                 UNAVAILABLE SAMPLES
+aaaaaaaaaaaa  /docker/example        1  2026-11-13T12:00:00.000Z  2026-11-13T12:00:00.000Z  0
+
+Event observations during this session
+CONTAINER     CGROUP PATH      OOM KILLS  OOM EVENTS  MAX EVENTS  HIGH EVENTS  INTERVALS  RESETS
+aaaaaaaaaaaa  /docker/example        N/A         N/A         N/A          N/A          0  0
+
+Lower bounds are summed across compatible consecutive samples. Events before the first observation are not included. A decrease indicates a recreated cgroup; its new value is counted as a lower bound. A container restart between samples can hide events from the previous cgroup. Counts include descendant cgroups.
+INTERVALS: intervals in which all four counters were available. An individual counter can be based on more intervals when another counter was unavailable.
+
+This artifact also contains embedded point-in-time assessments written under the legacy schema-v1 rules. They are not used as evidence and are not summarized here.

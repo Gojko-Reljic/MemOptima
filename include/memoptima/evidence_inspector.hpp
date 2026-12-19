@@ -1,8 +1,13 @@
 #pragma once
 
+#include <memoptima/artifact/schema_v2_vocabulary.hpp>
+
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,6 +45,21 @@ struct EvidenceInspectionContainerSummary {
     std::uint32_t reset_observation_count{};
 };
 
+struct EvidenceSignalCoverage {
+    std::uint64_t observed{};
+    std::uint64_t not_exposed{};
+    std::uint64_t unavailable{};
+};
+
+struct EvidenceInspectionSummaryV2 {
+    std::uint64_t invalid_container_id_entry_count{};
+    std::uint64_t container_limit_omitted_entry_count{};
+    // Indexed by ArtifactMemoryMetric. Each container observation contributes one state per row.
+    std::array<EvidenceSignalCoverage,
+               static_cast<std::size_t>(artifact::ArtifactMemoryMetric::psi_full) + 1U>
+        signals{};
+};
+
 struct EvidenceInspectionSummary {
     std::filesystem::path artifact_path;
     std::uint32_t schema_version;
@@ -54,6 +74,7 @@ struct EvidenceInspectionSummary {
     bool incomplete;
     std::string terminal_outcome;
     std::vector<EvidenceInspectionContainerSummary> containers;
+    std::optional<EvidenceInspectionSummaryV2> schema_v2{};
 };
 
 struct EvidenceInspectionError {

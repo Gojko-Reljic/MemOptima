@@ -1,0 +1,66 @@
+Evidence artifact
+
+Path: tests/fixtures/schema_v2.jsonl
+Schema version: 2
+Application version: 0.12.0
+Requested samples: 2
+Requested interval: 1000 ms
+Completed samples: 2
+Completion: completed
+Discovery warnings: 0
+Invalid container ID entries: 4
+Entries omitted at container limit: 6
+
+First capture: 2026-01-01T00:00:00.000Z
+Last capture: 2026-01-01T00:00:01.000Z
+
+Containers
+CONTAINER     CGROUP PATH   SAMPLES  FIRST SEEN                LAST SEEN                 UNAVAILABLE SAMPLES
+aaaaaaaaaaaa  /docker/test        2  2026-01-01T00:00:00.000Z  2026-01-01T00:00:01.000Z  0
+
+Event observations during this session
+CONTAINER     CGROUP PATH   OOM KILLS  OOM EVENTS  MAX EVENTS  HIGH EVENTS  INTERVALS  RESETS
+aaaaaaaaaaaa  /docker/test          0           0           0            0          1  0
+
+Lower bounds are summed across compatible consecutive samples. Events before the first observation are not included. A decrease indicates a recreated cgroup; its new value is counted as a lower bound. A container restart between samples can hide events from the previous cgroup. Counts include descendant cgroups.
+INTERVALS: intervals in which all four counters were available. An individual counter can be based on more intervals when another counter was unavailable.
+
+Memory signal coverage (container observations)
+SIGNAL                               OBSERVED  NOT EXPOSED  UNAVAILABLE
+memory.current_bytes                        2            0  0
+memory.min_bytes                            2            0  0
+memory.low_bytes                            2            0  0
+memory.high_bytes                           2            0  0
+memory.max_bytes                            2            0  0
+memory.peak_bytes                           2            0  0
+memory.events.low                           2            0  0
+memory.events.high                          2            0  0
+memory.events.max                           2            0  0
+memory.events.oom                           2            0  0
+memory.events.oom_kill                      2            0  0
+memory.events.oom_group_kill                2            0  0
+memory.events_local.low                     1            0  1
+memory.events_local.high                    1            0  1
+memory.events_local.max                     1            0  1
+memory.events_local.oom                     1            0  1
+memory.events_local.oom_kill                1            0  1
+memory.events_local.oom_group_kill          1            0  1
+memory.stat.anonymous_bytes                 2            0  0
+memory.stat.file_backed_bytes               2            0  0
+memory.stat.inactive_file_bytes             2            0  0
+memory.stat.active_file_bytes               2            0  0
+memory.stat.shmem_bytes                     2            0  0
+memory.stat.file_dirty_bytes                2            0  0
+memory.stat.file_writeback_bytes            2            0  0
+memory.stat.workingset_refault_anon         2            0  0
+memory.stat.workingset_refault_file         2            0  0
+memory.stat.pgmajfault                      2            0  0
+memory.swap.current_bytes                   2            0  0
+memory.swap.high_bytes                      2            0  0
+memory.swap.max_bytes                       2            0  0
+memory.swap.peak_bytes                      2            0  0
+memory.swap.events.high                     2            0  0
+memory.swap.events.max                      2            0  0
+memory.swap.events.fail                     2            0  0
+memory.psi.some                             2            0  0
+memory.psi.full                             1            1  0

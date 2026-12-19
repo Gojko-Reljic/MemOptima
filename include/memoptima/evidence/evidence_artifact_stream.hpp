@@ -22,6 +22,7 @@ struct ArtifactSessionStart {
     std::string application_version;
     std::uint32_t requested_sample_count;
     std::uint64_t requested_interval_ms;
+    std::uint32_t schema_version{1};
 };
 
 enum class ArtifactMemoryLimitKind {

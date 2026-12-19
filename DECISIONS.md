@@ -2282,6 +2282,37 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 - **Verification:** Test both selectors and invalid options, a fixture-backed scan through
   typed replay, separate counts, partial reads, interruption, limits and v1 regression checks.
 
+## ADR-080: Inspect schema-v2 evidence and report session-wide signal coverage
+
+- **Status:** Approved
+- **Decision:** Opt only `inspect evidence <ARTIFACT>` and its C++ entry point
+  `inspect_evidence_artifact` into version 2. Keep version-1 output byte-for-byte unchanged.
+  Forecasting, trend analysis, evaluation and the standalone parser remain version-1-only.
+- **Public C++ contract:** Append `std::uint32_t schema_version{1}` to `ArtifactSessionStart`.
+  Populate it from the validated session start, including sessions with no samples. Append an
+  optional `schema_v2` field to `EvidenceInspectionSummary`. It is empty for version 1.
+  For version 2 it holds the two scan-entry totals and an array indexed by
+  `ArtifactMemoryMetric` with three unsigned 64-bit counts per signal. Existing consumers
+  must rebuild and update structured bindings that depend on aggregate field counts.
+- **CLI contract:** For version 2 replace the skipped-container line with
+  `Invalid container ID entries` and `Entries omitted at container limit`. Preserve the
+  checked combined count in the C++ summary. Keep the existing identity and event tables.
+  Omit the legacy assessment note. Append a `Memory signal coverage (container observations)`
+  table with columns `SIGNAL`, `OBSERVED`, `NOT EXPOSED` and `UNAVAILABLE` in vocabulary
+  order, before any incomplete-session warning. Include all 37 rows even for an empty session.
+- **Counting rules:** Count one state per signal per observed container per sample. A zero
+  value or unlimited limit is observed. A missing container contributes no observation.
+  Count each PSI measurement as one signal. Keep local events separate from hierarchical
+  events. The existing per-container unavailable-sample count still requires current memory
+  and hierarchical high, max, oom and oom_kill counters. Preserve interval and reset rules.
+  Reject overflow, duplicate identities and invalid artifacts without printing a partial report.
+- **Reason:** Session-wide counts use fixed storage and avoid repeating 37 rows for each of
+  up to 4,096 identities. Coverage describes the evidence available for analysis, without
+  inferring pressure, OOM likelihood or a leak from missing data.
+- **Verification:** Compare exact version-1 output and version-2 fixture results. Test empty
+  and incomplete sessions, source failures, unexposed metrics, split counts, overflow and
+  continued version-2 rejection by the three other CLI consumers.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |
