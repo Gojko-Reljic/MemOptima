@@ -24,6 +24,7 @@ evidence without modifying the system automatically.
 ## Documentation
 
 - [User Guide](docs/user-guide.md) explains how to build, test, and use MemOptima.
+- [0.12.0 Scope](docs/0.12.0-scope.md) covers schema-v2 sampling, inspection and mixed-version analysis.
 - [0.12.0 release notes](docs/releases/0.12.0-release-notes.md) include the C++ migration guide from 0.11.1.
 - [Metrics and Memory Pressure](docs/metrics-and-pressure.md) explains the Linux metrics, calculations, thresholds, and limitations.
 - [MVP Scope](docs/mvp-scope.md) defines the current product boundary, safety and privacy behavior, and post-MVP direction.
