@@ -2514,6 +2514,48 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   each version and that a schema change within one artifact still fails without a
   partial manifest report.
 
+## ADR-085: Prepare MemOptima 0.12.0 for release
+
+- **Status:** Approved
+- **Decision:** Prepare 0.12.0 as the next minor release after 0.11.1.
+  Keep the CMake project version as the single source for the generated application
+  version, `memoptima --version` and `application_version` in newly sampled artifacts.
+  Changing the application version leaves historical evidence untouched.
+- **Reason:** Under ADR-069, the new evidence schema, public C++ migrations and Docker
+  ID normalization require a minor release. The release packages the decisions in
+  ADR-070 through ADR-084 without introducing further analysis or output changes.
+- **Compatibility:** Keep schema 1 as the sampling default. Explicit `--schema-version 2`
+  selects schema 2 for the entire session. All four CLI consumers accept both versions.
+  A version-1 manifest can select sessions of either version. Preserve strict identity
+  for manifest analysis, session isolation for evaluation and canonical ID-only grouping
+  for single-artifact forecasts. Retain the ADR-084 report exception. The standalone
+  record parser, default typed sink and original catalog entry point remain v1-only.
+- **Consequences:** Downstream C++ consumers must rebuild and follow the migration
+  guide. Older readers need version-1 artifacts. Add and install `docs/0.12.0-scope.md`,
+  link it from the README and finalize `docs/releases/0.12.0-release-notes.md` with
+  compatibility instructions and known limitations. Leave the pending factory parameter
+  decision separate. This release does not change those signatures or add automatic
+  memory management.
+- **Candidate verification:** Record the exact candidate commit, environment, commands
+  and results in `docs/releases/0.12.0-verification.md`. Verify the installed CLI reports
+  `memoptima 0.12.0`, installed documentation links resolve and new default, explicit
+  v1 and explicit v2 sessions set `application_version` to `0.12.0` in `session_start`
+  and use the expected schema on every record. Exercise historical v1 input, mixed
+  manifests and rejection of schema changes within a file. Repeat formatting, GCC and
+  Clang sanitizer suites, full Clang-Tidy, Release tests, Valgrind, Docker integration,
+  fuzz smoke tests and resource benchmarks, including both ADR-074 serializer shapes.
+  Record later documentation-only changes separately and repeat affected checks if
+  the candidate changes.
+- **Release boundary:** Require green quality checks, an applicable CodeQL result,
+  independent review or the documented owner-approved solo-maintainer exception, and
+  owner approval before merge. After merge, verify the release tree against the tested
+  candidate. Creating a signed `v0.12.0` tag and publishing the release require separate
+  owner authorization. Approval of this decision alone authorizes neither action.
+- **Alternatives considered:** A 0.11.2 patch would violate ADR-069 and leave downstream
+  consumers expecting source compatibility. Making schema 2 the default would strand
+  older readers that depend on the existing sampling command. Bundling unrelated public
+  factory changes would add a second migration and require a separate API decision.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

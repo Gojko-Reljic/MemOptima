@@ -232,6 +232,7 @@ add_test(
     NAME MemOptimaCli.Sample
     COMMAND "${CMAKE_COMMAND}"
         "-DMEMOPTIMA_EXECUTABLE=$<TARGET_FILE:memoptima>"
+        "-DMEMOPTIMA_EXPECTED_VERSION=${PROJECT_VERSION}"
         -P "${PROJECT_SOURCE_DIR}/tests/sample_command_test.cmake"
 )
 
