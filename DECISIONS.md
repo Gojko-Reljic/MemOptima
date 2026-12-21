@@ -2241,6 +2241,9 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 - **Reason:** Adding the version-2 adapter must preserve the four existing CLI contracts.
 - **Consequence:** The version-0.12 typed stream supports explicit opt-in. Existing commands
   retain their unsupported-schema diagnostics and exit codes.
+- **Alternatives considered:** Accepting version 2 in every sink by default would expose
+  consumers to records before they had defined how to treat missing signals. A second
+  traversal API per schema would duplicate path and lifecycle checks.
 
 ## ADR-078: Separate Docker scan-entry counts
 
@@ -2257,6 +2260,9 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   rebuild for the changed layout and update any three-element structured bindings. Selection,
   warning policy, schema-v1 output and CLI behavior remain unchanged. Production schema-v2
   sampling remains a separate integration step.
+- **Alternatives considered:** Inferring invalid entries from warnings would undercount
+  truncated diagnostics. Replacing the combined count would break existing readers
+  and remove the only count available for historical data.
 
 ## ADR-079: Select the evidence version once per sampling session
 
@@ -2282,6 +2288,9 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   remain unchanged. Version-2 artifacts require an opted-in typed sink under ADR-077.
 - **Verification:** Test both selectors and invalid options, a fixture-backed scan through
   typed replay, separate counts, partial reads, interruption, limits and v1 regression checks.
+- **Alternatives considered:** Making version 2 the default would prevent older readers
+  from consuming new sessions. Collecting both versions on every scan would add I/O
+  and could produce different observations for the same nominal sample.
 
 ## ADR-080: Inspect schema-v2 evidence and report session-wide signal coverage
 
@@ -2313,6 +2322,9 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 - **Verification:** Compare exact version-1 output and version-2 fixture results. Test empty
   and incomplete sessions, source failures, unexposed metrics, split counts, overflow and
   continued version-2 rejection by the three other CLI consumers.
+- **Alternatives considered:** Reporting all 37 signals per identity would multiply
+  output by the number of containers. Combining unavailable and not-exposed counts
+  would hide the distinction between failed reads and absent metrics.
 
 ## ADR-081: Accept schema-v2 evidence for single-artifact memory forecasts
 
@@ -2359,6 +2371,9 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   records. Preserve the ADR-077 golden checks for both manifest commands, including exact
   stderr, empty stdout and exit code 1. Run formatting, sanitizer, Release memory-safety
   and CodeQL checks.
+- **Alternatives considered:** Reading version-2 signals directly would duplicate the
+  adapter’s availability rules. Subtracting file cache would change the forecast model
+  and make results incomparable with version-1 forecasts.
 
 ## ADR-082: Accept schema-v2 evidence in trend manifests
 
@@ -2375,9 +2390,7 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   implementation internally, passing the selected schema policy to each catalog sink.
   Opt into ADR-077 only for the new entry point and the trend replay sink. The trend
   service calls the new function. Forecast evaluation keeps the original function.
-  An unconditional catalog opt-in would let version 2 reach forecast evaluation replay
-  and could change which error is reported first. A distinct name also preserves existing
-  uses that take the address of the original function.
+  A distinct name also preserves existing uses that take the address of the original function.
 - **Validation and replay:** Validate the entire artifact on both passes, including unused
   optional signals. Preserve descriptor-relative traversal, resource limits, ordering by
   session start and path, overlap rejection and the existing replay metadata comparison.
@@ -2408,6 +2421,9 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   1 for `forecast evaluate`, including a valid v1 session followed by a v2 artifact.
   Update the format guides, CLI documentation and release notes with implementation.
   Run formatting, sanitizer, Release memory-safety and CodeQL checks.
+- **Alternatives considered:** Enabling version 2 in the original catalog would change
+  error precedence for consumers that still reject it during replay. Separate catalogs
+  per version would require a second ordering and overlap check across versions.
 
 ## ADR-083: Accept schema-v2 evidence in forecast evaluation
 

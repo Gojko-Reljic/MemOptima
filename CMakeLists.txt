@@ -190,11 +190,40 @@ install(
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
 )
 
+# Keep the installed guides side by side while preserving links in the source tree.
+function(memoptima_install_guide source)
+    set(path "${PROJECT_SOURCE_DIR}/${source}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
+    file(READ "${path}" content)
+    string(REPLACE "](docs/" "](" content "${content}")
+    string(REPLACE "](../tests/fixtures/" "](fixtures/" content "${content}")
+    string(REPLACE "](../DECISIONS.md" "](DECISIONS.md" content "${content}")
+    get_filename_component(name "${source}" NAME)
+    set(output "${PROJECT_BINARY_DIR}/install-docs/${name}")
+    file(WRITE "${output}" "${content}")
+    install(FILES "${output}" DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+endfunction()
+
+memoptima_install_guide(README.md)
+memoptima_install_guide(docs/user-guide.md)
+memoptima_install_guide(docs/evidence-artifact-format.md)
+
+install(
+    FILES "${PROJECT_SOURCE_DIR}/docs/releases/0.12.0-release-notes.md"
+    DESTINATION "${CMAKE_INSTALL_DOCDIR}/releases"
+)
+
+install(
+    FILES
+        "${PROJECT_SOURCE_DIR}/tests/fixtures/inspect_v2.txt"
+        "${PROJECT_SOURCE_DIR}/tests/fixtures/schema_v2.jsonl"
+    DESTINATION "${CMAKE_INSTALL_DOCDIR}/fixtures"
+)
+
 install(
     FILES
         "${PROJECT_SOURCE_DIR}/LICENSE"
-        "${PROJECT_SOURCE_DIR}/README.md"
-        "${PROJECT_SOURCE_DIR}/docs/user-guide.md"
+        "${PROJECT_SOURCE_DIR}/DECISIONS.md"
         "${PROJECT_SOURCE_DIR}/docs/metrics-and-pressure.md"
         "${PROJECT_SOURCE_DIR}/docs/mvp-scope.md"
         "${PROJECT_SOURCE_DIR}/docs/0.2.0-scope.md"
@@ -210,7 +239,6 @@ install(
         "${PROJECT_SOURCE_DIR}/docs/0.10.1-scope.md"
         "${PROJECT_SOURCE_DIR}/docs/0.11.0-scope.md"
         "${PROJECT_SOURCE_DIR}/docs/0.11.1-scope.md"
-        "${PROJECT_SOURCE_DIR}/docs/evidence-artifact-format.md"
         "${PROJECT_SOURCE_DIR}/docs/trend-manifest-format.md"
         "${PROJECT_SOURCE_DIR}/docs/trend-report-format.md"
         "${PROJECT_SOURCE_DIR}/docs/forecast-evaluation-report-format.md"

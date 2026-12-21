@@ -39,6 +39,10 @@ foreach(required_file
     "${installed_executable}"
     "${installed_document_directory}/LICENSE"
     "${installed_document_directory}/README.md"
+    "${installed_document_directory}/DECISIONS.md"
+    "${installed_document_directory}/releases/0.12.0-release-notes.md"
+    "${installed_document_directory}/fixtures/schema_v2.jsonl"
+    "${installed_document_directory}/fixtures/inspect_v2.txt"
     "${installed_document_directory}/user-guide.md"
     "${installed_document_directory}/metrics-and-pressure.md"
     "${installed_document_directory}/mvp-scope.md"
@@ -56,6 +60,27 @@ foreach(required_file
     if(NOT EXISTS "${required_file}")
         message(FATAL_ERROR "Expected installed file is missing: ${required_file}")
     endif()
+endforeach()
+
+# Check inline Markdown file destinations in the installed layout. URL fragments
+# identify sections within files and are outside this file-existence check.
+file(GLOB_RECURSE installed_guides "${installed_document_directory}/*.md")
+foreach(guide IN LISTS installed_guides)
+    get_filename_component(directory "${guide}" DIRECTORY)
+    file(READ "${guide}" markdown)
+    string(REGEX MATCHALL "\\[[^]\n]*\\]\\([^)\n]+\\)" links "${markdown}")
+    foreach(link IN LISTS links)
+        string(REGEX REPLACE "^\\[[^]]*\\]\\(|\\)$" "" target "${link}")
+        if(target MATCHES "^([A-Za-z][A-Za-z0-9+.-]*:|//|#)")
+            continue()
+        endif()
+        string(REGEX REPLACE "[#?].*$" "" target "${target}")
+        get_filename_component(destination "${target}" ABSOLUTE BASE_DIR "${directory}")
+        file(RELATIVE_PATH relative "${installed_document_directory}" "${destination}")
+        if(IS_ABSOLUTE "${target}" OR relative MATCHES "^\\.\\.(/|$)" OR NOT EXISTS "${destination}")
+            message(FATAL_ERROR "Broken installed documentation link in ${guide}: ${target}")
+        endif()
+    endforeach()
 endforeach()
 
 execute_process(
