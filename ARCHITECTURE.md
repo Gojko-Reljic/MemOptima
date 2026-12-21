@@ -2,27 +2,23 @@
 
 ## Authority and scope
 
-This document is the canonical architecture reference for MemOptima. It describes the current v0.7
-baseline and the approved direction toward v0.8. Product scope is defined in
-[`PROJECT_ROADMAP.md`](PROJECT_ROADMAP.md); approved architectural choices are recorded in
-[`DECISIONS.md`](DECISIONS.md).
+This reference describes the architecture for MemOptima 0.12. See the
+[roadmap](PROJECT_ROADMAP.md) for product direction and the [decision log](DECISIONS.md)
+for approved contracts.
 
-## Current runtime flow
+## Runtime flow
+
+Live commands read Linux measurements and present snapshots or assessments directly.
+Retained evidence follows a separate path.
 
 ```text
-Linux and Docker adapters
-        ↓
-typed snapshots and metric availability
-        ↓
-point-in-time analysis or bounded sampling
-        ↓
-schema-v1 JSON Lines evidence artifact
-        ↓
-safe validation and lifecycle checking
-        ↓
-inspection, forecast, or future trend use case
-        ↓
-CLI presentation
+Docker discovery → selected cgroup collector → bounded sampling → v1 or v2 JSON Lines
+                                                                     ↓
+                                                    validation and typed traversal
+                                                                     ↓
+                             inspection, single-artifact forecast or manifest analysis
+                                                                     ↓
+                                                            CLI presentation
 ```
 
 ## Logical modules
@@ -32,9 +28,10 @@ CLI presentation
 | `linux/` | `/proc`, cgroup v2, and Docker discovery adapters | CLI formatting or forecast policy |
 | snapshot models | Typed measurements and individual metric availability | Filesystem, JSON, or terminal APIs |
 | `analysis/` | Pure point-in-time pressure and cgroup assessment | Docker discovery, file I/O, JSON, or CLI |
+| `artifact/` | Shared schema-v2 wire vocabulary and diagnostic definitions | Linux I/O, sampling, or readers |
 | `sampling/` | Bounded collection orchestration and evidence serialization | CLI formatting |
-| `evidence/` | Bounded safe input opening, schema/lifecycle validation, and typed artifact streaming | Forecast or recommendation policy |
-| `forecast/` | Pure eligibility and forecasting calculations | Filesystem, Docker, JSON, or CLI |
+| `evidence/` | Bounded safe input opening, schema/lifecycle validation, typed streaming, manifests and catalogs | Forecast or recommendation policy |
+| `forecast/` | Forecast calculations and single-artifact forecast service | Raw filesystem input, Docker, JSON, or CLI |
 | `trends/` | Cross-session comparability, epochs, and trend calculations | Filesystem, JSON, or CLI |
 | forecast evaluation | Bounded temporal holdout and aggregate accuracy metrics | CLI presentation or raw filesystem input |
 | application use cases | Wire validated inputs, domain services, and stable result contracts | Terminal presentation details |
@@ -45,158 +42,99 @@ boundaries are enforced by these rules before any optional future split into add
 
 ## Dependency direction
 
-```text
-adapters → domain models ← pure analysis / forecast / trends
-                    ↑
-           application use cases
-                    ↓
-               CLI presentation
-```
-
-Modules may use only public interfaces of lower-level modules. Internal parser details, JSON
-representations, filesystem paths, and CLI formatting are not domain interfaces.
+CLI handlers call application services. Services connect the public evidence stream
+to domain analyzers. Both manifest services depend on the evidence catalog. Forecast
+evaluation does not import a trends catalog. The trend analyzer and evaluator share
+the memory-current forecast model. JSON parsing and filesystem operations stay outside
+the analyzers. Sampling and evidence validation share the artifact vocabulary.
 
 ## Evidence contract
 
-Schema-v1 JSON Lines artifacts remain a stable external contract. A valid artifact is not
-automatically eligible for a forecast or a cross-session trend. Consumers must report the distinction
-between invalid evidence, valid-but-ineligible evidence, and an available result.
+`sample containers` selects one schema at session start. Version 1 remains the default
+and includes a legacy assessment. Version 2 records separate scan counts, source
+diagnostics and 37 memory signals. Each signal is observed, unavailable or not exposed.
+Neither missing state implies zero. The [artifact guide](docs/evidence-artifact-format.md)
+describes the typed projection and reader migration.
 
-v0.7 introduced typed internal start, sample, and end records behind the existing validators. This
-preserves schema-v1 acceptance, safe input handling, and existing CLI behavior.
+The evidence layer validates schema and lifecycle before forwarding typed events.
+Input is bounded to 512 MiB per artifact, 32 MiB per record and 1,048,576 SAX nodes
+per record. A sink must explicitly accept v2 through `accepts_schema_v2()`. The standalone
+record parser and default sink remain v1-only. All four CLI consumers accept both versions.
 
-Evidence input is bounded by a 512 MiB aggregate physical-byte limit, including newline bytes. Trend
-artifact paths are opened relative to the manifest directory through directory descriptors with
-`O_NOFOLLOW` applied at every path component. This rejects symbolic links and prevents a later
-filesystem replacement from escaping the manifest directory tree.
+- `traverse_artifact` opens a user-selected file for inspection or forecasting. Its
+  parent path may contain symbolic links. The final component cannot be a symbolic link.
+- `traverse_artifact_beneath` resolves a relative artifact path beneath a trusted root.
+  Manifest processing opens components relative to directory descriptors with
+  `O_NOFOLLOW` and rejects symbolic links throughout the path.
 
-The public `evidence/` module is the only reusable typed streaming boundary for validated schema-v1
-artifacts. It accepts a trusted root and a relative artifact path, retains descriptor-relative safe
-opening, and projects typed session, sample, and terminal events. It does not expose raw JSON or an
-arbitrary-path reader. Timestamp events retain their canonical schema-v1 UTC text beside their typed
-value so replay validation does not require a private formatter. Higher-level consumers such as
-trends and forecast evaluation use this public contract rather than private parser or filesystem
-implementation headers.
+Callbacks are provisional until traversal succeeds. Consumers with durable side effects
+must stage them until success. A later error invalidates the report. An incomplete
+session can still be valid evidence. Each analyzer decides which results it can support.
 
-Artifact sink callbacks are provisional: traversal can fail after it has delivered one or more
-validated events. A successful return from `traverse_artifact_beneath` is the only completion signal
-for the complete artifact. Consumers that perform durable writes or external actions must stage them
-until that success result; the evidence module does not provide callback rollback.
+## Single-artifact consumers
+
+`inspect evidence` reports the schema version, session metadata and container observations.
+Version 2 adds session-wide coverage counts by signal and separates invalid identifiers
+from entries omitted at the retention limit.
+
+`forecast evidence` groups by lowercase Docker ID alone (ADR-072 and ADR-081). Within
+one sample, equal current and maximum values for one ID count once across layouts.
+Conflicting values reject the artifact. The estimate uses `memory.current`, including
+potentially reclaimable file cache, and requires a stable finite maximum. It does not
+predict an OOM event.
+
+## Shared manifest processing
+
+A [version-1 manifest](docs/trend-manifest-format.md) selects up to 128 artifacts.
+Sessions may use different schema versions. Each file must use one version throughout.
+Both services use `evidence::load_artifact_catalog_v1_v2`. The original
+`load_artifact_catalog` retains its version-1 contract.
+
+1. The catalog pass validates selected files and records bounded observation windows
+   keyed by canonical Docker ID and exact cgroup path. It orders sessions by start time
+   with a path tie-breaker and rejects overlapping windows for the same identity.
+2. Replay validates the files again and passes observations to the analyzer. The service
+   checks session start, requested interval, incomplete state and identity windows against
+   the catalog. Matching metadata cannot detect every file replacement. Schema version
+   and individual sample values are outside this comparison.
+
+A failure in either pass prevents a partial report. Under ADR-084, both human-readable
+reports omit schema labels. Preserve original inputs and inspect each file to verify
+its version.
+
+## Cross-session trends
+
+`trends analyze` tracks separate epochs for each strict identity. A schema change alone
+does not interrupt an epoch. Unavailable current memory, non-increasing capture times
+or a change in maximum kind or value closes the current epoch. An absent observation
+contributes to the elapsed gap when the identity returns. A gap exceeding twice the
+larger adjacent sampling interval marks the epoch sparse.
+
+The rate requires at least three observations spanning ten seconds. An unlimited or
+unavailable maximum can still permit a rate. Time to a stable finite limit requires
+continuous quality and positive growth for a future crossing. The analyzer bounds
+active epochs and result epochs at 4,096 each. See the [trend report](docs/trend-report-format.md).
+
+## Forecast evaluation
+
+`forecast evaluate` fits `memory.current` at successive eligible origins using only history
+available at each origin. It compares projections with actual observations in the same
+epoch and session. The default horizons are 1, 5, 15 and 60 minutes. The evaluator selects
+the nearest holdout within tolerance and projects to its actual capture time.
+`memory.max` does not affect the evaluation.
+
+The analyzer retains up to 256 origins per epoch, 1,024 active epochs and 4,096 result
+epochs. Each horizon needs three paired origins for metrics. Early closure preserves
+completed pairs. Incomplete sessions retain diagnostic rows but do not contribute to
+aggregates. The [evaluation report](docs/forecast-evaluation-report-format.md) defines
+the error metrics, persistence baseline, skill and exclusion rules.
 
 ## Terminal rendering safety
 
-Evidence-derived cgroup paths are semantic identity values, but terminal rendering is a separate
-boundary. The CLI preserves the original value for parsing and analysis, then renders ASCII control
-bytes visibly in table cells. It uses `\\` for a literal backslash, `\n`, `\r`, and `\t` for those
-named controls, and uppercase `\xHH` for every other ASCII control byte, including escape and DEL.
-
-The v0.9 rule applies to `CGROUP PATH` cells in the trend and forecast-evaluation tables. It does
-not reinterpret, validate, or normalize the original identity, and it leaves ordinary printable
-paths unchanged. A shared internal CLI formatter owns the display-only transformation so both
-tables cannot diverge.
-
-## Cross-session trend policy
-
-Cross-session analysis is local and opt-in. It accepts a manifest that explicitly names the evidence
-artifacts to analyze and must model an observation epoch before comparing container data across
-sessions. An epoch requires an unchanged full Docker container ID and cgroup path. It ends when
-continuity cannot be established, including identity changes, non-increasing timestamps, material
-limit changes, counter resets, or unavailable required metrics. Time gaps remain visible quality
-signals: they mark an epoch as sparse and prohibit a time-to-limit estimate, but do not by themselves
-end a strict-identity epoch.
-
-An interval is sparse only when it exceeds twice the larger adjacent declared sampling interval. This
-tolerates expected collection jitter without hiding material unobserved periods.
-
-`memory.current` rate calculations require at least three observations across ten seconds with
-strictly increasing timestamps. A time-to-limit estimate additionally requires continuous quality and
-a stable finite `memory.max`. An unlimited limit does not suppress the current-memory trend.
-Every semantic `memory.max` change closes an observation epoch.
-
-An unavailable `memory.current` closes an epoch because its rate cannot cross an unknown point. An
-unavailable or unlimited `memory.max` preserves the current-memory trend but makes a time-to-limit
-estimate unavailable. No metric is silently skipped.
-
-Overlapping evidence sessions for the same strict container identity are rejected as ambiguous input.
-MemOptima does not deduplicate or choose between concurrent samples without an owner-approved rule.
-
-When a container is absent from a selected session, its absence becomes an explicit observation gap.
-It does not silently imply continuous observation or create a new identity. If the same strict
-identity appears later, the gap contributes to sparse quality under the approved gap rule.
-
-Version 0.7 reports a numeric rate and evidence quality. It does not classify a trend as stable,
-rising, falling, anomalous, or risky before v0.8 evaluation establishes defensible thresholds.
-
-Human-readable terminal tables retain the complete cgroup path and use an unambiguous Docker ID
-prefix for each strict identity. A versioned JSON report is deferred to a later approved release,
-after PSI, swap, cache, and intelligence-layer requirements define the complete reporting model.
-
-The trend command returns exit code `0` for every valid report, including a report in which no epoch
-has an available rate or time-to-limit estimate. It returns `1` for input or runtime failures and `2`
-for command-usage failures.
-
-The detailed timestamp, limit-change, counter-reset, and manifest-path rules are recorded in
-`DECISIONS.md`. v0.7 processing streams its inputs and is limited to 128 manifest artifacts and
-4,096 active container observation epochs. It returns a clear resource-limit result rather than
-silently truncating a trend.
-
-The manifest is a single versioned JSON document with a closed schema and an explicit artifact list.
-Artifact paths are relative to the manifest directory and cannot escape its directory tree. Detailed
-validation diagnostics remain pending owner approval. The manifest selects artifacts but does not set
-their analytical order: MemOptima sorts them by validated session start time and rejects duplicates.
-It fails closed when any selected artifact is unavailable, unsafe, malformed, or lifecycle-invalid.
-Manifest version 1 is closed and contains only `manifest_version`, `artifacts`, and artifact `path`.
-
-Manifest processing has two layers: a filesystem adapter safely reads one manifest file, then a pure
-parser and validator maps its JSON text and source directory to a typed manifest model. CLI handlers
-depend on the typed model and do not own manifest validation rules.
-
-The public cross-session command is `memoptima trends analyze <MANIFEST>`. It writes one
-human-readable table to standard output and provides no JSON output in v0.7.
-
-## v0.8 forecast evaluation policy
-
-The first v0.8 capability evaluates forecast accuracy from the same validated, manifest-selected
-evidence model used for trends. `memoptima forecast evaluate <MANIFEST>` uses a strict container
-identity composed of the full Docker ID and cgroup path. It fits only observations that occur before
-the holdout and compares the resulting predicted `memory.current` with the next eligible actual
-observation. It never uses future observations while fitting a forecast.
-
-The evaluator reports eligible and evaluated counts, coverage, MAE, bias, status counts, and rows
-for evaluated or ineligible epochs. Eligibility requires continuous historical observations, a
-strictly increasing time series, available `memory.current`, and the existing rate minimums;
-evaluation additionally requires a later actual `memory.current`. `memory.max` is not required
-because this is usage evaluation rather than time-to-limit evaluation. Incomplete-session rows
-remain visible but are excluded from aggregate quality metrics. Negative linear projections are
-clamped to `0 B` before the evaluator reports them or calculates error.
-
-Each usage epoch selects only its first eligible forecast attempt and uses the immediately following
-observation as the holdout. If no such holdout exists, the eligible row remains unavailable for
-error metrics. This keeps one stable row per epoch while making coverage meaningful instead of
-selecting the final known observation and mechanically inflating it.
-
-Evaluation inherits the manifest, artifact-reader, and bounded streaming safeguards. It has no more
-than 4,096 result rows and fails without a partial report when a resource boundary is exceeded.
-Version 0.8 initially exposes a human-readable table only. It does not make an OOM prediction,
-confirm a memory leak, diagnose a defect, or alter a host or container.
-
-The forecast-evaluation application service consumes the public trend catalog and evidence stream,
-rechecks catalog-defining replay metadata, and returns either one complete report or a categorized
-catalog, replay, or analyzer failure. CLI presentation is not part of this service.
-
-Forecast-evaluation CLI presentation is human-first in v0.8: a metric summary precedes an
-audit-oriented per-epoch table. It uses canonical UTC timestamps, full cgroup paths, explicit `N/A`
-values, signed row error, and stable status text. A versioned machine-readable output remains a
-separate future decision. `memoptima forecast evaluate <MANIFEST>` follows the established CLI
-exit contract: valid reports return `0`, runtime or write failures return `1`, and usage failures
-return `2`.
-
-Each trend result represents one container observation epoch. Global summaries count result statuses
-but never merge separate epochs into a single apparent trend.
-
-Version 0.7 treats `memory.current` as the only primary trend metric. `memory.max` provides finite,
-unlimited, stable, or changed limit context and eligibility; it is not itself a trend. PSI, swap, and
-cache remain retained evidence for later, separately modeled intelligence capabilities.
+The CLI escapes untrusted text for display without changing stored identity or analysis.
+The shared formatter escapes backslashes, control bytes, invalid UTF-8 bytes and Unicode
+characters covered by the terminal policy in ADR-063. Both manifest commands return
+`0` for valid reports, `1` for input or runtime errors and `2` for usage errors.
 
 ## Result contracts
 
