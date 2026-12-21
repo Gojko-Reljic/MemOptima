@@ -7,6 +7,18 @@ by a manifest and reports cross-session `memory.current` behavior for every cont
 epoch. The command is read-only. It does not diagnose a memory leak, predict an OOM event, or change
 the host, containers, or cgroups.
 
+## Checking evidence versions
+
+A version-1 manifest can select version-1 sessions, version-2 sessions or both. Each
+artifact must use one schema throughout. A change of schema between sessions alone
+does not start a new epoch. The human-readable report omits schema labels so equivalent
+observations at the same paths produce identical output.
+
+To check the schema of each input, run `memoptima inspect evidence <ARTIFACT>` from
+the manifest directory for each listed path and read the `Schema version` line.
+`manifest_version` describes the manifest itself. Keep the original artifacts with
+the manifest because later inspection reads the files as they exist at that time.
+
 ## Table Output Contract
 
 One row represents one observation epoch. The columns are emitted in this order:

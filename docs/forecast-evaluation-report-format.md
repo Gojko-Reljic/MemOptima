@@ -16,6 +16,17 @@ value affects the epoch. A valid unavailable, unlimited or changing `memory.max`
 not affect evaluation. All signals still undergo validation before a report is emitted.
 The model includes potentially reclaimable file cache in `memory.current`.
 
+## Checking evidence versions
+
+The human-readable report omits schema labels so equivalent observations at the same
+paths produce identical output. Each session still has its own forecast origins and
+holdouts, regardless of schema version.
+
+`manifest_version` describes the manifest itself. From the manifest directory, run
+`memoptima inspect evidence <ARTIFACT>` for each listed path and read the
+`Schema version` line. Keep the original artifacts with the manifest. Inspecting
+replacement files cannot establish which versions an earlier evaluation used.
+
 ## Rolling-Origin Method
 
 An origin requires at least three continuous observations spanning ten seconds. The model receives

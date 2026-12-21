@@ -1783,7 +1783,8 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
 
   Every future analysis declares the signals it requires. A manifest may mix artifact schema
   versions when every artifact provides that required signal set. The resulting report identifies
-  the schema versions used. An analysis rejects an artifact only when its required signal set is
+  the schema versions used, subject to the narrow exception in ADR-084.
+  An analysis rejects an artifact only when its required signal set is
   unavailable, not merely because the artifact is older.
 - **Reason:** v0.11.1 exposed ambiguity around public enum additions and changed default
   arguments. Schema v2, public API corrections, and mixed historical evidence require one explicit
@@ -2461,6 +2462,41 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   version-1-only readers, unsupported versions, replay mismatches, path and resource limits.
   Update the user, manifest, evidence and evaluation guides and release notes. Run
   formatting, static analysis, sanitizer, Release memory-safety and CodeQL checks.
+
+## ADR-084: Preserve the existing manifest reports without schema labels
+
+- **Status:** Approved
+- **Context:** ADR-069 requires reports to identify the artifact schema versions used.
+  ADR-082 and ADR-083 require byte-identical CLI reports at the same paths for equivalent
+  projected inputs. Adding a schema label would make those reports differ even when
+  every observation used by the analysis is identical.
+- **Decision:** For the version 0.12 human-readable reports produced by
+  `trends analyze` and `forecast evaluate` only, waive ADR-069's requirement to display
+  artifact schema versions. Keep the existing output for all-v1, all-v2 and mixed
+  manifests. The exception does not extend to new analyses or future report formats.
+  All other ADR-069 compatibility and signal requirements remain in force.
+- **Boundaries:** Retain the required inputs, validation, identity and session rules of
+  ADR-082 and ADR-083. Each artifact still uses one schema throughout. Keep the public
+  C++ result types, manifest version, writer default, CLI arguments, diagnostics and
+  exit codes unchanged. No implementation change is required.
+- **Consequences:** Users cannot infer the selected schema versions from either report.
+  `manifest_version` describes the selection document. To check the evidence versions,
+  run `memoptima inspect evidence <ARTIFACT>` on each selected file and read
+  `Schema version`. Preserve the original files with the manifest when reproducibility
+  matters. Inspection reads the files at inspection time. It cannot establish which
+  versions an earlier analysis consumed if files were replaced.
+- **Alternatives considered:**
+  - Always list the versions in the report. This makes the report self-contained but
+    changes existing v1 output and breaks byte-for-byte equivalence across versions.
+  - Label only mixed manifests. This preserves single-version output but leaves its
+    version ambiguous and changes the report when equivalent sessions are mixed.
+  - Add an opt-in CLI flag. This preserves default output but introduces a new public
+    contract and requires a decision on how to track versions across catalog and replay.
+- **Verification:** Document the exception and inspection procedure in both
+  report guides and the release notes. Retain the existing API and CLI comparisons for
+  both single-version cases and both mixed orders. Confirm that inspection identifies
+  each version and that a schema change within one artifact still fails without a
+  partial manifest report.
 
 ## Pending decisions
 
