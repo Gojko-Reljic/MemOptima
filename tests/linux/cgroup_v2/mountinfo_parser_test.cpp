@@ -45,6 +45,59 @@ TEST(MountInfoParser, IgnoresCgroupV2BindMounts) {
     EXPECT_EQ(*result, std::filesystem::path{"/sys/fs/cgroup"});
 }
 
+TEST(MountInfoParser, AcceptsUnrelatedEmptySourcesAroundAUnifiedRoot) {
+    constexpr std::string_view mount_info =
+        "20 21 0:20 / /tmp rw - tmpfs  rw,seclabel,size=1024k,uid=1000,gid=1000,inode64\n"
+        "21 29 0:27 / /sys rw - sysfs none rw\n"
+        "32 21 0:28 / /sys/fs/cgroup rw - cgroup2 cgroup rw\n"
+        "33 21 0:29 / /run rw - tmpfs  rw";
+
+    const auto result = parse_cgroup_v2_mount_point(mount_info);
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(*result, std::filesystem::path{"/sys/fs/cgroup"});
+}
+
+TEST(MountInfoParser, UnrelatedEmptySourceDoesNotSupplyARoot) {
+    const auto result = parse_cgroup_v2_mount_point("20 21 0:20 / /tmp rw - tmpfs  rw\n");
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, MountInfoParseErrorCode::cgroup_v2_not_found);
+}
+
+TEST(MountInfoParser, DetectsSecondRootAfterUnrelatedEmptySource) {
+    const auto result =
+        parse_cgroup_v2_mount_point("32 21 0:28 / /sys/fs/cgroup rw - cgroup2 cgroup rw\n"
+                                    "20 21 0:20 / /tmp rw - tmpfs  rw\n"
+                                    "33 21 0:29 / /alternate rw - cgroup2 cgroup rw\n");
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, MountInfoParseErrorCode::ambiguous_cgroup_v2_mount);
+}
+
+TEST(MountInfoParser, RejectsMalformedRecordsAndEmptyCgroupSourcesAfterAValidRoot) {
+    const std::string root = "32 21 0:28 / /sys/fs/cgroup rw - cgroup2 cgroup rw\n";
+    for (const auto *record : {
+             "20 21 0:20 / /tmp rw tmpfs  rw",
+             "20 21 0:20 / /tmp - tmpfs  rw",
+             "20 21 0:20 / /tmp rw - ",
+             "20 21 0:20 / /tmp rw - tmpfs  ",
+             "20 21 0:20 / /tmp rw - tmpfs rw",
+             "20 21 0:20 / /tmp rw - tmpfs none",
+             "20 21 0:20 / /tmp rw - tmpfs\t\trw",
+             "20 21 0:20 / /tmp rw - tmpfs   rw",
+             "20 21 0:20 / /tmp rw -  tmpfs  rw",
+             "20 21 0:20 / /tmp rw - tmpfs  rw ",
+             "20 21 0:20 / /tmp rw - cgroup2  rw",
+             "20 21 0:20 /docker /tmp rw - cgroup2  rw",
+         }) {
+        SCOPED_TRACE(record);
+        const auto result = parse_cgroup_v2_mount_point(root + record);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error().code, MountInfoParseErrorCode::invalid_format);
+    }
+}
+
 TEST(MountInfoParser, RejectsMissingSeparator) {
     const auto result =
         parse_cgroup_v2_mount_point("32 21 0:28 / /sys/fs/cgroup cgroup2 cgroup rw\n");
