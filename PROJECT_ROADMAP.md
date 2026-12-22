@@ -1,165 +1,149 @@
 # MemOptima Product Roadmap
 
-## Product vision
+MemOptima is a local, read-only C++23 tool for observing Linux memory use and analyzing
+Docker workloads on cgroup v2. The next priority is to explain changes in memory use
+with the signals already recorded by schema 2.
 
-MemOptima is a Linux-first, C++23 Predictive Memory Intelligence platform for observing,
-explaining, forecasting, and eventually helping operators optimize memory behavior in Linux hosts
-and Docker containers.
+This roadmap sets priorities. Future version numbers are planning targets. Each change
+to the evidence format, CLI output, public API or module boundaries requires a decision
+in [DECISIONS.md](DECISIONS.md) and explicit owner approval before implementation.
+The [project rules](AGENTS.md) apply throughout.
 
-The name **MemOptima 2.0** describes the long-term product vision. It is not the current semantic
-version of the executable.
+## Stable baseline — v0.12.0
 
-## Product principles
+Sampling defaults to schema 1. Operators can select schema 2 with `--schema-version 2`
+to record additional composition, swap, pressure and event data. All four offline
+consumers accept both versions. Version-1 manifests can select both kinds of sessions.
 
-- Preserve correctness, explainability, and memory safety before adding capability.
-- Keep the core application in C++23 and organize it as independently testable modules.
-- Make claims only when evidence supports them.
-- Keep observation and advice local and read-only until a separately approved action design exists.
-- Preserve compatible CLI behavior and evidence schema contracts.
+| Command | Current behavior |
+|---|---|
+| `inspect evidence` | Reports the recorded evidence with schema-specific details. |
+| `forecast evidence` | Groups by canonical Docker ID within one artifact and estimates a possible crossing of a stable finite `memory.max` from `memory.current`. |
+| `trends analyze` | Tracks the canonical ID and exact cgroup path across compatible sessions. A schema change alone does not end an epoch. |
+| `forecast evaluate` | Compares forecasts with persistence at fixed horizons. Each forecast origin and holdout must share an epoch and a session. |
 
-## Current baseline: v0.9
+A limit crossing estimate includes potentially reclaimable cache. It cannot establish
+that an OOM event will occur or that an application leaks memory. The tool leaves
+host and container settings unchanged.
 
-v0.9 collects Linux and Docker cgroup v2 memory evidence, validates bounded local schema-v1 JSON
-Lines artifacts, produces conservative memory-limit forecasts, analyzes `memory.current` trends
-across explicitly selected local evidence sessions, and evaluates the first eligible forecast against
-its immediately following holdout observation. It safely renders ASCII control bytes in
-artifact-derived cgroup paths in the trend and forecast-evaluation tables. It does not predict OOM
-events, confirm memory leaks, or modify the host or containers.
+See the [release scope](docs/0.12.0-scope.md), [upgrade and C++ migration notes](docs/releases/0.12.0-release-notes.md)
+and [verification record](docs/releases/0.12.0-verification.md).
 
-## Completed: v0.7 historical trend foundation
+## Delivered foundations
 
-### Approved direction
+The linked scope documents preserve the behavior and limits of each release.
 
-v0.7 adds a local, read-only cross-session trend capability. It analyzes a manifest that explicitly
-names a selected set of evidence artifacts rather than introducing a daemon, a database service, or
-automatic actions.
+| Release | Delivered capability |
+|---|---|
+| [0.7.0](docs/0.7.0-scope.md) | Bounded cross-session trends over explicit local manifests, with identity, continuity and evidence quality checks. |
+| [0.8.0](docs/0.8.0-scope.md) | Historical forecast evaluation against a later observation, with coverage and exclusions. |
+| [0.9.0](docs/0.9.0-scope.md) and [0.9.1](docs/0.9.1-scope.md) | Safe terminal rendering, provisional streaming callbacks and stricter validation of untrusted input. |
+| [0.10.0](docs/0.10.0-scope.md) | Rolling forecast origins, fixed horizons and paired comparisons with persistence. |
+| [0.10.1](docs/0.10.1-scope.md) | Corrections to epoch-boundary results and time-to-limit overflow handling. |
+| [0.11.0](docs/0.11.0-scope.md) | Separate treatment of current conditions, cumulative history, interval events, context and insufficient evidence. |
+| [0.11.1](docs/0.11.1-scope.md) | Resource bounds for scanning, records, JSON validation and retained evaluation history. |
+| [0.12.0](docs/0.12.0-scope.md) | Opt-in schema 2, dual-version readers, canonical Docker IDs and shared artifact interfaces. |
 
-The manifest is one versioned JSON document with a closed schema and an explicit artifact list.
-Artifact paths are relative to the manifest directory and cannot escape its directory tree.
-MemOptima orders the selected artifacts by validated session start time and rejects duplicates.
-It fails closed when any artifact is unavailable, unsafe, malformed, or lifecycle-invalid.
-Manifest version 1 is closed and contains only `manifest_version`, `artifacts`, and artifact `path`.
-The public command is `memoptima trends analyze <MANIFEST>`, with one human-readable table on
-standard output. A machine-readable, versioned JSON trend report is deferred to a later release.
-Each result represents one container observation epoch; global summaries do not merge separate epochs.
-Version 0.7 trends `memory.current`; `memory.max` provides only limit context and eligibility.
-Time gaps remain visible quality signals: they mark a trend as sparse and prohibit a time-to-limit
-estimate, but do not by themselves end a strict-identity epoch.
-An interval is sparse only when it exceeds twice the larger adjacent declared sampling interval.
-`memory.current` rate requires at least three observations across ten seconds; a time-to-limit estimate
-also requires continuous quality and a stable finite `memory.max`.
-Version 0.7 reports numeric rates and evidence quality, not uncalibrated direction labels or risk scores.
-Terminal tables abbreviate Docker IDs while the evidence artifacts retain full Docker and cgroup
-identities for local auditability.
-The trend command returns success for every valid report, including reports with no eligible epochs.
-Every semantic `memory.max` change closes an observation epoch.
-Unavailable `memory.current` closes an epoch; unavailable or unlimited `memory.max` preserves the
-usage trend but prevents a time-to-limit estimate.
-Overlapping evidence sessions for the same strict container identity are rejected as ambiguous input.
-An absent container becomes an explicit observation gap, not a silently continuous period or a new
-identity.
+## Near-term priorities
 
-### Delivered outcomes
+### Maintenance and a possible v0.12.1
 
-- Typed internal evidence traversal that preserves schema-v1 compatibility.
-- Explicit domain, adapter, application, and presentation boundaries.
-- Cross-session continuity and comparability diagnostics.
-- Container observation epochs based on an unchanged full Docker ID and cgroup path, preventing
-  unsafe conclusions across recreation, resets, or gaps.
-- Trend reports for memory usage and forecast eligibility across compatible sessions.
-- Stable result codes for invalid artifacts, valid-but-ineligible data, and available trends.
-- Streaming analysis limited to 128 manifest artifacts and 4,096 active container observation epochs.
-- A human-readable table for local operational analysis; a versioned JSON result format is deferred
-  to a later release.
-- Deterministic fixtures covering gaps, interrupted sessions, limit changes, unavailable metrics, and
-  container identity changes.
+1. Reproduce the reported empty mount source on a non-cgroup2 mountinfo line.
+   Capture a regression fixture before changing parsing. Verify that malformed
+   cgroup2 entries still fail and that valid unified roots remain discoverable.
+2. Classify CTest cases by purpose. Check that selecting a label runs the intended
+   subset and that the full CI run still includes every existing test.
+3. Review the factory parameter question deferred in ADR-085 separately. Document
+   downstream compatibility and migration costs before choosing a release.
 
-### Explicit non-goals
+Cut a patch only if the findings warrant a compatible fix. Reserve incompatible
+public API changes for a separately approved release.
 
-- No daemon, scheduler, remote service, database, dashboard, alert delivery, or automatic tuning.
-- No assertion that a persistent growth pattern confirms a memory leak.
-- No OOM prediction or automatic container/cgroup action.
+### v0.13.0 — Explain memory growth
 
-## v0.8: predictive evaluation and advisory intelligence
+Start with `trends analyze`. Keep the existing forecast model and evaluation as
+baselines. Use existing schema-2 evidence without requiring operators to resample
+historical sessions.
 
-### Planned outcomes
+- Estimate rates for current, anonymous, file-backed, shared and swap memory over
+  actual observation times. Report the usable window for each signal. These
+  measurements overlap or use separate accounting and cannot be summed as a partition.
+- Derive interval pressure from changes in PSI some and full totals. Examine refault
+  and major fault counter changes alongside pressure. Reject invalid intervals and
+  counter resets for the affected calculation.
+- Distinguish observed growth from suspected causes. File growth alone cannot establish
+  that cache is reclaimable. Rising swap use alongside stalls cannot establish swap
+  thrashing. Show supporting observations and allow inconclusive results.
+- Preserve schema-1 trends and mixed-session continuity. Keep missing, unavailable
+  and unexposed signals distinct from measured zero. Do not bridge missing evidence
+  when computing a rate for an optional signal.
 
-- Replay and temporal-holdout backtesting of `memory.current` forecasts using retained evidence
-  traces, with the first eligible forecast attempt in each usage epoch.
-- Documented eligible and evaluated counts, coverage, MAE, bias, stable row statuses, and explicit
-  incomplete-evidence exclusions.
-- A human-readable `memoptima forecast evaluate <MANIFEST>` report with per-epoch outcomes and
-  aggregate metrics.
-- Explainable advisory reports connecting assessments, trends, and safe operator investigation steps.
-- Conservative indicators for anomalous behavior and suspected persistent memory growth.
-- Provenance for the evidence, rules, and model inputs behind every advisory result.
+Before release, compare legacy results against the baseline. Exercise controlled
+anonymous growth, cache and tmpfs growth, swap pressure, stable use, bursts, resets,
+gaps and container recreation. Measure classification coverage, false positives,
+missed cases, detection delay and abstentions on labeled scenarios. Record peak
+memory and runtime on bounded workloads. Agree on thresholds before claiming
+diagnostic accuracy.
 
-### Explicit non-goals
+## From analysis to operator decisions
 
-- No claim that an anomaly or persistent growth indicator proves a defect or memory leak.
-- No automatic remediation, resource-limit changes, or rollback implementation.
-- No v0.8 evaluation claim about time-to-limit accuracy or OOM prediction.
-- No machine-readable evaluation-report contract until a separately approved versioned schema.
+| Target | Planned capability | Evidence needed before release |
+|---|---|---|
+| 0.14.0 | Versioned JSON reports for the four offline commands and `assess containers`. Keep text as the default. | Define report versions independently of application and evidence versions. Test deterministic output, precision, unavailable values, errors, size limits and unchanged default output. |
+| 0.15.0 | Compare historical observations with proposed `memory.high` and `memory.max` values offline. | Verify sample counts, observed peaks and minimum headroom for both schemas. Label duration estimates with coverage, gaps and interpolation assumptions. Replay cannot establish actual throttling or OOM outcomes under changed limits. |
+| 0.16.0 | Read-only recommendations with workload identity, sessions, epochs, horizons and supporting observations. | Evaluate candidate models on comparable holdouts per workload and horizon. Aggregate skill alone cannot select a model for one container. Test regime changes and abstention when history is insufficient. |
+| 0.17.0 | Run proposed `memory.high` decisions in shadow mode. Record intended actions, reasons and rollback triggers. | Demonstrate zero writes, bounded decisions and predictable behavior under stale data, restarts and oscillating pressure. Validate decisions against controlled workloads. |
 
-## v0.9: terminal rendering and streaming-contract hardening
+## Optional control and production readiness
 
-### Planned outcomes
+### v0.18.0 — Conditional active control
 
-- A shared internal CLI formatter that renders control bytes in artifact-derived cgroup paths
-  visibly and without terminal control effects.
-- Identical safe rendering in `trends analyze` and `forecast evaluate`, while preserving the
-  unmodified path for identity and analysis.
-- An explicit public `ArtifactSink` lifecycle contract that callbacks are provisional until artifact
-  traversal succeeds.
-- Regression tests for control bytes, terminal escape sequences, normal printable paths, and
-  traversal failure behavior.
+Active control requires a separate owner-approved security and execution design.
+Keep the analytical core usable without a privileged executor. Restrict any executor
+to explicitly authorized `memory.high` changes and default to dry-run.
 
-### Explicit non-goals
+Before enabling writes, demonstrate identity revalidation, minimum and maximum
+bounds, step limits, cooldowns, hysteresis and detection of conflicting controllers.
+Test audit records, crash recovery and rollback without overwriting newer external
+changes. Measure application latency separately from PSI. Shadow observations
+alone cannot validate the effects of real interventions.
 
-- No evidence-schema change, artifact rejection rule, identity normalization, or change to ordinary
-  printable CLI output.
-- No generalized terminal-escaping migration outside the two evidence-derived table cells.
-- No new monitoring, forecasting, intelligence, recommendation, or automatic-action capability.
+### v0.19.0 — Distribution and compatibility
 
-## v0.9.1: trust-boundary remediation
+Define support and migration policies for historical evidence, CLI behavior, JSON
+reports and the public C++ surface. Exercise CPack archives, Debian and RPM packages
+on the supported distribution matrix. Verify checksums, contents, installation,
+upgrades and removal before automating release distribution.
 
-### Planned outcomes
+### v1.0.0 — Stable local release
 
-- Shared safe rendering of untrusted artifact, manifest, path, and live cgroup-warning text in CLI
-  standard output and standard error.
-- Schema validation that aligns artifact container IDs with the Docker ID contract, bounds values
-  narrowed to uint32_t, and constrains application-version text to a terminal-safe grammar.
-- End-to-end terminal-safety coverage for every artifact-reading command.
-- Public release notes that identify the narrower v0.9.0 terminal-hardening boundary.
+Publish the supported contracts and known limitations. Require reproducible
+compatibility, accuracy, resource and installation results for the supported
+feature set. A read-only release with simulation and advice can proceed if active
+control remains experimental or deferred.
 
-### Explicit non-goals
+## Longer-term directions for 1.x
 
-- No evidence-schema version change or public typed trust-text API.
-- No duplicate-JSON-key parser policy; that is v0.10 planning work.
-- No forecast, trend, assessment, intelligence, or automatic-action behavior change.
+These are research and integration options. Each needs its own scope, security
+review and owner decision. The milestones below have no fixed release dates.
 
-## v0.10: forecast evaluation integrity
+| Horizon | Direction | Question to resolve |
+|---|---|---|
+| 1.1 | Kubernetes CRI, Podman and rootless cgroup v2 discovery | How should identity survive restarts, pod replacement, namespaces and runtime changes? |
+| 1.2 | Process correlation and optional eBPF diagnostics | What attribution is defensible with bounded overhead, limited privileges and missing events? |
+| 1.3 | Fleet export, OpenTelemetry and Prometheus | How can transport preserve provenance and tenant isolation without adding host identifiers to local artifacts? |
+| 1.4 | Change-point detection, seasonal models and prediction intervals | Do new models improve held-out accuracy and calibrated coverage across workload regimes? |
 
-Before Intelligence features, MemOptima must correct forecast-evaluation continuity across session
-gaps, coalesce repeated unavailable memory-current observations, preserve both exclusion and
-underlying diagnostic reasons, define the evaluated forecast-model contract, and add horizon-aware
-and baseline-relative accuracy reporting. It must also remove duplicated bounded catalog/replay
-logic and define duplicate-JSON-key handling.
+## Review and release gates
 
-## v0.11: assessment signal semantics
-
-Before anomaly or suspected-growth indicators, MemOptima must validate the meaning of cumulative OOM
-counters and page-cache evidence in assess and sample. This work will define which changes are
-causal signals, which are context only, and which evidence is insufficient for a risk claim.
-
-## Beyond v0.11
-
-Potential future work includes a bounded service mode, dashboard, alerts, external integrations, and
-an explicitly approved least-privilege action executor. Each requires its own scope, security model,
-and owner decision before implementation.
-
-## Release gates
-
-Every release must preserve existing behavior unless an owner-approved decision states otherwise and
-must pass appropriate formatting, unit, integration, sanitizer, Release memory-safety, installation,
-and authorized Docker integration checks.
+- Keep core code in C++23. Preserve behavior outside approved changes and maintain
+  independently testable modules with bounded resource use.
+- Require proportionate unit and integration tests, formatting, static analysis,
+  sanitizers, Release memory-safety checks, installation and authorized Docker checks.
+- Require green quality checks, an applicable CodeQL result, independent review and
+  owner approval before merge. Only the documented, explicitly approved solo-maintainer
+  exception in [AGENTS.md](AGENTS.md) can substitute for unavailable independent review.
+  Request automated review when available and record any service or quota limitation.
+- Record verification against the exact candidate. Compare the final tree with that
+  candidate and repeat affected checks. Obtain separate owner authorization for
+  signing and pushing a release tag and for publishing the release.
