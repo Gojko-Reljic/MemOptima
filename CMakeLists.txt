@@ -257,6 +257,7 @@ if(BUILD_TESTING)
     )
     FetchContent_MakeAvailable(googletest)
 
+    include(tests/test_labels.cmake)
     add_subdirectory(tests)
 
     if(TARGET memoptima_clang_tidy_check)
@@ -268,6 +269,7 @@ if(BUILD_TESTING)
         NAME MemOptimaFormat
         COMMAND "${CMAKE_COMMAND}" --build "${PROJECT_BINARY_DIR}" --target memoptima_format_check
     )
+    memoptima_label_directory_tests()
 endif()
 
 # Run Valgrind only for Release: Debug already uses sanitizers, and combining both is not useful.

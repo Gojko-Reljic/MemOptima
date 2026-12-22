@@ -167,6 +167,8 @@ add_subdirectory(fuzz)
 
 include(GoogleTest)
 gtest_discover_tests(memoptima_core_tests DISCOVERY_MODE PRE_TEST)
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_labels.cmake")
 
 find_program(MEMOPTIMA_TIMEOUT_EXECUTABLE timeout REQUIRED)
 
@@ -295,3 +297,5 @@ add_test(
         "-DMEMOPTIMA_EXECUTABLE=$<TARGET_FILE:memoptima>"
         -P "${PROJECT_SOURCE_DIR}/tests/inspect_versions_command_test.cmake"
 )
+
+memoptima_label_directory_tests()
