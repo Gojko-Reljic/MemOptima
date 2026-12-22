@@ -2556,6 +2556,45 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   older readers that depend on the existing sampling command. Bundling unrelated public
   factory changes would add a second migration and require a separate API decision.
 
+## ADR-086: Preserve cgroup v2 discovery with empty mount sources on unrelated filesystems
+
+- **Status:** Approved
+- **Reason:** In a private Linux mount namespace, mounting tmpfs with an empty source
+  produced a `/proc/self/mountinfo` line containing
+  `- tmpfs  rw,seclabel,size=1024k,uid=1000,gid=1000,inode64`.
+  The two spaces delimit an empty source. Whitespace splitting discards
+  that field, so the parser reports too few fields before checking the filesystem
+  type. One such line blocks live Docker observation, assessment and sampling even
+  when the unified cgroup v2 root is unique and valid.
+- **Decision:** Keep the existing separator and minimum left-field checks.
+  When the right side has only two nonempty fields, accept it solely for a
+  filesystem other than `cgroup2` if the original right side consists of a nonempty
+  filesystem type, exactly two ASCII spaces and one nonempty super-options field.
+  Ignore that unrelated mount and continue scanning the entire input. Preserve
+  existing handling of records with three or more right-side fields.
+  For example, accept `- tmpfs  rw` but retain `invalid_format` for `- tmpfs rw`,
+  `- cgroup2  rw` and records missing super options. The exception does not apply
+  to cgroup2 bind mounts either.
+- **Consequences:** An unrelated empty source can no longer mask a missing or
+  ambiguous unified root. Preserve the existing root selection, path decoding,
+  UTF-8 and size checks, error mapping and diagnostics for rejected records.
+  No public API, CLI output format, artifact schema or offline reader changes
+  are proposed.
+- **Alternatives considered:** Lowering the minimum field count globally would
+  accept truncated records. Skipping unrelated filesystems before structural
+  validation would hide other malformed lines. Returning at the first valid root
+  would miss later conflicting roots. Changing the shared whitespace rules would
+  affect fields outside this exception.
+- **Verification plan:** Add parser cases with the empty source before and after
+  a valid root, repeated unrelated mounts, no root (`cgroup_v2_not_found`) and two
+  roots (`ambiguous_cgroup_v2_mount`). Cover ordinary `none`, missing separators,
+  short left sides, missing options, a single space, tabs, longer whitespace runs
+  and empty sources on cgroup2 roots and bind mounts. Retain the existing parser
+  suite. In a private mount namespace, compare tmpfs sources `none` and the empty
+  string, confirming the actual mountinfo bytes first. Verify that both cases
+  reach the same discovery outcome for single and list observation and assessment,
+  and that one-sample collection produces a readable artifact in both cases.
+
 ## Pending decisions
 
 | ID | Decision required before implementation |

@@ -161,10 +161,16 @@ parse_cgroup_v2_mount_point(std::string_view text) {
 
         const std::vector<std::string_view> left_fields =
             split_ascii_whitespace(line.substr(0, separator));
-        const std::vector<std::string_view> right_fields =
-            split_ascii_whitespace(line.substr(separator + 3));
+        const auto right = line.substr(separator + 3);
+        const auto right_fields = split_ascii_whitespace(right);
 
-        if (left_fields.size() < 6 || right_fields.size() < 3) {
+        // Splitting loses the empty source in e.g. "tmpfs  rw". Check the original
+        // delimiters so a truncated record or a cgroup2 mount cannot use this exception.
+        const bool unrelated_empty_source =
+            right_fields.size() == 2 && right_fields[0] != "cgroup2" &&
+            right.starts_with(right_fields[0]) && right.substr(right_fields[0].size(), 2) == "  " &&
+            right.substr(right_fields[0].size() + 2) == right_fields[1];
+        if (left_fields.size() < 6 || (right_fields.size() < 3 && !unrelated_empty_source)) {
             return std::unexpected(make_error(MountInfoParseErrorCode::invalid_format,
                                               "Mount information line has too few fields."));
         }
