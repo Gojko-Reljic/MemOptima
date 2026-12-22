@@ -90,15 +90,18 @@ definite or indirect leaks.
 
 ### Select tests by label
 
-After building a preset, list its labels or run a subset. Repeat `-L` to require both
-labels. Use a single expression with `|` to match either label. The examples fail
-if the selection is empty.
+After building a preset, list its labels or run a subset. Use a single `-L`
+expression with `|` to match either label. Matching both labels with repeated `-L` options
+requires CTest 3.21 or newer. CTest 3.20 applies only the last `-L` filter.
+Use `--no-tests=error` to fail on an empty selection.
 
 ```bash
 ctest --preset debug --print-labels
-ctest --preset debug --no-tests=error -L '^unit$' -L '^cgroup$'
 ctest --preset debug --no-tests=error -L '^(forecast|trends)$'
 ctest --preset release --no-tests=error -L '^compatibility$'
+
+# CTest 3.21 or newer: select tests labeled both unit and cgroup.
+ctest --preset debug --no-tests=error -L '^unit$' -L '^cgroup$'
 ```
 
 Each test has one primary label. Use `unit` for isolated GoogleTest cases,
