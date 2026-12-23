@@ -46,19 +46,18 @@ The linked scope documents preserve the behavior and limits of each release.
 
 ## Near-term priorities
 
-### Maintenance and a possible v0.12.1
+### v0.12.1 — Maintenance
 
-1. Reproduce the reported empty mount source on a non-cgroup2 mountinfo line.
-   Capture a regression fixture before changing parsing. Verify that malformed
-   cgroup2 entries still fail and that valid unified roots remain discoverable.
-2. Classify CTest cases by purpose. Check that selecting a label runs the intended
-   subset and that the full CI run still includes every existing test.
+1. **Completed.** Added regression coverage and fixed discovery when an unrelated
+   mount has an empty source. Malformed cgroup2 entries still fail validation.
+2. **Completed.** Classified CTest cases by purpose while retaining full CI runs.
+   The sampling test now handles hosts with active Docker containers.
 3. **Completed.** [ADR-087](DECISIONS.md#adr-087-retain-the-public-snapshot-and-sampling-factories-and-forecast-result-aggregates)
    resolved the question deferred in ADR-085. The existing factory signatures and
    forecast result aggregates remain unchanged. No downstream migration is required.
 
-Cut a patch only if the findings warrant a compatible fix. Reserve incompatible
-public API changes for a separately approved release.
+The [patch scope](docs/0.12.1-scope.md) is approved. Candidate verification
+and publication are separate steps.
 
 ### v0.13.0 — Explain memory growth
 

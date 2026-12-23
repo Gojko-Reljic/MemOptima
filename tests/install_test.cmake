@@ -42,6 +42,8 @@ foreach(required_file
     "${installed_document_directory}/DECISIONS.md"
     "${installed_document_directory}/0.12.0-scope.md"
     "${installed_document_directory}/releases/0.12.0-release-notes.md"
+    "${installed_document_directory}/0.12.1-scope.md"
+    "${installed_document_directory}/releases/0.12.1-release-notes.md"
     "${installed_document_directory}/fixtures/schema_v2.jsonl"
     "${installed_document_directory}/fixtures/inspect_v2.txt"
     "${installed_document_directory}/user-guide.md"
