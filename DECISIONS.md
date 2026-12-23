@@ -2648,6 +2648,57 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   projection availability, and evaluation metrics and status handling. This decision
   requires no production, test, CLI, schema or build changes.
 
+## ADR-088: Prepare MemOptima 0.12.1 for release
+
+- **Status:** Approved
+- **Decision:** Prepare 0.12.1 as a maintenance release under ADR-069.
+  The only production fix since v0.12.0 is ADR-086. An unrelated filesystem
+  with an empty mount source can no longer prevent discovery of a valid unified
+  cgroup v2 root. Keep the existing rejection of malformed cgroup2 records and
+  ambiguous roots. Include the CTest labels, the sampling test correction for
+  hosts with active Docker containers, and the documentation updates through PR #109.
+- **Compatibility:** Retain the public C++ declarations, including the factories
+  and result aggregates covered by ADR-087. Preserve CLI syntax, exit conventions,
+  report formats and analysis semantics. Keep schema 1 as the sampling default,
+  schema 2 opt-in and version-1 manifests compatible with both. No migration is
+  required. Keep the CMake project version as the source for `--version` and
+  `session_start.application_version` in newly recorded sessions. Preserve the
+  original producer versions in historical evidence and fixtures.
+- **Release preparation:** Set the project version to 0.12.1.
+  Add `docs/0.12.1-scope.md` and `docs/releases/0.12.1-release-notes.md`, link
+  them from the README and verify their installation alongside the 0.12.0 guides.
+  Mark the mountinfo and CTest work complete in the roadmap. Keep multi-signal
+  analysis and any new public contracts outside this patch.
+- **Candidate verification:** In a separate follow-up, record the exact candidate
+  commit and tree, environment, commands and results in
+  `docs/releases/0.12.1-verification.md`. The earlier 0.12.0-based readiness
+  checks do not certify the versioned candidate.
+  - Verify the installed CLI reports `memoptima 0.12.1` and documentation links
+    resolve. For default, explicit v1 and explicit v2 sessions, check that
+    `session_start.application_version` is `0.12.1` and every record carries
+    the expected schema version.
+  - Compare public headers and all four offline commands against signed v0.12.0.
+    Compare stdout, stderr and exit status on identical inputs at identical paths.
+    Exercise historical and new sessions with both binaries, mixed manifests
+    and rejection of schema changes within a session.
+  - Repeat the private mount namespace comparison with ordinary and empty tmpfs
+    sources. Confirm discovery, assessment, sampling and artifact inspection.
+    Run the sampling and inspection tests with zero, one and two supported
+    containers. Verify label coverage and retain unfiltered full test runs.
+  - Repeat formatting, GCC and Clang sanitizer suites, full Clang-Tidy, Release
+    and installation tests, Valgrind, authorized Docker integration, fuzz smoke
+    tests and resource benchmarks including both ADR-074 serializer cases.
+- **Release boundary:** Each PR requires green quality checks, applicable CodeQL
+  results, independent review or a documented owner-approved solo-maintainer
+  exception, and owner approval before merge. Compare the final main tree with
+  the tested candidate, account for the verification record and repeat affected
+  checks for any other changes. Confirm green Quality and CodeQL results on the
+  final commit. Signing and pushing `v0.12.1` and publishing the GitHub release
+  require separate owner authorizations. Approval of this ADR grants neither.
+- **Alternatives and consequences:** Waiting for 0.13 would delay the discovery
+  fix for affected hosts. Bundling new analysis or an API redesign would expand
+  the compatibility and migration burden beyond the scope of a patch.
+
 ## Pending decisions
 
 No decisions are pending.

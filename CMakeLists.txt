@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(MemOptima VERSION 0.12.0 LANGUAGES CXX)
+project(MemOptima VERSION 0.12.1 LANGUAGES CXX)
 
 include(CTest)
 include(FetchContent)
@@ -209,7 +209,9 @@ memoptima_install_guide(docs/user-guide.md)
 memoptima_install_guide(docs/evidence-artifact-format.md)
 
 install(
-    FILES "${PROJECT_SOURCE_DIR}/docs/releases/0.12.0-release-notes.md"
+    FILES
+        "${PROJECT_SOURCE_DIR}/docs/releases/0.12.0-release-notes.md"
+        "${PROJECT_SOURCE_DIR}/docs/releases/0.12.1-release-notes.md"
     DESTINATION "${CMAKE_INSTALL_DOCDIR}/releases"
 )
 
@@ -240,6 +242,7 @@ install(
         "${PROJECT_SOURCE_DIR}/docs/0.11.0-scope.md"
         "${PROJECT_SOURCE_DIR}/docs/0.11.1-scope.md"
         "${PROJECT_SOURCE_DIR}/docs/0.12.0-scope.md"
+        "${PROJECT_SOURCE_DIR}/docs/0.12.1-scope.md"
         "${PROJECT_SOURCE_DIR}/docs/trend-manifest-format.md"
         "${PROJECT_SOURCE_DIR}/docs/trend-report-format.md"
         "${PROJECT_SOURCE_DIR}/docs/forecast-evaluation-report-format.md"
