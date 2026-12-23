@@ -157,3 +157,5 @@ if(MEMOPTIMA_BUILD_FUZZERS)
         CXX_EXTENSIONS OFF
     )
 endif()
+
+memoptima_label_directory_tests()

@@ -88,6 +88,37 @@ This target checks `status`, `processes`, raw Docker container observation, both
 paths, invalid container-ID handling, and a controlled `monitor` interruption for memory errors and
 definite or indirect leaks.
 
+### Select tests by label
+
+After building a preset, list its labels or run a subset. Use a single `-L`
+expression with `|` to match either label. Matching both labels with repeated `-L` options
+requires CTest 3.21 or newer. CTest 3.20 applies only the last `-L` filter.
+Use `--no-tests=error` to fail on an empty selection.
+
+```bash
+ctest --preset debug --print-labels
+ctest --preset debug --no-tests=error -L '^(forecast|trends)$'
+ctest --preset release --no-tests=error -L '^compatibility$'
+
+# CTest 3.21 or newer: select tests labeled both unit and cgroup.
+ctest --preset debug --no-tests=error -L '^unit$' -L '^cgroup$'
+```
+
+Each test has one primary label. Use `unit` for isolated GoogleTest cases,
+`integration` for those exercising multiple components or real files, `cli` for
+command checks, `fuzz` for deterministic corpus replay, `installation` for the
+installed tree and `format` for source formatting.
+
+Optional labels select a topic (`evidence`, `sampling`, `forecast`, `evaluation`,
+`trends`, `assessment`, `linux`, `cgroup`, `terminal`) or a purpose
+(`compatibility` for cross-version behavior and `regression` for selected known
+failures and saved corpora). Register new suites and explicit tests in
+`tests/test_labels.cmake`. Review individual cases in mixed suites such as
+`TrendManifest`, where the loader tests use the filesystem.
+
+Omit filters for the full suite used by CI. Docker integration, Release Valgrind,
+resource benchmarks and active fuzzing remain separate, explicit checks.
+
 ## Run
 
 ```bash
