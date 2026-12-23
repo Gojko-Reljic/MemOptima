@@ -53,8 +53,9 @@ The linked scope documents preserve the behavior and limits of each release.
    cgroup2 entries still fail and that valid unified roots remain discoverable.
 2. Classify CTest cases by purpose. Check that selecting a label runs the intended
    subset and that the full CI run still includes every existing test.
-3. Review the factory parameter question deferred in ADR-085 separately. Document
-   downstream compatibility and migration costs before choosing a release.
+3. **Completed.** [ADR-087](DECISIONS.md#adr-087-retain-the-public-snapshot-and-sampling-factories-and-forecast-result-aggregates)
+   resolved the question deferred in ADR-085. The existing factory signatures and
+   forecast result aggregates remain unchanged. No downstream migration is required.
 
 Cut a patch only if the findings warrant a compatible fix. Reserve incompatible
 public API changes for a separately approved release.
