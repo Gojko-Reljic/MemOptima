@@ -2595,8 +2595,59 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   reach the same discovery outcome for single and list observation and assessment,
   and that one-sample collection produces a readable artifact in both cases.
 
+## ADR-087: Retain the public snapshot and sampling factories and forecast result aggregates
+
+- **Status:** Approved
+- **Context:** ADR-085 deferred the public parameter question. The four declarations
+  have different roles. Only two are factories. Under ADR-069 as amended by ADR-073,
+  these headers are public through the project targets even though the CLI install
+  does not ship a C++ SDK.
+- **Decision:** Keep all four declarations unchanged for 0.12.1. This resolves the
+  question deferred in ADR-085 without scheduling a public API migration for 0.13.
+  Preserve the existing factory signatures, return types and semantics, and the
+  names, order, types and aggregate initialization of both forecast results.
+  Use designated initializers when constructing evaluation rows in project code.
+- **Factory inputs:**
+  - `MemorySnapshot::create` takes four consecutive `std::uint64_t` byte counts.
+    The private `Values` type names them only after validation. The parser supplies
+    named metrics, but callers can still swap values and pass validation. For example,
+    exchanging available RAM and total swap in `(100, 40, 20, 5)` produces another
+    valid snapshot. Preserve the checks for positive total RAM, available RAM within
+    total RAM and free swap within total swap, in that order.
+  - `SamplingEvidenceSample::create` takes seven arguments. Planned offset and
+    schedule delay both use milliseconds, separated by the capture timestamp.
+    Their order matters even though the durations are not adjacent. The v1 session
+    runner supplies distinct named values. Preserve timing, sequence, skipped count
+    and ownership of the container and warning vectors.
+- **Forecast results:**
+  - `MemoryCurrentProjection` returns an availability enum and optional byte count
+    from `project_after`. It has no same-type input pair. The two byte arguments of
+    `MemoryCurrentForecast::estimate_duration_to` belong to a separate operation
+    outside this decision.
+  - `ForecastEvaluationRow` has four adjacent optional doubles. The analyzer already
+    initializes fields by name. Keep the metrics directly accessible and preserve
+    the distinct status, underlying status and closure information (ADR-052 and
+    ADR-054). A constructor would remove aggregate initialization, and nesting the
+    metrics would change member access and aggregate initialization for consumers.
+- **Alternatives and consequences:** Replacing positional factories with parameter
+  objects would require callers to migrate. Public aggregates permit positional
+  initialization too, so they cannot by themselves prevent swaps. Adding a `create`
+  overload preserves ordinary calls but makes expressions such as
+  `auto factory = &MemorySnapshot::create;` ambiguous. A separately named factory
+  could coexist with the original and avoid that ambiguity, at the cost of another
+  public entry point and parallel test coverage. Retaining the current API leaves
+  positional mistakes possible but requires no downstream source changes.
+- **Reconsideration:** Reopen for a demonstrated call-site defect, a new required
+  input or a concrete need to enforce stronger invariants. Evaluate distinct types
+  for compile-time separation and a separately named entry point for incremental
+  migration. Any public redesign needs its own approved minor-release decision,
+  migration examples, compatibility tests and release notes before 1.0.
+- **Verification:** Compare public headers with v0.12.0. Check that callers can
+  still take both factory addresses with deduced types and that the two results
+  remain aggregates. Exercise snapshot validation, sampling timing and serialization,
+  projection availability, and evaluation metrics and status handling. This decision
+  requires no production, test, CLI, schema or build changes.
+
 ## Pending decisions
 
-| ID | Decision required before implementation |
-|---|---|
-| Public factory parameter objects | Before v0.12 changes `MemorySnapshot::create`, `SamplingEvidenceSample::create`, `MemoryCurrentProjection`, or `ForecastEvaluationRow`, decide whether their adjacent same-type parameters should become named public parameter objects while preserving compatibility expectations. |
+No decisions are pending.
