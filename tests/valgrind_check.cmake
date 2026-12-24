@@ -10,15 +10,23 @@ if(NOT DEFINED MEMOPTIMA_TIMEOUT_EXECUTABLE)
     message(FATAL_ERROR "MEMOPTIMA_TIMEOUT_EXECUTABLE must be provided.")
 endif()
 
+# Reserve a Memcheck failure code outside the expected CLI statuses (0, 1 and 2).
+set(memcheck_error_exit_code 99)
+
 # Fail for memory errors and definite or indirect leaks, but do not fail only for still-reachable memory.
 set(MEMOPTIMA_VALGRIND_OPTIONS
     --leak-check=full
     --show-leak-kinds=definite,indirect
     --errors-for-leak-kinds=definite,indirect
-    --error-exitcode=1
+    --error-exitcode=${memcheck_error_exit_code}
 )
 
 function(run_valgrind_command command_name expected_exit_code)
+    if(expected_exit_code EQUAL memcheck_error_exit_code)
+        message(FATAL_ERROR
+            "Expected CLI exit code for ${command_name} conflicts with Valgrind error code ${memcheck_error_exit_code}.")
+    endif()
+
     execute_process(
         COMMAND "${MEMOPTIMA_VALGRIND_EXECUTABLE}" ${MEMOPTIMA_VALGRIND_OPTIONS}
             "${MEMOPTIMA_EXECUTABLE}" ${ARGN}
