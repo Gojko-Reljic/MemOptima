@@ -2699,6 +2699,165 @@ finite, finite-to-unlimited, and unlimited-to-finite changes.
   fix for affected hosts. Bundling new analysis or an API redesign would expand
   the compatibility and migration burden beyond the scope of a patch.
 
+## ADR-089: Add optional multi-signal evidence to memory trends
+
+- **Status:** Approved
+- **Scope:** Define the analysis boundary and evidence rules for the 0.13 series.
+  Start with descriptive measurements in `trends analyze`. Keep the sampling
+  default, both artifact schemas, manifest version 1, inspection, assessment,
+  forecast model and forecast evaluation unchanged. No resampling is required.
+- **Context:** ADR-082 accepts schema 2 but the trend replay sink forwards only
+  strict identity, projected current and maximum, timing and completion context.
+  The typed stream already provides `schema_v2_memory` under ADR-077. The legacy
+  epoch can span sessions, absent identities and sparse intervals. Reusing its
+  endpoints for every signal would imply coverage the evidence does not provide.
+
+### Compatibility and report boundary
+
+Preserve `trends analyze <MANIFEST>` and `analyze_trend_manifest` for existing
+callers. Keep the table, ordering, empty result, errors and exit codes for
+existing invocations. Extend the ADR-084 schema-label exception into 0.13 only
+for the two unchanged reports (default trends and forecast evaluation).
+Apply ADR-069 to the new report.
+
+Provide a separate read-only view. The proposed spelling
+`trends analyze <MANIFEST> --signals` remains subject to CLI contract approval.
+Identify the schema versions actually replayed, even for empty sessions, and
+retain a link from each detail to the canonical Docker ID, exact cgroup path
+and epoch index. Show the legacy result separately from each signal's value,
+unit, support, actual start and end times, session reference, availability and
+break reason. Preserve sparse and incomplete evidence flags. Use the existing
+exit conventions (0 for successful analysis including unavailable measurements,
+1 for analysis or output failure, 2 for invalid usage).
+
+The required inputs are the existing trend inputs. Every additional measurement
+is optional. Keep schema-1 observations in the legacy analysis. Mark metrics missing from
+the schema-1 projection separately from `not_exposed`, `unavailable` and an
+observed zero. Do not recover extra values from raw schema-1 JSON. Equivalent
+projected evidence must still give equivalent default results across versions.
+
+### Replay and ownership
+
+- Share ADR-082 catalog validation, session ordering, overlap checks, traversal
+  and replay metadata comparison. Read the schema from the replayed session
+  start. Matching catalog metadata does not prove identical file contents.
+  Validate all records, including unused signals. Never emit partial analysis
+  on validation, replay or analyzer failure.
+- Keep one authority for epoch transitions in the trends layer. During the
+  existing replay, route accepted observations and boundary events to an optional
+  accumulator keyed by identity and epoch index. Join by that key before final
+  ordering. Do not infer epoch membership from sorted timestamps or replay files
+  again. The CLI renders completed results and never interprets raw metrics.
+- Preserve the public `TrendObservation`, `TrendEpochResult`, `TrendAnalysis`,
+  analyzer calls and service signature. Prefer a separately named service and
+  result for the new view so aggregate initializers and function addresses stay
+  valid. Keep evidence access through public typed interfaces. Introduce no
+  dependency from trends to forecast evaluation or live Linux collectors.
+- Keep the existing 4,096 active and 4,096 total epoch limits. Use bounded
+  per-epoch state for a fixed signal set, online statistics and last sample
+  positions. Avoid retaining samples, diagnostic strings or an unbounded list
+  of segments. Use sample ordinals to detect absences without scanning every
+  active identity for every sample. Discard optional state on failure.
+
+### Measurement windows
+
+1. Preserve all legacy continuity decisions, including duplicate rejection,
+   unavailable current, changed maximum, non-increasing capture time and
+   ADR-020 sparse gaps. Missing optional data never ends a legacy epoch.
+   Equal IDs at different paths remain distinct. Identical ID and path do
+   not prove uninterrupted cgroup lifetime.
+2. For each additional gauge, report the latest contiguous run ending at the
+   epoch's last eligible observation. Restrict it to one session and one epoch.
+   Require consecutive samples containing the identity and an observed value.
+   Break on absence, missing sequence, sparse gap or missing metric. Start again
+   at the next observed value. A missing final value yields its own reason,
+   without falling back to an older rate. Retain the reason the run was cut.
+   A session boundary always starts fresh, even between two schema-2 sessions.
+3. Derive signed bytes per second for `stat_anonymous_bytes`,
+   `stat_file_backed_bytes`, `stat_shmem_bytes` and `swap_current_bytes`.
+   Fit an online least-squares line with an intercept against elapsed seconds
+   from the first capture in the run. Center byte values before conversion
+   to avoid losing small changes on a large baseline. Use signed differences
+   without unsigned underflow. Require at least three observations spanning at least ten
+   seconds, following ADR-021. Expose the sample count and elapsed time even
+   for insufficient support. A finite limit is unnecessary. Keep the original
+   epoch-wide `memory.current` rate and time-to-limit calculation intact.
+4. For a direct comparison, fit projected current on the same observations as
+   each gauge. Never compare slopes from different windows as simultaneous
+   evidence. Do not sum these rates or subtract file growth to produce a
+   working set. Linux file accounting includes tmpfs and shared memory.
+   See the [cgroup v2 memory controller](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory).
+5. For each counter, use only the last adjacent pair ending at the same epoch
+   endpoint, subject to the same continuity rules. Show both timestamps and
+   the interval duration. A pair suffices for an interval delta, even when
+   a gauge slope lacks support. For `psi_some` and `psi_full` use the observed
+   `total_microseconds` independently. Report the delta and stall percentage
+   `100 * delta_us / (elapsed_ms * 1000)`. Do not add some and full or
+   difference rolling averages. See [Linux PSI](https://docs.kernel.org/accounting/psi.html).
+   Report separate count deltas for `stat_workingset_refault_anon`,
+   `stat_workingset_refault_file` and `stat_pgmajfault`.
+6. Compare counters before subtraction. A decrease invalidates that pair for
+   that metric and establishes a new baseline. Do not compute a delta across
+   a missing endpoint. The next observed value starts a fresh baseline.
+   A zero delta is valid. Reject nonpositive elapsed time, arithmetic overflow,
+   nonfinite results and PSI fractions outside 0 through 100 percent
+   for the affected calculation. Never wrap, clamp or invent a zero. Preserve
+   valid siblings and distinguish invalid intervals from insufficient history.
+   An interval describes only that pair, not pressure throughout a longer fit.
+
+For example, at 0, 5 and 10 seconds, anonymous values of 10, 15 and 20 MiB
+support +1 MiB/s. A missing swap value at 5 seconds leaves one usable swap
+observation at 10 seconds. A PSI some increase of 250,000 microseconds over
+the final five seconds gives 5 percent. A simultaneous full counter decrease
+invalidates only that full interval. The legacy epoch remains intact.
+If a schema-1 observation follows at 15 seconds with unchanged identity and
+limit, the legacy rate continues while the extra signals show no schema-1
+projection. The next schema-2 session must build its own support.
+
+### Interpretation, alternatives and approval gates
+
+Keep observations distinct from inferred causes under ADR-022. File growth
+alone cannot establish reclaimability or rule out OOM. Swap growth with stalls
+cannot establish thrashing. Refaults and major faults do not identify a causal
+process. Missing pressure data cannot establish zero pressure. Do not emit
+risk labels, recommendations or automatic actions in this measurement step.
+
+A single shared complete-case window would discard available gauges whenever
+one optional source failed. Independent windows retain coverage at the cost of
+explicit alignment checks. Keeping only the latest run bounds memory but loses
+older valid segments and can leave short sessions without rates. A separate
+report avoids changing scripts that parse the original table.
+
+Before implementation, obtain owner approval for the concrete service types,
+event handoff, CLI grammar, help, output examples, status precedence and
+resource budget. Record these contracts and migration guidance in follow-up
+decisions. This decision covers architecture and measurement rules only.
+Keep JSON, new artifact fields and changes to forecast mathematics outside
+this work.
+
+Before adding classification, separately approve aligned input windows,
+thresholds, abstention rules and acceptance criteria. Use labeled anonymous,
+file-cache, tmpfs, swap-pressure, stable, burst and recreation scenarios.
+Measure coverage, false positives, missed cases, detection delay and abstentions
+on held-out scenarios before claiming diagnostic accuracy.
+
+### Verification required before release
+
+- Compare legacy stdout, stderr and exit status against signed v0.12.1 at
+  identical paths for v1, v2, both mixed orders, empty and invalid inputs.
+  Verify unchanged C++ callers, ordering, replay failures and resource limits.
+- Exercise irregular timing, two versus three samples, just below and exactly
+  ten seconds, decreasing gauges, exact and excessive gap thresholds, empty
+  samples, incomplete sessions, optional-source failures, identity changes,
+  duplicate observations and mixed v2/v1/v2 continuity.
+- Test each missing state, true zero, reset and recovery, large counters near
+  the unsigned maximum, out-of-range PSI and independent some/full coverage.
+  Compare online slopes with an independent batch fit. Check that the selected
+  windows, matched current rates and counter pairs use the stated timestamps.
+- Measure peak RSS and runtime against the baseline for maximum identity and
+  epoch counts, long streams and repeated gaps. Include report formatting and
+  confirm that the default path does not allocate optional per-signal state.
+
 ## Pending decisions
 
 No decisions are pending.
