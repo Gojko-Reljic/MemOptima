@@ -2858,6 +2858,217 @@ on held-out scenarios before claiming diagnostic accuracy.
   epoch counts, long streams and repeated gaps. Include report formatting and
   confirm that the default path does not allocate optional per-signal state.
 
+## ADR-090: Define the multi-signal trend service and result contract
+
+- **Status:** Approved
+- **Scope:** Specify the C++23 service, result invariants, internal event handoff,
+  status precedence and incremental storage budget required by ADR-089. The CLI
+  grammar, help, rendering, output examples and diagnostics need a separate
+  approved contract before implementation. This decision adds no classification,
+  JSON output, evidence fields or forecast changes.
+- **Context:** The ADR-034 analyzer owns epoch membership. Its public `observe`
+  reports success or failure, without exposing which epoch received a value.
+  The replay sink already sees typed signals, but the analyzer sees only the
+  legacy projection. Recovering membership from a final timestamp range is
+  ambiguous after a clock reversal. A second analysis pass could also observe
+  different file contents. Share the transition decision during replay.
+
+### Public entry point and migration
+
+Define the service in a new self-contained installed header
+`<memoptima/trends/trend_signal_analysis.hpp>` in `memoptima::trends`.
+The sole new service is `[[nodiscard]] analyze_trend_signal_manifest`. It takes
+one `const evidence::ArtifactManifest &` and returns
+`std::expected<TrendSignalAnalysis, TrendAnalysisError>` by value. It uses
+the existing error type and has no default arguments or overloads.
+
+Keep `analyze_trend_manifest`, the public analyzer methods, existing aggregates,
+enums and semantics unchanged. Existing source callers need no edits. Consumers
+opting in include the new header and call the new service explicitly. Rebuild
+for the minor release under ADR-069. Document the addition in the release notes.
+The default service creates no optional signal accumulator or result storage.
+
+### Owned results and provenance
+
+The following table specifies public aggregate members in declaration
+order. Use `std::` for standard types and the existing millisecond UTC
+`TrendTimePoint`. All indices below are zero-based except the existing epoch
+index and artifact sample sequence, which remain one-based.
+
+| Aggregate | Members in order |
+|---|---|
+| `TrendSignalAnalysis` | `TrendAnalysisSummary summary`, `vector<TrendSignalSession> sessions`, `vector<TrendSignalEpoch> epochs` |
+| `TrendSignalSession` | `size_t manifest_index`, `uint32_t schema_version`, `TrendTimePoint started_at`, `uint64_t requested_interval_ms`, `bool incomplete` |
+| `TrendSignalEpoch` | `TrendEpochResult epoch`, `size_t session_index`, `uint32_t sample_sequence`, four `TrendGaugeResult` members `anonymous`, `file_backed`, `shmem`, `swap`, two `TrendPressureResult` members `psi_some`, `psi_full`, three `TrendCounterResult` members `refault_anon`, `refault_file`, `major_faults` |
+| `TrendSignalWindow` | `uint64_t observation_count`, `optional<TrendTimePoint> first_at`, `optional<TrendTimePoint> last_at`, `uint64_t elapsed_ms`, `TrendSignalBreak break_reason` |
+| `TrendGaugeResult` | `TrendSignalWindow window`, `TrendSignalStatus status`, `optional<double> bytes_per_second`, `TrendSignalStatus current_status`, `optional<double> current_bytes_per_second` |
+| `TrendPressureResult` | `TrendSignalWindow window`, `TrendSignalStatus status`, `optional<uint64_t> delta_us`, `optional<double> stall_percent` |
+| `TrendCounterResult` | `TrendSignalWindow window`, `TrendSignalStatus status`, `optional<uint64_t> delta_count` |
+
+- Sessions follow catalog replay order, including empty and incomplete sessions.
+  `manifest_index` identifies the original `artifact_paths` entry. Match the
+  exact stored path, without resolution or filesystem access. For repeated
+  equal paths in a directly constructed manifest, consume matching input
+  positions in increasing order. Preserve existing manifest validation.
+  Take schema version from replay and incompleteness from successful traversal.
+- Each epoch owns its legacy result exactly once. Projecting `summary` and
+  the ordered `epoch` members must reproduce the existing analysis on identical
+  inputs. Sort by strict identity and epoch index. Never zip sorted results
+  with insertion-order signal state. No references into the manifest, catalog,
+  evidence records or analyzer survive the call.
+- `session_index` selects the session in `sessions` containing the epoch's last
+  observation with available current. `sample_sequence` identifies that sample.
+  All nine windows end there or are empty. A later absence or unavailable
+  current cannot move that endpoint. Preserve epoch-wide sparse, incomplete
+  and termination metadata independently of the endpoint session's flags.
+
+### Window and value invariants
+
+Map the nine named fields in order to the ADR-089 metrics
+`stat_anonymous_bytes`, `stat_file_backed_bytes`, `stat_shmem_bytes`,
+`swap_current_bytes`, `psi_some`, `psi_full`, `stat_workingset_refault_anon`,
+`stat_workingset_refault_file` and `stat_pgmajfault`. Extract PSI totals only.
+Use typed ADR-077 variants. Never infer availability from a numeric sentinel.
+
+- A zero-count window has no timestamps and zero elapsed milliseconds. One
+  observation has equal timestamps and zero elapsed time. Otherwise report
+  the first and last actual captures and their checked positive difference.
+  No window crosses a session or epoch. Keep the latest gauge run and only
+  the last counter pair. A reset or invalid pair retains both attempted
+  endpoints for inspection but contributes no numeric delta. The next pair
+  may start at the latest observed endpoint.
+- Each numeric optional is engaged exactly when its corresponding status is
+  `available`. PSI returns both numbers together. Zero and negative slopes
+  are values. Return finite doubles, exact unsigned count deltas and unrounded
+  percentages. Defer formatting to the presentation contract.
+- Fit the matched current rate on the gauge's exact support. Both statuses
+  agree for missing or insufficient support. Once eligible, evaluate each
+  slope independently so a numeric failure in one cannot hide the other.
+  The legacy epoch-wide rate is never substituted for a missing matched fit.
+
+### Status precedence and discontinuities
+
+Use two scoped enums, `TrendSignalStatus` and `TrendSignalBreak`, with
+underlying type `std::uint8_t`. The lists below define the enumerators in
+declaration order. For `TrendSignalStatus`, use the first applicable status
+for each calculation after successful validation.
+
+1. `absent_in_v1`, `not_exposed`, `unavailable` describe the endpoint's mutually
+   exclusive missing states. Each yields zero support. A schema-1 observation
+   still contributes to the legacy epoch.
+2. `insufficient_observations` applies below three consecutive observations
+   for gauges or two for counters. `insufficient_duration` applies only to
+   gauges with enough observations spanning less than 10,000 ms.
+3. `counter_reset` applies to a decreasing counter on an otherwise eligible
+   pair. `invalid_interval` applies to an invalid elapsed interval or PSI
+   fraction outside [0, 100]. `numeric_out_of_range` applies when required
+   arithmetic cannot safely produce a representable finite result. Check
+   arithmetic before testing a computed fraction. A non-increasing capture
+   already starts a new epoch under ADR-034 and cannot form a pair.
+4. `available` applies when all checks pass.
+
+`TrendSignalBreak` identifies why support starts where it does. Its values
+are `none`, `epoch_start`, `session_change`, `identity_absent`, `sequence_gap`,
+`sparse_gap`, `absent_in_v1`, `not_exposed`, `unavailable`. For an empty window
+use the endpoint's missing reason. For observed values choose the first
+applicable boundary in the order above excluding `none`, then use `none`
+if no boundary applies. The last three reasons refer to the immediately
+preceding missing metric. Carry a gauge's starting reason through its run.
+For counters record a boundary on a single baseline and use `none` for a
+tested pair. A reset is a pair status. Never test a pair across a boundary.
+
+For example, after a missing swap endpoint, the next observed swap has one
+sample, `insufficient_observations` and the preceding missing reason. Three
+consecutive points spanning ten seconds restore both eligible fits, retaining
+that reason. PSI totals 900, 100 and 100 microseconds at increasing adjacent
+captures yield a reset followed by an available zero delta.
+
+### Internal handoff and atomicity
+
+- Use the existing catalog and replay path. Start an optional session record
+  on the typed start event. Advance an ordinal for every accepted sample,
+  including empty samples. Supply capture time, sequence and session position.
+  Borrow the nine typed signals only for the current observation. The private
+  adapter converts them to values or missing states. A missing schema-2
+  payload in a schema-2 observation or an unexpected typed value is a replay
+  failure. Never downgrade either to `absent_in_v1`. Keep wire parsing and
+  filesystem access outside the pure analyzer.
+- Factor the existing observation transition into a private operation shared
+  by the public analyzer and the opt-in service. On success it identifies any
+  closed slot and any receiving slot, whether the latter is new and whether
+  this adjacent gap is sparse. A slot is a stable insertion index bound to one
+  strict identity and epoch index. Never expose a vector address. An unavailable
+  current can close a slot without opening one. A maximum or timestamp break
+  can close one and open another in the same event.
+- Run existing validation, duplicate checks and capacity checks before
+  committing a transition. Update signal state only for an accepted receiving
+  slot. Determine gaps from adjacent observations, never from sticky epoch
+  quality. Compare sample ordinals within the same session to detect absence.
+  Do not scan every epoch per sample. Keep the existing session-end propagation
+  of incomplete flags, including previously closed epochs.
+- Preserve ADR-035 failure ordering and ADR-082 metadata checks. Report
+  `catalog_failed` for catalog errors, `evidence_replay_failed` for traversal
+  or metadata failure and `analyzer_failed` for rejected transitions, invalid
+  internal associations or exhausted analysis bounds. Preserve the artifact
+  path for session failures. Return no partial analysis. Valid ineligible
+  measurements remain results. Join slots before the final sort and move
+  legacy rows into their owners without a second copy of identity strings.
+
+### Resource limits and verification
+
+Retain 128 manifest entries, 4,096 catalog windows per artifact, 4,096
+identities per sample and 4,096 active and total epochs. Budget additional
+storage as follows. These are design ceilings to verify, not measurements.
+
+| Incremental storage | Ceiling |
+|---|---:|
+| Fixed accumulator state per epoch, including matched fits | 2,048 bytes |
+| Additional result fields per epoch including padding | 1,024 bytes |
+| Session records, lookup indices and shared bookkeeping combined | 64 KiB |
+
+The per-row result cost is the size of `TrendSignalEpoch` minus the size of
+its embedded `TrendEpochResult`. Count any excess reserved slots in full.
+At 4,096 slots the two per-epoch allowances total 12 MiB. Allow at most
+12 MiB plus 64 KiB of additional retained analysis payload even during
+finalization. Count reserved capacity, temporary joins and owned allocations.
+Avoid per-sample histories, per-epoch path copies and duplicate full result
+buffers. Check sizes and capacity bounds before growth. Baseline evidence,
+catalog and legacy epoch storage, allocator overhead and CLI formatting are
+outside this payload budget. Measure process peak RSS and runtime separately
+including formatting. If a target cannot meet the ceilings, revisit the
+decision before shipping.
+
+Verify standalone header use, existing function addresses and aggregate
+initialization. Compare the projected legacy results with the default service
+for v1, v2, mixed, empty and incomplete sessions. Exercise reversed catalog
+order, matching timestamps, identity/path changes, slot reordering, missing
+current, simultaneous breaks and late replay failures. Cover every status,
+window invariant, exact threshold, zero, counter recovery and independently
+missing PSI values. Test the last permitted slot and first rejected slot,
+long streams with repeated gaps and absence of signal storage by default.
+Run the ADR-089 release matrix before release.
+
+### Worked replay example
+
+A manifest lists B then A. A starts first, so `sessions[0].manifest_index`
+is 1 and `sessions[1].manifest_index` is 0. A contains three consecutive
+schema-2 observations at 0, 5 and 10 seconds. B contains one at 15 seconds
+for the same identity and maximum. Both declare a five-second interval.
+The one legacy epoch retains four observations and a 15-second window.
+The signal row points to session 1, sample 1. Each observed gauge has one
+point, zero elapsed milliseconds and `session_change`. Each observed counter
+also needs a second point. If B has no observations instead, retain both
+sessions but keep the epoch endpoint in session 0 at sample 3.
+
+### Alternatives and consequences
+
+Extending legacy aggregates would affect structured bindings and existing
+initializers. Parallel result arrays would allow accidental misalignment.
+Owning one legacy row per signal epoch preserves provenance at the cost of a
+separate result type. Manifest indices avoid copying paths but callers must
+retain the input manifest to resolve them. A public event API would commit
+callers to the replay protocol before a second use case exists. Keep it private.
+
 ## Pending decisions
 
 No decisions are pending.
