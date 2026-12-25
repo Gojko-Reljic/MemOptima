@@ -79,6 +79,7 @@ add_executable(memoptima_core_tests
     trends/trend_analysis_service_test.cpp
     trends/trend_analyzer_test.cpp
     trends/trend_signal_analysis_test.cpp
+    trends/trend_signal_gauges_test.cpp
     utc_timestamp_test.cpp
     utc_timestamp_parser_test.cpp
     unicode_terminal_policy_test.cpp

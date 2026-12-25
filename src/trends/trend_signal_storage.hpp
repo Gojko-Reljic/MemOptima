@@ -15,6 +15,8 @@ struct GaugeState {
     TrendSignalWindow window;
     forecast::MemoryCurrentForecastAccumulator signal;
     forecast::MemoryCurrentForecastAccumulator matched_current;
+
+    [[nodiscard]] TrendGaugeResult finish() const;
 };
 
 struct CounterState {
@@ -34,6 +36,10 @@ struct TrendSignalState {
     CounterState refault_anon;
     CounterState refault_file;
     CounterState major_faults;
+
+    // Called on the receiving slot of an accepted transition only.
+    void add_gauges(const TrendTransition &transition, const TrendSamplePosition &position,
+                    std::uint64_t current_bytes, const TrendSignalInput &input);
 };
 
 // ADR-090 counts the embedded legacy result once. These checks cover fixed payloads.
