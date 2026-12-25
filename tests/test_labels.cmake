@@ -95,6 +95,9 @@ function(memoptima_label_core_tests)
     set(labels_ForecastEvaluationServiceTest integration forecast evaluation evidence)
     set(labels_TrendAnalysisServiceTest integration trends evidence)
     set(labels_TrendAnalyzerTest unit trends)
+    set(labels_TrendSignalTest unit trends)
+    set(labels_TrendSignalReplay integration trends evidence)
+    set(labels_TrendSignalCompatibility unit trends compatibility)
 
     foreach(suite IN ITEMS DockerContainerEvidence SamplingEvidenceSample SamplingJsonlSerializer
             SchemaV2MemoryModel SchemaV2SampleModel SchemaV2Serializer)

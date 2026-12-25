@@ -132,6 +132,11 @@ struct TrendAnalysis {
     std::vector<TrendEpochResult> epochs;
 };
 
+namespace detail {
+struct TrendTransition;
+struct TrendReplayAccess;
+} // namespace detail
+
 class TrendAnalyzer {
   public:
     [[nodiscard]] std::expected<void, TrendAnalyzerError>
@@ -166,9 +171,14 @@ class TrendAnalyzer {
         std::optional<forecast::MemoryCurrentForecast> forecast;
     };
 
+    friend struct detail::TrendReplayAccess;
+    [[nodiscard]] std::expected<void, TrendAnalyzerError>
+    observe_with_transition(const TrendObservation &observation,
+                            detail::TrendTransition *transition);
+
     void start_epoch(const TrendContainerIdentity &identity, std::uint64_t current_memory_bytes,
                      const TrendMemoryMaximum &maximum_memory, std::uint32_t epoch_index);
-    void append_observation(Epoch &epoch, std::uint64_t current_bytes);
+    bool append_observation(Epoch &epoch, std::uint64_t current_bytes);
     static void finalize_rate(Epoch &epoch);
 
     State state_{State::between_sessions};
