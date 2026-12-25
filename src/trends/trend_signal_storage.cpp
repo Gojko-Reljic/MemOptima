@@ -59,7 +59,7 @@ void add(CounterState &state, const SignalReading &reading, Break reason, TrendT
         return;
     }
     auto &window = state.window;
-    if (reason != Break::none || window.observation_count == 0U) {
+    if (reason != Break::none || !window.last_at) {
         window = {1U, at, at, 0U, reason == Break::none ? window.break_reason : reason};
     } else {
         // Even a reset or invalid pair supplies the baseline for the next pair.
