@@ -3069,6 +3069,233 @@ separate result type. Manifest indices avoid copying paths but callers must
 retain the input manifest to resolve them. A public event API would commit
 callers to the replay protocol before a second use case exists. Keep it private.
 
+## ADR-091: Define the opt-in trend signals CLI report
+
+- **Status:** Approved
+- **Scope:** Specify the 0.13 human-readable view required by ADR-089 and
+  ADR-090. Keep ADR-037 as the default. Preserve manifest version 1, evidence
+  schemas, the C++ contract, forecast commands and their results. No JSON,
+  output file, thresholds, risk labels or actions are introduced.
+- **Context:** The current parser treats every single argument after
+  `trends analyze` as a path. The default table has one row per epoch and
+  uses rounded durations. The nine measurements can have different support
+  within that epoch. Adding columns to the default table would obscure the
+  difference between epoch-wide and matched rates and break existing output.
+
+### Grammar and help
+
+Accept exactly these forms, with literal case-sensitive tokens and one
+positional path argument. Do not split, normalize or reinterpret that argument.
+
+```text
+memoptima trends analyze <MANIFEST>
+memoptima trends analyze <MANIFEST> --signals
+```
+
+- The first form keeps the existing manifest loader, service, table, empty
+  message, runtime errors and exit codes. A sole `--signals` after `analyze`
+  is a filename, even when it does not exist. The second form recognizes
+  the flag only in the final position. In `analyze --signals --signals`
+  the first token after `analyze` is the path. Prefer `./--signals` for clarity.
+- Reject a leading flag followed by a normal path, an unknown trailing token,
+  `--signals=true` after a path, extra operands and repeated flags after a
+  path. Do not introduce a general option parser, `--` separator or subcommand
+  help. Validate the argument shape before opening any file.
+- In global help replace only the trends usage and description lines with
+  the following respective lines, preserving their original positions.
+  Apply the same help to no arguments, `-h`, `--help` and usage diagnostics.
+
+```text
+  memoptima trends analyze <MANIFEST> [--signals]
+  trends           Analyze memory trends. Add --signals for per-epoch signal details.
+```
+
+This explicitly amends ADR-089 only for the new invocation and the shared
+help and trends usage text. Existing valid default analyses keep byte-identical
+stdout and stderr on identical inputs at identical paths. Document the new
+syntax and the help change in the minor release notes and installed guides.
+
+### Data flow and presentation
+
+Load the manifest once. In signal mode call `analyze_trend_signal_manifest`
+once. Render only its completed result. Do not call the legacy service as
+well, reopen artifacts, inspect live cgroups or infer availability from
+numbers. Reuse the ADR-037 row formatter over the embedded legacy epochs
+without materializing a second analysis. Keep all rendering in the CLI layer.
+
+Emit the following sections in order. The examples below fix literal labels,
+case, separators and indentation. Use UTF-8, LF line endings, no colors,
+terminal-width adaptation or tabs. Only a `path=` line may end in spaces.
+Preserve every trailing ASCII space (U+0020) in the escaped cgroup path
+and append LF immediately after the value. Never add trailing padding.
+End the report with exactly one LF.
+Use one empty line between sections and between epoch blocks. Within a block
+use single ASCII spaces between fields and no empty lines. The legacy table
+alone retains ADR-037 alignment.
+
+1. `Sessions` followed by one line per replayed session in catalog order.
+   Show session number, original manifest entry number, replayed schema,
+   start time, requested interval in milliseconds and `incomplete=yes|no`.
+   Number sessions and entries from **one** for display by adding one to
+   the ADR-090 indices. Keep epoch and sample numbers unchanged. Include
+   sessions without epochs. Do not print manifest paths, host identifiers,
+   source diagnostics or raw input records. A manifest entry number refers
+   to its position in the original artifacts array.
+2. `Memory trends` followed by the exact default report, including either
+   the table or the existing empty-analysis line. Preserve prefix extension,
+   full escaped cgroup paths, quality, status and time-to-limit semantics.
+   Stop here when no epoch exists. Never fabricate a signal block.
+3. `Signal details` followed by one block per table row in the same order.
+   The first line gives the one-based row, the same unambiguous ID prefix,
+   epoch number, endpoint session and sample. The next line gives the full
+   escaped cgroup path. Use the same terminal escaping policy as the table
+   and diagnostics (ADR-045, ADR-047 and ADR-063). The row number is local
+   to the report. An endpoint session can be complete while its epoch
+   contains earlier incomplete evidence.
+4. Within each block emit all nine ADR-090 fields in declaration order.
+   Use the field names and enum spellings verbatim. Each measurement line
+   is followed by a support line indented by two spaces. There is no
+   suppression of repeated windows, missing values or observed zeros.
+
+### Numeric and availability rules
+
+- Gauge lines show the signal rate and status, then `matched_current` and
+  its independent status. Both refer to the displayed gauge window. Use
+  ADR-037 signed IEC rate formatting including positive display zero.
+  The legacy table rate remains epoch-wide. Never substitute it for a
+  missing matched rate or add the gauges together.
+- PSI lines show the exact unsigned microsecond delta, stall percentage
+  and status. Render the percentage with two fractional digits, round to
+  nearest with ties to even on the supplied double and append `%`. Preserve
+  the exact delta even if the percentage rounds to zero. Counter lines
+  show the unsigned decimal count delta and status. Use an ASCII decimal
+  point, no digit grouping and no locale-dependent unit names.
+- Render an absent numeric value as `N/A` without a unit. Render both PSI
+  values as `N/A` together when ineligible. Present the ADR-090 statuses
+  and break reason independently. Never derive them from rounded text.
+- The support line shows observation count, first and last UTC capture,
+  elapsed integer milliseconds and break reason. Use
+  `YYYY-MM-DDTHH:MM:SS.sssZ` for all timestamps. At zero support use
+  `first=N/A last=N/A elapsed_ms=0`. One point repeats its timestamp.
+  A reset retains both attempted endpoints. A valid zero delta remains
+  numeric. Pressure and count deltas describe only the displayed pair.
+
+### Complete output example
+
+For a manifest containing only `tests/fixtures/forecast_v2.jsonl`, the
+expected signal-mode stdout is the following. The constant gauges have zero
+slope while matched current grows. Swap and pressure sources are unavailable.
+
+```text
+Sessions
+session=1 entry=1 schema=2 start=2026-01-01T00:00:00.000Z interval_ms=5000 incomplete=no
+
+Memory trends
+CONTAINER ID  CGROUP PATH   EPOCH  SAMPLES  WINDOW  QUALITY           RATE  TIME TO LIMIT  STATUS
+aaaaaaaaaaaa  /docker/test      1        3     10s  continuous  +20.00 B/s             5s  available
+
+Signal details
+row=1 id=aaaaaaaaaaaa epoch=1 session=1 sample=3
+path=/docker/test
+anonymous rate=+0.00 B/s status=available matched_current=+20.00 B/s current_status=available
+  n=3 first=2026-01-01T00:00:00.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=10000 break=epoch_start
+file_backed rate=+0.00 B/s status=available matched_current=+20.00 B/s current_status=available
+  n=3 first=2026-01-01T00:00:00.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=10000 break=epoch_start
+shmem rate=+0.00 B/s status=available matched_current=+20.00 B/s current_status=available
+  n=3 first=2026-01-01T00:00:00.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=10000 break=epoch_start
+swap rate=N/A status=unavailable matched_current=N/A current_status=unavailable
+  n=0 first=N/A last=N/A elapsed_ms=0 break=unavailable
+psi_some delta_us=N/A stall=N/A status=unavailable
+  n=0 first=N/A last=N/A elapsed_ms=0 break=unavailable
+psi_full delta_us=N/A stall=N/A status=unavailable
+  n=0 first=N/A last=N/A elapsed_ms=0 break=unavailable
+refault_anon delta_count=0 status=available
+  n=2 first=2026-01-01T00:00:05.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=5000 break=none
+refault_file delta_count=0 status=available
+  n=2 first=2026-01-01T00:00:05.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=5000 break=none
+major_faults delta_count=0 status=available
+  n=2 first=2026-01-01T00:00:05.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=5000 break=none
+```
+
+Additional independent line pairs illustrate a missing schema-1 projection,
+the ADR-089 five-second pressure example and a reset.
+
+```text
+swap rate=N/A status=absent_in_v1 matched_current=N/A current_status=absent_in_v1
+  n=0 first=N/A last=N/A elapsed_ms=0 break=absent_in_v1
+psi_some delta_us=250000 stall=5.00% status=available
+  n=2 first=2026-01-01T00:00:05.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=5000 break=none
+psi_full delta_us=N/A stall=N/A status=counter_reset
+  n=2 first=2026-01-01T00:00:05.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=5000 break=none
+```
+
+For two empty sessions listed in reverse chronological order, the complete
+signal-mode report retains both replayed schemas.
+
+```text
+Sessions
+session=1 entry=2 schema=1 start=2026-01-01T00:00:00.000Z interval_ms=5000 incomplete=no
+session=2 entry=1 schema=2 start=2026-01-01T00:01:00.000Z interval_ms=5000 incomplete=yes
+
+Memory trends
+No container observation epochs found in manifest.
+```
+
+### Diagnostics and exit codes
+
+- **0:** Write the report to stdout, flush successfully and leave stderr
+  empty. This includes schema-1-only, empty, incomplete, sparse and entirely
+  unavailable optional evidence when the analysis succeeds.
+- **2:** On invalid trends syntax leave stdout empty. Write the following
+  line to stderr, then one empty line and the updated global help.
+
+```text
+Error: 'trends' requires 'analyze <MANIFEST> [--signals]'.
+```
+
+- **1:** Keep the existing runtime error formatter. Use
+  `Error: unable to load trend manifest` for loading and parsing and
+  `Error: unable to analyze trend manifest` for catalog, replay or analyzer
+  failure. Append `: ` and the escaped detail only when nonempty, then LF.
+  Keep the existing allocation-failure diagnostic. Emit no help for runtime
+  failures. No output precedes successful analysis, even on late failure.
+- Check writes and the final flush. On a detected signal-report write failure
+  return 1 and write `Error: unable to write trend signal report to standard output.`
+  followed by LF to stderr. Keep the existing default table diagnostic.
+  Bytes already delivered cannot be recalled. Do not change process-wide
+  signal handling or promise atomic delivery after output has started.
+
+### Resource and release checks
+
+Render the session lines and detail blocks incrementally after analysis.
+Reuse the bounded legacy table formatting pass. Never buffer all detail
+blocks, retain raw records or allocate another signal analysis for display.
+Measure formatting overhead, peak RSS and runtime separately from the ADR-090
+analysis budget at 128 sessions and 4,096 epochs. Check long escaped paths
+and output failure on a full device.
+
+Before release, require byte comparisons of default results and runtime
+errors against signed v0.12.1 at identical paths. Test the updated shared
+help and usage diagnostics separately. Add golden CLI checks for both
+complete examples, schema-1-only and mixed manifests, missing states,
+matched-rate divergence, zero and negative rates, small PSI percentages,
+resets, sparse and incomplete epochs, identity collisions, hostile terminal
+text, invalid options and literal option-like paths. Compare the exact bytes
+of `path=` lines for paths differing only by zero, one or two trailing ASCII
+spaces. Check that each space is preserved before LF and that no other line
+ends in a space. Verify no partial output on late replay failure and check
+write and flush errors. Document the
+contract in the trend report guide, README, user guide and release notes.
+
+### Alternatives and consequences
+
+A separate command duplicates manifest handling. Appending fields to the
+default table changes existing consumers. A single wide matrix hides the
+individual windows on narrow terminals. The detail blocks repeat
+timestamps and can produce long reports, but each measurement carries its
+own evidence. This human-readable layout provides no JSON or stable parsing
+interface for automation.
+
 ## Pending decisions
 
 No decisions are pending.
