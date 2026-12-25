@@ -32,7 +32,7 @@ add_library(memoptima_core STATIC
     sampling/session_runner.cpp
     trends/trend_analysis_service.cpp
     trends/trend_analyzer.cpp
-    trends/trend_signal_gauges.cpp
+    trends/trend_signal_storage.cpp
     trends/trend_signal_input.cpp
     linux/cgroup_v2/cgroup_v2_capability_checker.cpp
     linux/cgroup_v2/cgroup_memory_parser.cpp

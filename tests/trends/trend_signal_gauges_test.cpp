@@ -39,10 +39,10 @@ TEST(TrendSignalTest, FitsCenteredSignedAndZeroRatesOnActualCaptureTimes) {
     std::uint32_t sequence = 0;
     for (const auto seconds : {0U, 1U, 10U}) {
         ++sequence;
-        state.add_gauges({{}, 0U, sequence == 1, false},
-                         {0, sequence, sequence, TrendTimePoint{} + std::chrono::seconds{seconds}},
-                         std::numeric_limits<std::uint64_t>::max() - std::uint64_t{seconds} * 2U,
-                         readings(seconds));
+        state.add_signals({{}, 0U, sequence == 1, false},
+                          {0, sequence, sequence, TrendTimePoint{} + std::chrono::seconds{seconds}},
+                          std::numeric_limits<std::uint64_t>::max() - std::uint64_t{seconds} * 2U,
+                          readings(seconds));
     }
     const auto anon = state.anonymous.finish();
     EXPECT_EQ(anon.window.observation_count, 3U);
@@ -63,8 +63,8 @@ TEST(TrendSignalTest, DropsStaleRatesAndRestartsOnlyTheMissingMatchedFit) {
         if (i == 3) {
             input.swap = MissingSignal::not_exposed;
         }
-        state.add_gauges({{}, 0U, i == 0, false}, {0, i, i + 1, TrendTimePoint{} + 5s * i},
-                         i < 4 ? 1000U : std::uint64_t{i} * 10U, input);
+        state.add_signals({{}, 0U, i == 0, false}, {0, i, i + 1, TrendTimePoint{} + 5s * i},
+                          i < 4 ? 1000U : std::uint64_t{i} * 10U, input);
         if (i == 3) {
             expect_missing(state.swap.finish(), Status::not_exposed, Break::not_exposed);
         }
@@ -94,13 +94,13 @@ TEST(TrendSignalTest, PrioritizesEndpointMissingStateThenSessionAbsenceSequenceA
     auto input = readings(1);
     input.anonymous = MissingSignal::unavailable;
     input.file_backed = MissingSignal::not_exposed;
-    state.add_gauges({{}, 0U, true, false}, {0, 0, 1, {}}, 0, input);
+    state.add_signals({{}, 0U, true, false}, {0, 0, 1, {}}, 0, input);
     expect_missing(state.anonymous.finish(), Status::unavailable, Break::unavailable);
     expect_missing(state.file_backed.finish(), Status::not_exposed, Break::not_exposed);
-    state.add_gauges({{}, 0U, false, true}, {1, 0, 1, TrendTimePoint{} + 1s}, 1, {});
+    state.add_signals({{}, 0U, false, true}, {1, 0, 1, TrendTimePoint{} + 1s}, 1, {});
     expect_missing(state.swap.finish(), Status::absent_in_v1, Break::absent_in_v1);
     const auto check = [&](detail::TrendSamplePosition position, Break reason) {
-        state.add_gauges({{}, 0U, false, true}, position, 2, readings(2));
+        state.add_signals({{}, 0U, false, true}, position, 2, readings(2));
         const auto result = state.anonymous.finish();
         EXPECT_EQ(result.window.observation_count, 1U);
         EXPECT_EQ(result.window.break_reason, reason);
@@ -118,9 +118,9 @@ TEST(TrendSignalTest, DistinguishesShortSupportAndFitsAllPointsInsteadOfEndpoint
     std::uint32_t sequence = 0;
     for (const auto offset : {0ms, 2500ms, 9999ms, 10000ms}) {
         ++sequence;
-        state.add_gauges({{}, 0U, sequence == 1, false},
-                         {0, sequence, sequence, TrendTimePoint{} + offset}, 1,
-                         readings(sequence == 2 ? 100U : 0U));
+        state.add_signals({{}, 0U, sequence == 1, false},
+                          {0, sequence, sequence, TrendTimePoint{} + offset}, 1,
+                          readings(sequence == 2 ? 100U : 0U));
         if (sequence == 3) {
             const auto result = state.anonymous.finish();
             EXPECT_EQ(result.status, Status::insufficient_duration);
@@ -151,8 +151,8 @@ TEST(TrendSignalTest, UsesAnalyzerTransitionsWithoutMovingClosedEndpointsOrSplit
         }
         const auto transition = detail::TrendReplayAccess::observe(analyzer, item);
         ASSERT_TRUE(transition);
-        state.add_gauges(*transition, {0, sequence, sequence, at},
-                         item.current_memory_bytes.value_or(0), readings(sequence));
+        state.add_signals(*transition, {0, sequence, sequence, at},
+                          item.current_memory_bytes.value_or(0), readings(sequence));
         ASSERT_TRUE(analyzer.end_sample());
     }
     ASSERT_TRUE(analyzer.end_session({false}));

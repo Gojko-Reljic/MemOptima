@@ -12,7 +12,7 @@ namespace memoptima::trends::detail {
 
 // Fixed layout for the opt-in path only. Never embed this in TrendAnalyzer::Epoch.
 struct GaugeState {
-    TrendSignalWindow window;
+    TrendSignalWindow window{};
     forecast::MemoryCurrentForecastAccumulator signal;
     forecast::MemoryCurrentForecastAccumulator matched_current;
 
@@ -20,13 +20,16 @@ struct GaugeState {
 };
 
 struct CounterState {
-    TrendSignalWindow window;
-    SignalReading latest;
-    SignalReading previous;
+    TrendSignalWindow window{};
+    std::uint64_t latest{};
+    std::uint64_t previous{};
+
+    [[nodiscard]] TrendCounterResult finish() const;
+    [[nodiscard]] TrendPressureResult finish_pressure() const;
 };
 
 struct TrendSignalState {
-    TrendSamplePosition endpoint;
+    TrendSamplePosition endpoint{};
     GaugeState anonymous;
     GaugeState file_backed;
     GaugeState shmem;
@@ -38,8 +41,8 @@ struct TrendSignalState {
     CounterState major_faults;
 
     // Called on the receiving slot of an accepted transition only.
-    void add_gauges(const TrendTransition &transition, const TrendSamplePosition &position,
-                    std::uint64_t current_bytes, const TrendSignalInput &input);
+    void add_signals(const TrendTransition &transition, const TrendSamplePosition &position,
+                     std::uint64_t current_bytes, const TrendSignalInput &input);
 };
 
 // ADR-090 counts the embedded legacy result once. These checks cover fixed payloads.
