@@ -3125,7 +3125,10 @@ without materializing a second analysis. Keep all rendering in the CLI layer.
 
 Emit the following sections in order. The examples below fix literal labels,
 case, separators and indentation. Use UTF-8, LF line endings, no colors,
-terminal-width adaptation, tabs or trailing spaces. End with exactly one LF.
+terminal-width adaptation or tabs. Only a `path=` line may end in spaces.
+Preserve every trailing ASCII space (U+0020) in the escaped cgroup path
+and append LF immediately after the value. Never add trailing padding.
+End the report with exactly one LF.
 Use one empty line between sections and between epoch blocks. Within a block
 use single ASCII spaces between fields and no empty lines. The legacy table
 alone retains ADR-037 alignment.
@@ -3277,8 +3280,11 @@ help and usage diagnostics separately. Add golden CLI checks for both
 complete examples, schema-1-only and mixed manifests, missing states,
 matched-rate divergence, zero and negative rates, small PSI percentages,
 resets, sparse and incomplete epochs, identity collisions, hostile terminal
-text, invalid options and literal option-like paths. Verify no partial output
-on late replay failure and check write and flush errors. Document the
+text, invalid options and literal option-like paths. Compare the exact bytes
+of `path=` lines for paths differing only by zero, one or two trailing ASCII
+spaces. Check that each space is preserved before LF and that no other line
+ends in a space. Verify no partial output on late replay failure and check
+write and flush errors. Document the
 contract in the trend report guide, README, user guide and release notes.
 
 ### Alternatives and consequences
