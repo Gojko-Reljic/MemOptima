@@ -2,6 +2,8 @@
 
 #include <memoptima/sampling/output_contract.hpp>
 
+#include "trends/trend_transition.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -14,7 +16,6 @@ namespace memoptima::trends {
 namespace {
 
 constexpr std::size_t kMaximumActiveEpochs = 4096U;
-constexpr std::size_t kMaximumEpochResults = 4096U;
 std::optional<TrendContinuityBreakReason> continuity_break(const TrendEpochResult &result,
                                                            const TrendObservation &observation,
                                                            TrendTimePoint captured_at) {
@@ -112,6 +113,12 @@ TrendAnalyzer::begin_sample(const TrendSampleStart &sample) {
 
 std::expected<void, TrendAnalyzerError>
 TrendAnalyzer::observe(const TrendObservation &observation) {
+    return observe_with_transition(observation, nullptr);
+}
+
+std::expected<void, TrendAnalyzerError>
+TrendAnalyzer::observe_with_transition(const TrendObservation &observation,
+                                       detail::TrendTransition *transition) {
     if (state_ != State::in_sample) {
         return std::unexpected(TrendAnalyzerError{TrendAnalyzerErrorCode::invalid_event_sequence,
                                                   "An observation requires an open sample."});
@@ -151,25 +158,17 @@ TrendAnalyzer::observe(const TrendObservation &observation) {
         return std::unexpected(TrendAnalyzerError{TrendAnalyzerErrorCode::resource_limit_exceeded,
                                                   "The active epoch limit was reached."});
     }
-    if (starts_epoch && epoch_count >= kMaximumEpochResults) {
+    if (starts_epoch && epoch_count >= detail::kMaximumEpochResults) {
         return std::unexpected(TrendAnalyzerError{TrendAnalyzerErrorCode::resource_limit_exceeded,
                                                   "The total epoch result limit was reached."});
     }
 
     const auto sample_entry = sample_identities_.insert(observation.identity).first;
-    if (!observation.current_memory_bytes) {
-        if (reason) {
-            epochs_[previous_index].result.termination_reason = reason;
-            --active_epoch_count_;
-        }
-        return {};
-    }
-    const std::uint64_t current_memory_bytes = *observation.current_memory_bytes;
     if (starts_epoch) {
         const auto index = has_previous ? epochs_[previous_index].result.epoch_index + 1U : 1U;
         try {
-            start_epoch(observation.identity, current_memory_bytes, observation.maximum_memory,
-                        index);
+            start_epoch(observation.identity, *observation.current_memory_bytes,
+                        observation.maximum_memory, index);
         } catch (...) {
             sample_identities_.erase(sample_entry);
             throw;
@@ -177,11 +176,23 @@ TrendAnalyzer::observe(const TrendObservation &observation) {
         ++active_epoch_count_;
     }
 
+    bool sparse_gap = false;
     if (reason) {
         epochs_[previous_index].result.termination_reason = reason;
         --active_epoch_count_;
-    } else if (has_active) {
-        append_observation(epochs_[previous_index], current_memory_bytes);
+    } else if (has_active && observation.current_memory_bytes) {
+        sparse_gap = append_observation(epochs_[previous_index], *observation.current_memory_bytes);
+    }
+
+    if (transition != nullptr) {
+        if (reason) {
+            transition->closed_slot = previous_index;
+        }
+        if (observation.current_memory_bytes) {
+            transition->receiving_slot = starts_epoch ? epoch_count : previous_index;
+        }
+        transition->starts_epoch = starts_epoch;
+        transition->sparse_gap = sparse_gap;
     }
 
     return {};
@@ -225,12 +236,13 @@ void TrendAnalyzer::start_epoch(const TrendContainerIdentity &identity,
         {.captured_at = sample_time_, .current_memory_bytes = current_memory_bytes});
 }
 
-void TrendAnalyzer::append_observation(Epoch &epoch, std::uint64_t current_bytes) {
+bool TrendAnalyzer::append_observation(Epoch &epoch, std::uint64_t current_bytes) {
     auto &result = epoch.result;
     const auto gap = elapsed_ms(result.last_observed_at, sample_time_);
     const auto interval = std::max(epoch.last_interval_ms, session_interval_ms_);
     // Compare against twice the interval without overflowing for a large declared interval.
-    if (gap > interval && gap - interval > interval) {
+    const bool sparse_gap = gap > interval && gap - interval > interval;
+    if (sparse_gap) {
         result.quality = TrendEvidenceQuality::sparse;
     }
     result.largest_gap_ms = std::max(result.largest_gap_ms, gap);
@@ -242,6 +254,7 @@ void TrendAnalyzer::append_observation(Epoch &epoch, std::uint64_t current_bytes
         {.captured_at = sample_time_, .current_memory_bytes = current_bytes});
     epoch.last_interval_ms = session_interval_ms_;
     epoch.observed_in_session = true;
+    return sparse_gap;
 }
 
 void TrendAnalyzer::finalize_rate(Epoch &epoch) {
