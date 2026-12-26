@@ -163,6 +163,36 @@ TEST(TrendSignalReplay, OwnsProjectedReadingsAfterTypedTraversal) {
     }
 }
 
+TEST(TrendSignalTest, RejectsPrematureFinishBeforePreparingResultsAndPreservesEpochs) {
+    TrendAnalyzer analyzer;
+    ASSERT_TRUE(analyzer.begin_session({TrendTimePoint{}, 5000}));
+    ASSERT_TRUE(analyzer.begin_sample({TrendTimePoint{}}));
+    ASSERT_TRUE(analyzer.observe({{"id", "/a"}, 10, {TrendMemoryMaximumKind::unlimited, 0}}));
+
+    const auto reject = [&] {
+        const auto premature = TrendReplayAccess::finish_in_order(
+            analyzer,
+            [](std::size_t) {
+                ADD_FAILURE() << "Invalid finish must not prepare result storage";
+                return false;
+            },
+            [](TrendEpochResult &&) { ADD_FAILURE() << "Invalid finish emitted a row"; });
+        ASSERT_FALSE(premature);
+        EXPECT_EQ(premature.error().code, TrendAnalyzerErrorCode::invalid_event_sequence);
+        const auto result = analyzer.finish();
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, TrendAnalyzerErrorCode::invalid_event_sequence);
+    };
+    reject();
+    ASSERT_TRUE(analyzer.end_sample());
+    reject();
+    ASSERT_TRUE(analyzer.end_session({false}));
+    const auto result = analyzer.finish();
+    ASSERT_TRUE(result);
+    ASSERT_EQ(result->epochs.size(), 1U);
+    EXPECT_EQ(result->epochs.front().current_memory.last_bytes, 10U);
+}
+
 TEST(TrendSignalTest, KeepsInsertionSlotsAcrossIdentityReorderingAndAbsence) {
     TrendAnalyzer analyzer;
     ASSERT_TRUE(analyzer.begin_session({TrendTimePoint{}, 5000}));

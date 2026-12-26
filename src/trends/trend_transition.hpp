@@ -18,6 +18,31 @@ struct TrendTransition {
 };
 
 struct TrendReplayAccess {
+    // Consume stable slots before either service sorts its owned rows.
+    template <typename Prepare, typename Emit>
+    static std::expected<TrendAnalysisSummary, TrendAnalyzerError>
+    finish_in_order(TrendAnalyzer &analyzer, Prepare prepare, Emit emit) {
+        if (analyzer.state_ != TrendAnalyzer::State::between_sessions) {
+            return std::unexpected(TrendAnalyzerError{
+                TrendAnalyzerErrorCode::invalid_event_sequence,
+                "Finishing analysis requires closed sessions and an unfinished analyzer."});
+        }
+        // Reserve before consuming any epochs so allocation failure leaves the analyzer usable.
+        if (!prepare(analyzer.epochs_.size())) {
+            return std::unexpected(
+                TrendAnalyzerError{TrendAnalyzerErrorCode::resource_limit_exceeded,
+                                   "Signal result storage exceeds the configured capacity."});
+        }
+        const auto summary = analyzer.finalize_epochs();
+        for (auto &epoch : analyzer.epochs_) {
+            emit(std::move(epoch.result));
+        }
+        analyzer.epochs_.clear();
+        return summary;
+    }
+
+    static std::size_t slot_count(const TrendAnalyzer &analyzer) { return analyzer.epochs_.size(); }
+
     [[nodiscard]] static std::expected<TrendTransition, TrendAnalyzerError>
     observe(TrendAnalyzer &analyzer, const TrendObservation &observation) {
         TrendTransition transition{};

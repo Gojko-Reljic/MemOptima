@@ -307,15 +307,8 @@ std::expected<void, TrendAnalyzerError> TrendAnalyzer::end_session(const TrendSe
     return {};
 }
 
-std::expected<TrendAnalysis, TrendAnalyzerError> TrendAnalyzer::finish() {
-    if (state_ != State::between_sessions) {
-        return std::unexpected(TrendAnalyzerError{
-            TrendAnalyzerErrorCode::invalid_event_sequence,
-            "Finishing analysis requires closed sessions and an unfinished analyzer."});
-    }
-
-    TrendAnalysis analysis{};
-    analysis.epochs.reserve(epochs_.size());
+TrendAnalysisSummary TrendAnalyzer::finalize_epochs() {
+    TrendAnalysisSummary summary{};
     // Validate each rate before moving any results out of the analyzer.
     for (auto &epoch : epochs_) {
         finalize_rate(epoch);
@@ -324,29 +317,42 @@ std::expected<TrendAnalysis, TrendAnalyzerError> TrendAnalyzer::finish() {
     }
     for (auto &epoch : epochs_) {
         if (epoch.result.quality == TrendEvidenceQuality::sparse) {
-            ++analysis.summary.sparse_epoch_count;
+            ++summary.sparse_epoch_count;
         }
         if (epoch.result.contains_incomplete_session) {
-            ++analysis.summary.incomplete_epoch_count;
+            ++summary.incomplete_epoch_count;
         }
         if (epoch.result.current_memory.rate_status == TrendRateStatus::available) {
-            ++analysis.summary.rate_available_epoch_count;
+            ++summary.rate_available_epoch_count;
         }
         if (epoch.result.time_to_limit.status == TrendTimeToLimitStatus::available) {
-            ++analysis.summary.time_to_limit_available_epoch_count;
+            ++summary.time_to_limit_available_epoch_count;
         }
-        analysis.epochs.push_back(std::move(epoch.result));
     }
-    analysis.summary.epoch_count = analysis.epochs.size();
-    analysis.summary.continuous_epoch_count =
-        analysis.summary.epoch_count - analysis.summary.sparse_epoch_count;
+    summary.epoch_count = epochs_.size();
+    summary.continuous_epoch_count = summary.epoch_count - summary.sparse_epoch_count;
+    latest_epoch_by_identity_.clear();
+    state_ = State::finished;
+    return summary;
+}
+
+std::expected<TrendAnalysis, TrendAnalyzerError> TrendAnalyzer::finish() {
+    TrendAnalysis analysis{};
+    const auto summary = detail::TrendReplayAccess::finish_in_order(
+        *this,
+        [&](std::size_t count) {
+            analysis.epochs.reserve(count);
+            return true;
+        },
+        [&](TrendEpochResult &&epoch) { analysis.epochs.push_back(std::move(epoch)); });
+    if (!summary) {
+        return std::unexpected(summary.error());
+    }
+    analysis.summary = *summary;
     std::ranges::sort(analysis.epochs, {}, [](const TrendEpochResult &epoch) {
         return std::tie(epoch.identity, epoch.epoch_index);
     });
 
-    latest_epoch_by_identity_.clear();
-    epochs_.clear();
-    state_ = State::finished;
     return analysis;
 }
 
