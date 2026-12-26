@@ -307,13 +307,7 @@ std::expected<void, TrendAnalyzerError> TrendAnalyzer::end_session(const TrendSe
     return {};
 }
 
-std::expected<TrendAnalysisSummary, TrendAnalyzerError> TrendAnalyzer::finalize_epochs() {
-    if (state_ != State::between_sessions) {
-        return std::unexpected(TrendAnalyzerError{
-            TrendAnalyzerErrorCode::invalid_event_sequence,
-            "Finishing analysis requires closed sessions and an unfinished analyzer."});
-    }
-
+TrendAnalysisSummary TrendAnalyzer::finalize_epochs() {
     TrendAnalysisSummary summary{};
     // Validate each rate before moving any results out of the analyzer.
     for (auto &epoch : epochs_) {
@@ -344,9 +338,13 @@ std::expected<TrendAnalysisSummary, TrendAnalyzerError> TrendAnalyzer::finalize_
 
 std::expected<TrendAnalysis, TrendAnalyzerError> TrendAnalyzer::finish() {
     TrendAnalysis analysis{};
-    analysis.epochs.reserve(epochs_.size());
     const auto summary = detail::TrendReplayAccess::finish_in_order(
-        *this, [&](TrendEpochResult &&epoch) { analysis.epochs.push_back(std::move(epoch)); });
+        *this,
+        [&](std::size_t count) {
+            analysis.epochs.reserve(count);
+            return true;
+        },
+        [&](TrendEpochResult &&epoch) { analysis.epochs.push_back(std::move(epoch)); });
     if (!summary) {
         return std::unexpected(summary.error());
     }

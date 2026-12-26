@@ -2875,8 +2875,10 @@ on held-out scenarios before claiming diagnostic accuracy.
 
 ### Public entry point and migration
 
-Define the service in a new self-contained installed header
-`<memoptima/trends/trend_signal_analysis.hpp>` in `memoptima::trends`.
+Define the service in namespace `memoptima::trends` in the self-contained public
+header `<memoptima/trends/trend_signal_analysis.hpp>`. Under ADR-073, consumers
+access this header through the public include directory of the `memoptima_core`
+target. The CLI installation continues to omit C++ headers and libraries.
 The sole new service is `[[nodiscard]] analyze_trend_signal_manifest`. It takes
 one `const evidence::ArtifactManifest &` and returns
 `std::expected<TrendSignalAnalysis, TrendAnalysisError>` by value. It uses

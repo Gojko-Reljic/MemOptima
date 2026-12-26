@@ -324,17 +324,16 @@ analyze_trend_signal_manifest(const evidence::ArtifactManifest &manifest) {
     }
     TrendSignalAnalysis result{};
     result.sessions = std::move(signals.sessions);
-    result.epochs.reserve(signals.slots.size());
-    const auto spare = result.epochs.capacity() - signals.slots.size();
-    const auto remaining = detail::kSignalPayloadBudget - detail::kSignalSharedBudget -
-                           signals.slots.capacity() * sizeof(detail::TrendSignalState) -
-                           signals.slots.size() * detail::kSignalResultBytes;
-    if (spare > remaining / sizeof(TrendSignalEpoch)) {
-        return service_error(TrendAnalysisErrorCode::analyzer_failed, std::nullopt,
-                             "Signal result storage exceeds the configured capacity.");
-    }
-    const auto summary =
-        detail::TrendReplayAccess::finish_in_order(analyzer, [&](TrendEpochResult &&epoch) {
+    const auto prepare = [&](std::size_t count) {
+        result.epochs.reserve(count);
+        const auto spare = result.epochs.capacity() - count;
+        const auto remaining = detail::kSignalPayloadBudget - detail::kSignalSharedBudget -
+                               signals.slots.capacity() * sizeof(detail::TrendSignalState) -
+                               count * detail::kSignalResultBytes;
+        return spare <= remaining / sizeof(TrendSignalEpoch);
+    };
+    const auto summary = detail::TrendReplayAccess::finish_in_order(
+        analyzer, prepare, [&](TrendEpochResult &&epoch) {
             const auto &slot = signals.slots.at(result.epochs.size());
             result.epochs.push_back({std::move(epoch), slot.endpoint.session_index,
                                      slot.endpoint.sample_sequence, slot.anonymous.finish(),
