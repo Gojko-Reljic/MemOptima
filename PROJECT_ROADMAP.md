@@ -1,15 +1,15 @@
 # MemOptima Product Roadmap
 
 MemOptima is a local, read-only C++23 tool for observing Linux memory use and analyzing
-Docker workloads on cgroup v2. The next priority is to explain changes in memory use
-with the signals already recorded by schema 2.
+Docker workloads on cgroup v2. The next priority is to verify the optional trend report
+against signals already recorded by schema 2.
 
 This roadmap sets priorities. Future version numbers are planning targets. Each change
 to the evidence format, CLI output, public API or module boundaries requires a decision
 in [DECISIONS.md](DECISIONS.md) and explicit owner approval before implementation.
 The [project rules](AGENTS.md) apply throughout.
 
-## Stable baseline — v0.12.0
+## Stable baseline — v0.12.1
 
 Sampling defaults to schema 1. Operators can select schema 2 with `--schema-version 2`
 to record additional composition, swap, pressure and event data. All four offline
@@ -26,8 +26,8 @@ A limit crossing estimate includes potentially reclaimable cache. It cannot esta
 that an OOM event will occur or that an application leaks memory. The tool leaves
 host and container settings unchanged.
 
-See the [release scope](docs/0.12.0-scope.md), [upgrade and C++ migration notes](docs/releases/0.12.0-release-notes.md)
-and [verification record](docs/releases/0.12.0-verification.md).
+See the [patch scope](docs/0.12.1-scope.md), [release notes](docs/releases/0.12.1-release-notes.md)
+and [verification record](docs/releases/0.12.1-verification.md).
 
 ## Delivered foundations
 
@@ -44,9 +44,7 @@ The linked scope documents preserve the behavior and limits of each release.
 | [0.11.1](docs/0.11.1-scope.md) | Resource bounds for scanning, records, JSON validation and retained evaluation history. |
 | [0.12.0](docs/0.12.0-scope.md) | Opt-in schema 2, dual-version readers, canonical Docker IDs and shared artifact interfaces. |
 
-## Near-term priorities
-
-### v0.12.1 — Maintenance
+### v0.12.1 — Published maintenance release
 
 1. **Completed.** Added regression coverage and fixed discovery when an unrelated
    mount has an empty source. Malformed cgroup2 entries still fail validation.
@@ -56,14 +54,14 @@ The linked scope documents preserve the behavior and limits of each release.
    resolved the question deferred in ADR-085. The existing factory signatures and
    forecast result aggregates remain unchanged. No downstream migration is required.
 
-The [patch scope](docs/0.12.1-scope.md) is approved. Candidate verification
-and publication are separate steps.
+## Near-term priorities
 
-### v0.13.0 — Explain memory growth
+### v0.13.0 — Optional trend measurements (release candidate)
 
-Start with `trends analyze`. Keep the existing forecast model and evaluation as
-baselines. Use existing schema-2 evidence without requiring operators to resample
-historical sessions.
+The [candidate scope](docs/0.13.0-scope.md) covers the implemented
+`trends analyze <MANIFEST> --signals` report. Candidate verification and
+publication are pending. Existing forecast models and historical sessions
+remain usable without resampling.
 
 - Estimate rates for current, anonymous, file-backed, shared and swap memory over
   actual observation times. Report the usable window for each signal. These
@@ -80,9 +78,14 @@ historical sessions.
 
 Before release, compare legacy results against the baseline. Exercise controlled
 anonymous growth, cache and tmpfs growth, swap pressure, stable use, bursts, resets,
-gaps and container recreation. Measure classification coverage, false positives,
-missed cases, detection delay and abstentions on labeled scenarios. Record peak
-memory and runtime on bounded workloads. Agree on thresholds before claiming
+gaps and container recreation. Verify values, timestamps,
+coverage and reasons for unavailable results against known inputs. Record
+peak memory and runtime on bounded workloads.
+
+Classification requires a separate decision under ADR-089. Approve aligned
+windows, thresholds, abstention rules and acceptance criteria before adding
+a classifier. Measure classification coverage, false positives, missed cases,
+detection delay and abstentions on held-out labeled scenarios before claiming
 diagnostic accuracy.
 
 ## From analysis to operator decisions

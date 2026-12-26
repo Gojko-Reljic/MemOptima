@@ -3298,6 +3298,102 @@ timestamps and can produce long reports, but each measurement carries its
 own evidence. This human-readable layout provides no JSON or stable parsing
 interface for automation.
 
+## ADR-092: Prepare MemOptima 0.13.0 for release
+
+- **Status:** Approved
+- **Decision:** Prepare a minor release under ADR-069. Relative to signed
+  v0.12.1, include the Valgrind test harness correction from PR #112 and
+  the optional multi-signal trend analysis defined and delivered in
+  PRs #113–120 under ADR-089, ADR-090 and ADR-091. The new public C++
+  entry point and CLI option warrant a minor version.
+- **Scope:** Release descriptive measurements. The optional report shows
+  session provenance, four gauge rates with matched current rates, and
+  five pressure and fault measurements. Preserve each signal's support
+  and status. Overlapping gauges cannot be added to reconstruct current
+  memory. Missing observations cannot establish zero pressure.
+- **Roadmap resolution:** Keep controlled scenario testing in the 0.13.0
+  release criteria. Assess measured values, timestamps, coverage and
+  reasons for unavailable results against known inputs. Move classifier
+  coverage, false positives, missed cases, detection delay and abstentions
+  to a future classification decision under ADR-089. No classifier exists
+  to score in this release. Require separate approval of aligned windows,
+  thresholds, abstention rules and held-out acceptance criteria before
+  adding one. Make no claims of reclaimability, thrashing or OOM prediction.
+  Exclude JSON, recommendations, automated actions and forecast changes.
+
+### Compatibility and migration
+
+Keep schema 1 as the recording default, schema 2 opt-in and manifest
+version 1 unchanged. Historical sessions require no conversion or
+resampling. Preserve producer versions in existing artifacts and fixtures.
+Keep default trend output and existing runtime failures unchanged. Document
+the updated global help and trends usage diagnostic. Only a trailing
+`--signals` after the manifest enables the report. A lone `--signals`
+remains a path. Apply ADR-084 to the default reports and ADR-091 to the
+optional view.
+
+Preserve existing C++ callers. Document the additive
+`memoptima::trends::analyze_trend_signal_manifest` service and its header
+under ADR-090. Consumers must rebuild against the new minor version.
+Keep the CLI installation free of SDK headers and libraries under ADR-073.
+
+### Release preparation (planned PR #121)
+
+Update the CMake project version to 0.13.0 as the single
+source for `--version` and new session producer versions. Add
+`docs/0.13.0-scope.md`, finalize the existing release notes and verify
+installation of both alongside the earlier guides. Update the README,
+architecture and roadmap to describe the optional service, correct the
+published baseline to v0.12.1 and separate measurement and classification
+criteria. Distinguish candidate status from publication. Keep the existing
+analysis, CLI behavior and artifact contracts intact.
+
+### Candidate acceptance (planned PR #122)
+
+Record the exact candidate commit and tree, environment, commands, results
+and limitations in `docs/releases/0.13.0-verification.md`. The readiness
+audit at 8ecc9dc used version 0.12.1 and cannot certify the candidate.
+
+- Verify installed documentation links and `memoptima 0.13.0`. Record
+  default, explicit v1 and explicit v2 sessions. Check the producer version
+  and every record's schema. Replay historical and new sessions with both
+  binaries and reject schema changes within a session.
+- Repeat the ADR-089–091 verification matrices. Compare default stdout,
+  stderr and exit status against signed v0.12.1 at identical paths for all
+  four offline commands. Check approved help and usage changes separately.
+  Exercise unchanged C++ callers, standalone header use, mixed v2/v1/v2
+  continuity, terminal escaping, late failures and output write errors.
+- Check slopes against independent batch fits and counter pairs against
+  exact deltas. Cover anonymous, file-cache, tmpfs, swap-pressure, stable,
+  burst, reset, gap and recreation scenarios. Distinguish synthetic evidence
+  from live observations and report any untested cases.
+- Verify ADR-090 storage ceilings and absence of optional state on the
+  default path. Compare runtime and peak RSS with the baseline at maximum
+  identities and epochs, on long streams and across repeated gaps. Measure
+  rendering separately with 128 sessions, 4,096 epochs and long escaped
+  paths. Check rejection beyond the limits without partial output.
+- Repeat formatting, full GCC and Clang sanitizer suites, Clang-Tidy,
+  Release, installation, Valgrind, Docker integration and fuzz smoke tests.
+  Record unresolved failures or missing evidence before requesting release
+  approval.
+
+### Release boundary
+
+Apply the repository review and approval rules to each PR. Require green
+quality and applicable CodeQL results, independent review or a documented
+owner-approved solo-maintainer exception, and explicit owner approval for
+merge. Compare the final main tree with the verified candidate, account for
+the verification record and repeat affected checks for any other changes.
+Confirm successful Quality and CodeQL runs for the final commit. Signing and
+pushing v0.13.0 and publishing the GitHub release require separate owner
+authorizations.
+
+### Alternatives and consequences
+
+Waiting for classification would couple delivery of validated measurements
+to an unapproved diagnostic model. Shipping measurements first lets operators
+inspect the evidence while retaining responsibility for causal interpretation.
+
 ## Pending decisions
 
 No decisions are pending.

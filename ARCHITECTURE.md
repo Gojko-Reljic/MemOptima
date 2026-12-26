@@ -98,9 +98,9 @@ Both services use `evidence::load_artifact_catalog_v1_v2`. The original
    the catalog. Matching metadata cannot detect every file replacement. Schema version
    and individual sample values are outside this comparison.
 
-A failure in either pass prevents a partial report. Under ADR-084, both human-readable
-reports omit schema labels. Preserve original inputs and inspect each file to verify
-its version.
+A failure in either pass prevents a partial report. Under ADR-084, both default manifest
+reports omit schema labels. The optional trend report identifies each session's
+schema under ADR-091.
 
 ## Cross-session trends
 
@@ -114,6 +114,14 @@ The rate requires at least three observations spanning ten seconds. An unlimited
 unavailable maximum can still permit a rate. Time to a stable finite limit requires
 continuous quality and positive growth for a future crossing. The analyzer bounds
 active epochs and result epochs at 4,096 each. See the [trend report](docs/trend-report-format.md).
+
+With `--signals`, the CLI calls `memoptima::trends::analyze_trend_signal_manifest`.
+During replay the legacy analyzer assigns each observation to an epoch. The
+signal service uses that same decision to update bounded per-epoch state.
+Each gauge tracks its own contiguous window and a matched current rate.
+Counter deltas use adjacent observations. A schema-1 observation can continue
+the legacy trend while interrupting signal coverage. The default service
+does not allocate optional signal state.
 
 ## Forecast evaluation
 
