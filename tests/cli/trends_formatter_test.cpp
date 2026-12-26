@@ -5,6 +5,7 @@
 #include <chrono>
 #include <limits>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -178,6 +179,64 @@ TEST(TrendsFormatter, FormatsEvidenceQualityAndUnavailableStatuses) {
         EXPECT_NE(output.find(test_case.expected_quality), std::string::npos);
         EXPECT_NE(output.find(test_case.expected_status), std::string::npos);
         EXPECT_NE(output.find("N/A"), std::string::npos);
+    }
+}
+
+TEST(TrendsFormatter, ReusesTablePrefixesAndPreservesEscapedPathSuffixes) {
+    trends::TrendSignalAnalysis report{};
+    for (std::size_t i = 0; i < 3; ++i) {
+        auto &row = report.epochs.emplace_back();
+        row.epoch = make_epoch("aaaaaaaaaaaa" + std::to_string(i), "/x\n" + std::string(i, ' '));
+        row.sample_sequence = 12;
+    }
+    std::ostringstream out;
+    write_trend_signal_report(out, report);
+    const auto text = out.str();
+    for (std::size_t i = 0; i < 3; ++i) {
+        const auto id = "aaaaaaaaaaaa" + std::to_string(i);
+        EXPECT_NE(text.find("\n" + id + "  "), std::string::npos);
+        EXPECT_NE(text.find("row=" + std::to_string(i + 1) + " id=" + id +
+                            " epoch=1 session=1 sample=12\npath=/x\\n" + std::string(i, ' ') +
+                            "\n"),
+                  std::string::npos);
+    }
+    for (const auto &line : lines(text)) {
+        if (!line.starts_with("path=")) {
+            EXPECT_FALSE(line.ends_with(' '));
+        }
+    }
+}
+
+TEST(TrendsFormatter, KeepsIndependentStatusesAndRoundsStallTiesToEven) {
+    using Status = trends::TrendSignalStatus;
+    trends::TrendSignalAnalysis report{};
+    auto &row = report.epochs.emplace_back();
+    row.epoch = make_epoch("aaaaaaaaaaaa", "/test");
+    const auto at = trends::TrendTimePoint{std::chrono::milliseconds{123}};
+    const trends::TrendSignalWindow pair{2, at, at + std::chrono::seconds{1}, 1000,
+                                         trends::TrendSignalBreak::none};
+    row.psi_some = {pair, Status::available, 1250, 0.125};
+    row.psi_full = {pair, Status::available, 3750, 0.375};
+    row.anonymous = {
+        {3, at, at + std::chrono::seconds{10}, 10000, trends::TrendSignalBreak::sparse_gap},
+        Status::available,
+        -1024.0,
+        Status::numeric_out_of_range,
+        std::nullopt};
+    row.refault_file = {pair, Status::counter_reset, std::nullopt};
+    row.major_faults = {pair, Status::available, std::numeric_limits<std::uint64_t>::max()};
+    std::ostringstream out;
+    write_trend_signal_report(out, report);
+    const auto text = out.str();
+    for (const auto *expected :
+         {"anonymous rate=-1.00 KiB/s status=available matched_current=N/A "
+          "current_status=numeric_out_of_range\n",
+          "psi_some delta_us=1250 stall=0.12% status=available\n",
+          "psi_full delta_us=3750 stall=0.38% status=available\n",
+          "refault_file delta_count=N/A status=counter_reset\n  n=2 first=1970-01-01T00:00:00.123Z "
+          "last=1970-01-01T00:00:01.123Z elapsed_ms=1000 break=none\n",
+          "major_faults delta_count=18446744073709551615 status=available\n"}) {
+        EXPECT_NE(text.find(expected), std::string::npos) << expected;
     }
 }
 

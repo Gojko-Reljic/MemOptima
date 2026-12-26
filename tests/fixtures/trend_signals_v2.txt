@@ -1,0 +1,28 @@
+Sessions
+session=1 entry=1 schema=2 start=2026-01-01T00:00:00.000Z interval_ms=5000 incomplete=no
+
+Memory trends
+CONTAINER ID  CGROUP PATH   EPOCH  SAMPLES  WINDOW  QUALITY           RATE  TIME TO LIMIT  STATUS
+aaaaaaaaaaaa  /docker/test      1        3     10s  continuous  +20.00 B/s             5s  available
+
+Signal details
+row=1 id=aaaaaaaaaaaa epoch=1 session=1 sample=3
+path=/docker/test
+anonymous rate=+0.00 B/s status=available matched_current=+20.00 B/s current_status=available
+  n=3 first=2026-01-01T00:00:00.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=10000 break=epoch_start
+file_backed rate=+0.00 B/s status=available matched_current=+20.00 B/s current_status=available
+  n=3 first=2026-01-01T00:00:00.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=10000 break=epoch_start
+shmem rate=+0.00 B/s status=available matched_current=+20.00 B/s current_status=available
+  n=3 first=2026-01-01T00:00:00.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=10000 break=epoch_start
+swap rate=N/A status=unavailable matched_current=N/A current_status=unavailable
+  n=0 first=N/A last=N/A elapsed_ms=0 break=unavailable
+psi_some delta_us=N/A stall=N/A status=unavailable
+  n=0 first=N/A last=N/A elapsed_ms=0 break=unavailable
+psi_full delta_us=N/A stall=N/A status=unavailable
+  n=0 first=N/A last=N/A elapsed_ms=0 break=unavailable
+refault_anon delta_count=0 status=available
+  n=2 first=2026-01-01T00:00:05.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=5000 break=none
+refault_file delta_count=0 status=available
+  n=2 first=2026-01-01T00:00:05.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=5000 break=none
+major_faults delta_count=0 status=available
+  n=2 first=2026-01-01T00:00:05.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=5000 break=none

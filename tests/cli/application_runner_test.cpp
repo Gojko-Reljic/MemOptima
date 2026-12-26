@@ -151,6 +151,27 @@ TEST_F(ApplicationRunnerTest, ReportsADeferredStandardOutputFailureForTrendAnaly
               "Error: unable to write trend analysis table to standard output.\n");
 }
 
+TEST_F(ApplicationRunnerTest, ReportsImmediateAndDeferredTrendSignalOutputFailures) {
+    const auto manifest = write_empty_trend_manifest();
+    std::array<std::string, 5U> storage{"memoptima", "trends", "analyze", manifest.string(),
+                                        "--signals"};
+    std::array<char *, 5U> arguments{};
+    for (std::size_t i{}; i < arguments.size(); ++i)
+        arguments[i] = storage[i].data();
+
+    const auto check = [&](std::streambuf &output) {
+        std::ostringstream error;
+        const ScopedStandardStreamBuffers redirected{&output, error.rdbuf()};
+        EXPECT_EQ(run_application(static_cast<int>(arguments.size()), arguments.data()), 1);
+        EXPECT_EQ(error.str(), "Error: unable to write trend signal report to standard output.\n");
+    };
+    RejectingOutputBuffer rejected;
+    check(rejected);
+    DeferredFailureOutputBuffer deferred;
+    check(deferred);
+    EXPECT_TRUE(deferred.str().starts_with("Sessions\n"));
+}
+
 TEST_F(ApplicationRunnerTest, ReportsAStandardOutputFailureForEvidenceInspection) {
     const auto manifest = write_empty_trend_manifest();
     const auto artifact = manifest.parent_path() / "evidence.jsonl";

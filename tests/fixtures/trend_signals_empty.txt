@@ -1,0 +1,6 @@
+Sessions
+session=1 entry=2 schema=1 start=2026-01-01T00:00:00.000Z interval_ms=5000 incomplete=no
+session=2 entry=1 schema=2 start=2026-01-01T00:01:00.000Z interval_ms=5000 incomplete=yes
+
+Memory trends
+No container observation epochs found in manifest.

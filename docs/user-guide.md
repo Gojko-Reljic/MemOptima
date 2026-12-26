@@ -337,6 +337,22 @@ without following symbolic links. It is read-only and does not scan directories,
 leak, predict an OOM event, or change a host, container, or cgroup. A valid analysis with no
 container epochs is still successful and prints a clear empty-result message.
 
+To compare memory composition with current memory over matching samples, run
+
+```bash
+./build/debug/src/memoptima trends analyze manifest.json --signals
+```
+
+The global help now lists this optional trailing flag. A lone `--signals` after
+`analyze` still names a manifest. Use `./--signals --signals` for details on that file.
+
+Find the epoch in **Memory trends**, then use its row number in **Signal details**.
+Compare a gauge's `rate` with its `matched_current` on the same measurement window.
+For example, the last session may show faster growth than the full epoch.
+Use `session` and `sample` to locate the endpoint. **Sessions** maps the session
+to its original manifest entry and schema. Version 1 endpoints show `absent_in_v1`
+for the nine extra measurements. Record with `--schema-version 2` to collect them.
+
 See [Trend Manifest Format](trend-manifest-format.md) for the input contract and
 [Trend Report Format](trend-report-format.md) for the table, statuses, and limitations.
 
