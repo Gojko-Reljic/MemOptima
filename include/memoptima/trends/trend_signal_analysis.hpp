@@ -1,9 +1,10 @@
 #pragma once
 
-#include <memoptima/trends/trend_analyzer.hpp>
+#include <memoptima/trends/trend_analysis_service.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <vector>
 
@@ -96,5 +97,9 @@ struct TrendSignalAnalysis {
     std::vector<TrendSignalSession> sessions;
     std::vector<TrendSignalEpoch> epochs;
 };
+
+// Replays the manifest once after catalog validation. Returns no partial rows on failure.
+[[nodiscard]] std::expected<TrendSignalAnalysis, TrendAnalysisError>
+analyze_trend_signal_manifest(const evidence::ArtifactManifest &manifest);
 
 } // namespace memoptima::trends

@@ -179,6 +179,7 @@ class TrendAnalyzer {
     void start_epoch(const TrendContainerIdentity &identity, std::uint64_t current_memory_bytes,
                      const TrendMemoryMaximum &maximum_memory, std::uint32_t epoch_index);
     bool append_observation(Epoch &epoch, std::uint64_t current_bytes);
+    [[nodiscard]] std::expected<TrendAnalysisSummary, TrendAnalyzerError> finalize_epochs();
     static void finalize_rate(Epoch &epoch);
 
     State state_{State::between_sessions};

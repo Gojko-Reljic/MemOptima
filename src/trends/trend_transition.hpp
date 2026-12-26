@@ -18,6 +18,23 @@ struct TrendTransition {
 };
 
 struct TrendReplayAccess {
+    // Consume stable slots before either service sorts its owned rows.
+    template <typename Emit>
+    static std::expected<TrendAnalysisSummary, TrendAnalyzerError>
+    finish_in_order(TrendAnalyzer &analyzer, Emit emit) {
+        auto summary = analyzer.finalize_epochs();
+        if (!summary) {
+            return summary;
+        }
+        for (auto &epoch : analyzer.epochs_) {
+            emit(std::move(epoch.result));
+        }
+        analyzer.epochs_.clear();
+        return summary;
+    }
+
+    static std::size_t slot_count(const TrendAnalyzer &analyzer) { return analyzer.epochs_.size(); }
+
     [[nodiscard]] static std::expected<TrendTransition, TrendAnalyzerError>
     observe(TrendAnalyzer &analyzer, const TrendObservation &observation) {
         TrendTransition transition{};
