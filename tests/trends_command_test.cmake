@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+
 if(NOT DEFINED MEMOPTIMA_EXECUTABLE)
     message(FATAL_ERROR "MEMOPTIMA_EXECUTABLE must be provided.")
 endif()
