@@ -74,7 +74,7 @@ void print_help(std::ostream &output) {
            << "  memoptima inspect evidence <FILE>\n"
            << "  memoptima forecast evidence <FILE>\n"
            << "  memoptima forecast evaluate <MANIFEST>\n"
-           << "  memoptima trends analyze <MANIFEST>\n"
+           << "  memoptima trends analyze <MANIFEST> [--signals]\n"
            << "  memoptima sample containers --count <COUNT> --interval <DURATION> --output "
               "<NEW_FILE> [--schema-version 1|2]\n\n"
            << "Options:\n"
@@ -87,7 +87,8 @@ void print_help(std::ostream &output) {
            << "  processes        Display the top memory-consuming processes.\n"
            << "  sample           Collect bounded Docker cgroup memory evidence.\n"
            << "  status           Display current RAM and swap status.\n"
-           << "  trends           Analyze cross-session container memory evidence.\n"
+           << "  trends           Analyze memory trends. Add --signals for "
+              "per-epoch signal details.\n"
            << "  -v, --version    Display the application version.\n";
 }
 
@@ -408,8 +409,9 @@ int run_forecast_command(CommandArguments arguments) {
 }
 
 int run_trends_command(CommandArguments arguments) {
-    if (arguments.size() != 2U || arguments.front() != "analyze") {
-        std::cerr << "Error: 'trends' requires 'analyze <MANIFEST>'.\n\n";
+    const bool signals = arguments.size() == 3U && arguments.back() == "--signals";
+    if ((!signals && arguments.size() != 2U) || arguments.front() != "analyze") {
+        std::cerr << "Error: 'trends' requires 'analyze <MANIFEST> [--signals]'.\n\n";
         print_help(std::cerr);
         return kExitUsageError;
     }
@@ -420,17 +422,28 @@ int run_trends_command(CommandArguments arguments) {
         return kExitRuntimeError;
     }
 
-    const auto analysis = trends::analyze_trend_manifest(*manifest);
-    if (!analysis.has_value()) {
-        report_runtime_error("unable to analyze trend manifest", analysis.error().detail);
-        return kExitRuntimeError;
-    }
+    if (signals) {
+        const auto analysis = trends::analyze_trend_signal_manifest(*manifest);
+        if (!analysis) {
+            report_runtime_error("unable to analyze trend manifest", analysis.error().detail);
+            return kExitRuntimeError;
+        }
+        write_trend_signal_report(std::cout, *analysis);
+    } else {
+        const auto analysis = trends::analyze_trend_manifest(*manifest);
+        if (!analysis.has_value()) {
+            report_runtime_error("unable to analyze trend manifest", analysis.error().detail);
+            return kExitRuntimeError;
+        }
 
-    std::cout << format_trend_analysis(*analysis);
+        std::cout << format_trend_analysis(*analysis);
+    }
     // A buffered stream can report a write failure only when it is flushed.
     std::cout.flush();
     if (!std::cout) {
-        std::cerr << "Error: unable to write trend analysis table to standard output.\n";
+        std::cerr << (signals
+                          ? "Error: unable to write trend signal report to standard output.\n"
+                          : "Error: unable to write trend analysis table to standard output.\n");
         return kExitRuntimeError;
     }
     return kExitSuccess;

@@ -95,6 +95,13 @@ if(NOT trends_result EQUAL 0 OR NOT trends_error STREQUAL "")
 endif()
 assert_safe_path_output("Trends command" "${trends_output}")
 
+execute_process(COMMAND "${MEMOPTIMA_EXECUTABLE}" trends analyze "${manifest_path}" --signals
+    RESULT_VARIABLE trends_result OUTPUT_VARIABLE trends_output ERROR_VARIABLE trends_error)
+if(NOT trends_result EQUAL 0 OR NOT trends_error STREQUAL "")
+    message(FATAL_ERROR "Trend signals command failed: ${trends_error}")
+endif()
+assert_safe_path_output("Trend signals command" "${trends_output}")
+
 execute_process(COMMAND "${MEMOPTIMA_EXECUTABLE}" forecast evaluate "${manifest_path}"
     RESULT_VARIABLE forecast_result OUTPUT_VARIABLE forecast_output ERROR_VARIABLE forecast_error)
 if(NOT forecast_result EQUAL 0 OR NOT forecast_error STREQUAL "")

@@ -11,7 +11,7 @@ the host, containers, or cgroups.
 
 A version-1 manifest can select version-1 sessions, version-2 sessions or both. Each
 artifact must use one schema throughout. A change of schema between sessions alone
-does not start a new epoch. The human-readable report omits schema labels so equivalent
+does not start a new epoch. The default report omits schema labels so equivalent
 observations at the same paths produce identical output.
 
 To check the schema of each input, run `memoptima inspect evidence <ARTIFACT>` from
@@ -69,15 +69,65 @@ No container observation epochs found in manifest.
 
 It writes no table header and returns exit code `0`.
 
+## Optional signal report
+
+`memoptima trends analyze <MANIFEST> --signals` adds two sections around the
+unchanged default output. The global help lists the flag after the path.
+Only the final argument can enable details. A single `--signals` argument
+after `analyze` is a filename.
+
+1. **Sessions** lists every session in replay order, including empty ones.
+   `entry` is the position in the original manifest. Both indices start at one.
+   Each line gives the replayed schema, UTC start, requested interval in
+   milliseconds and whether the session was incomplete.
+2. **Memory trends** contains the default table or empty message. An empty
+   report ends here.
+3. **Signal details** has one block per row, with the same ID prefix,
+   epoch number and escaped path. The path retains trailing spaces.
+   `session` and `sample` identify the last observation with available current
+   memory. A complete endpoint session can follow an incomplete one.
+
+For example, the last five seconds of an epoch might show
+
+```text
+psi_some delta_us=250000 stall=5.00% status=available
+  n=2 first=2026-01-01T00:00:05.000Z last=2026-01-01T00:00:10.000Z elapsed_ms=5000 break=none
+```
+
+Each measurement includes its observation count, UTC endpoints, elapsed
+milliseconds and the reason its window started. A missing endpoint has no
+support. A single observation repeats its timestamp. A new epoch, session,
+absent identity, sequence gap, sparse gap or missing measurement starts a fresh
+window. A gauge retains the break reason for its run.
+
+- `anonymous`, `file_backed`, `shmem` and `swap` use the latest contiguous run
+  within the endpoint session and epoch. Each rate needs three observations
+  spanning at least ten seconds. `matched_current` fits current memory on exactly
+  that run. Its status is independent of the gauge rate. The table covers the
+  whole epoch. Do not sum these rates. File accounting includes shared memory.
+- `psi_some` and `psi_full` use the last adjacent pair of cumulative stall
+  totals independently. The percentage is the delta in microseconds divided
+  by elapsed microseconds, multiplied by 100. A small positive delta may
+  display as `0.00%`. Neither interval describes the entire epoch.
+- `refault_anon`, `refault_file` and `major_faults` show exact count changes
+  over the last adjacent pair. A decrease in any cumulative counter yields
+  `counter_reset` with both timestamps retained. The next pair can use the
+  newer value as its baseline.
+
+`available` includes observed zero. Missing values display as `N/A` with
+`absent_in_v1`, `not_exposed` or `unavailable`. Other reasons include
+`insufficient_observations`, `insufficient_duration`, `invalid_interval`
+and `numeric_out_of_range`. These measurements alone cannot establish
+reclaimability, swap thrashing or imminent OOM.
+
 ## Exit Codes
 
 | Code | Meaning |
 |---:|---|
-| `0` | Analysis and table output succeeded, including valid but unavailable or empty results. |
-| `1` | Manifest loading or parsing, catalog, evidence replay, analyzer processing, or table output failed. |
+| `0` | Analysis and report output succeeded, including valid but unavailable or empty results. |
+| `1` | Manifest loading or parsing, catalog, evidence replay, analyzer processing, or report output failed. |
 | `2` | Command syntax or arguments are invalid. |
 
-## Future JSON Contract
-
-A machine-readable, versioned JSON report format is deferred to a later version to incorporate
-upcoming memory signals: PSI, swap, and cache.
+Analysis failures produce no partial report. A write or flush failure can leave
+a partial report on stdout. Both reports are human-readable. No machine-readable
+output contract is defined.

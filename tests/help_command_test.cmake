@@ -18,7 +18,9 @@ function(assert_help_command)
         message(FATAL_ERROR "Help command wrote to standard error: ${command_error}")
     endif()
 
-    foreach(expected_text "Usage:" "forecast evaluate <MANIFEST>" "monitor" "processes" "status" "trends")
+    foreach(expected_text "Usage:" "forecast evaluate <MANIFEST>" "monitor" "processes" "status"
+            "  memoptima trends analyze <MANIFEST> [--signals]\n"
+            "  trends           Analyze memory trends. Add --signals for per-epoch signal details.\n")
         string(FIND "${command_output}" "${expected_text}" match_position)
         if(match_position EQUAL -1)
             message(FATAL_ERROR "Help output is missing: ${expected_text}")
