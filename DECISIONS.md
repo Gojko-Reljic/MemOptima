@@ -3394,6 +3394,249 @@ Waiting for classification would couple delivery of validated measurements
 to an unapproved diagnostic model. Shipping measurements first lets operators
 inspect the evidence while retaining responsibility for causal interpretation.
 
+## ADR-093: Define the architecture for opt-in versioned JSON reports
+
+- **Status:** Approved
+- **Baseline:** MemOptima v0.13.0, commit `ce715f02bf4c567bde7a2b74a204334d22d4b374`.
+- **Decision:** Adopt the following architecture for the 0.14.0 target.
+  Exact CLI and wire contracts require follow-up decisions before implementation.
+  This decision leaves the executable and release version at 0.13.0.
+
+### Context
+
+The roadmap calls for machine-readable results from four offline commands and
+one live command. ADR-037 superseded ADR-010, ADR-023 and ADR-024. Their early
+JSON proposals have no current contract authority. ADR-042 deferred evaluation
+JSON. This decision ends those deferrals for the listed commands while
+retaining all existing text reports under ADR-037, ADR-084 and ADR-091.
+ADR-069 treats documented CLI output as a public compatibility commitment.
+
+The command handlers already have typed results before formatting. The text
+views shorten identifiers, escape paths, round quantities and sometimes use
+the same placeholder for different states. Parsing those views would lose
+information. The sampling writer produces a sequence of evidence records,
+whereas each reporting invocation has one completed result. Neither the
+evidence schema nor the manifest defines a report schema.
+
+### Planned command surface
+
+Keep all existing invocations. Add only these exact, case-sensitive forms
+after separate approval of grammar, help text and diagnostics.
+
+```text
+memoptima inspect evidence <FILE> --format json
+memoptima forecast evidence <FILE> --format json
+memoptima trends analyze <MANIFEST> --format json
+memoptima trends analyze <MANIFEST> --signals --format json
+memoptima forecast evaluate <MANIFEST> --format json
+memoptima assess containers --format json
+```
+
+Omission selects text. Do not introduce a global flag, explicit text selector,
+equals syntax, reordered or repeated options, file output, JSON Lines or a
+schema-selection option. Keep singular `assess container <FULL_ID>` outside
+scope. A path stays positional even if it is literally `--format`, `json`
+or `--signals`. For example, `trends analyze --format --signals` remains
+a text signal report for the path `--format`. Match complete command shapes
+before interpreting a suffix. Reject malformed syntax before opening a file
+or touching the live scanner. Document intentional help and usage changes.
+
+### One document and six report kinds
+
+Write exactly one compact UTF-8 JSON object followed by LF on success.
+Use four required top-level members in this order.
+
+| Member | Contract |
+|---|---|
+| `report_kind` | Stable discriminator from the table below. |
+| `report_version` | Positive integer, initially 1 for each kind. |
+| `application_version` | Version of the reporting executable. |
+| `data` | Required object defined by the selected kind and version. |
+
+The pair `(report_kind, report_version)` selects a closed schema. A change to
+the envelope affects every kind. A change to one payload affects only that
+kind. Never infer the version from the executable, manifest or evidence.
+Keep a recorded producer version distinct from the reporting version.
+Only emit source metadata established by the selected service.
+
+| Kind | Existing source | Semantics to preserve |
+|---|---|---|
+| `evidence_inspection` | `EvidenceInspectionSummary` | Producer and schema, completion, identity, compatible intervals, lower bounds, resets and schema-2 coverage of 37 signals. |
+| `evidence_forecast` | `EvidenceForecastSummary` | Canonical Docker ID alone, sample counts, incompleteness, forecast status and independent optional rate and time estimate. |
+| `trends` | `TrendAnalysis` | Summary, full identity, epoch index, timing, quality, incomplete evidence, rate and time-to-limit statuses. |
+| `trend_signals` | `TrendSignalAnalysis` | Same legacy epoch projection plus replay sessions, endpoint references, all nine measurements, their support and matched current rates. |
+| `forecast_evaluation` | `ForecastEvaluationReport` | Per-horizon summaries, error metrics, skill, row and evaluated epoch-horizon counts, status counts, row identity, origin count, optional horizon, underlying status and closure reason. |
+| `container_assessment` | `ContainerObservationScanResult` and scan endpoints | Live observation window, retained identities, skipped entries and discovery warnings, boundary and evidence states, current and limit readings and cumulative events. |
+
+Reuse one epoch mapping for both trend kinds. Do not join the two outputs
+by calling both services. Keep the legacy service free of optional signal
+state. Use full canonical IDs and exact paths wherever the service uses both.
+Never invent a path for a forecast grouped only by ID. An inspection counter
+with no compatible interval has no measurable lower bound. An observed zero
+with interval support is a value. A live cumulative counter is not a delta.
+Do not infer new risks, diagnoses, forecasts or recommended actions.
+
+### Manifest provenance and evaluation counts
+
+Under ADR-069, `trends`, `trend_signals` and `forecast_evaluation` JSON
+reports must identify the artifact schema versions used, including for
+single-version manifests. ADR-084 applies only to the existing text
+reports. Preserve their output. Collect versions from validated session
+starts during the existing analysis replay, including sessions with no
+result rows. Never infer them from the manifest version or reopen files
+after analysis to reconstruct provenance.
+
+`TrendSignalSession::schema_version` already supplies this information for
+`trend_signals`. Neither `TrendAnalysis` nor `ForecastEvaluationReport`
+exposes it. Before implementing either affected JSON report, obtain
+separate owner approval in a follow-up ADR for the service contract that
+will provide these versions. Keep the legacy trend path independent of
+signal accumulation.
+
+Preserve the evaluation counts defined by the service under ADR-048.
+An origin count does not supply an eligible-forecast denominator.
+Do not derive an evaluation coverage ratio from rows or origins.
+Any new metric requires a separate decision defining its mathematics
+and eligibility rules. Inspection signal coverage remains unchanged.
+
+### Wire rules and compatibility
+
+- Publish a closed JSON Schema and positive and negative fixtures per kind
+  and version. Require all documented members, including nullable ones.
+  Reject duplicate keys, unknown members, unknown enum values and unknown
+  kind/version pairs in conformance tests. Specify mutually exclusive states
+  and semantic invariants that schema validation alone cannot express.
+- Keep schemas immutable once released. Even adding a member or enum value
+  requires a new report version under a closed contract. Before changing the
+  emitted version, approve a compatibility and migration plan under ADR-069.
+  Consumers should select a known pair or fail explicitly. A patch must not
+  silently change the contract. An executable version change alone does not
+  advance report versions.
+- Use explicit wire tokens, never C++ enum ordinals or translated text.
+  Preserve statuses such as unavailable, absent in v1, not exposed, reset
+  and unlimited where supported. Use null for missing numeric payloads with
+  the corresponding state or a documented contextual reason. Do not infer
+  more precise reasons than the source contains. Use empty arrays for empty
+  collections. Never substitute zero for missing data.
+- Specify units in field names. Encode exact integers whose contract can
+  exceed the interoperable 53-bit range as canonical decimal strings over
+  their entire domain, even for small values. Use JSON integers for bounded
+  indices, versions and counts within that range. Freeze the choice per field
+  independently of host word size. Floating metrics use finite JSON numbers
+  with locale-independent round-trip precision. Normalize negative zero.
+  Preserve valid negative growth, bias and skill. Reject unexpected nonfinite
+  values before output. Do not let a serializer silently convert them to null.
+- Preserve the precision and UTC meaning of timestamps. Keep fixed key order
+  and explicit ordering for every array. Reuse service order when contractual.
+  Define ordering for maps, warnings and ties before implementation.
+  Promise repeatable bytes for identical typed results from the same build.
+  Live scans may differ. Consumers must not depend on object member order.
+- Use JSON escaping once. Escape terminal controls and directional formatting
+  characters in the encoded output without changing decoded Unicode. Never
+  feed terminal-escaped paths to the JSON encoder. For fields that may contain
+  arbitrary Linux bytes, use a tagged lossless representation with UTF-8
+  text when valid and lowercase hexadecimal bytes otherwise. Distinguish a
+  literal backslash escape from a control character. Avoid lossy replacement,
+  implicit normalization and unnecessary absolute paths. Document that full
+  identifiers and paths can disclose local details.
+
+### Architecture and failure boundary
+
+Keep command selection, result adapters and serialization private to
+`memoptima_cli_support`. Reuse existing public results for measurements.
+Keep JSON types out of public headers, analyzers, collectors and evidence
+readers. This decision authorizes no public API changes. No new evidence
+field, manifest version, analysis pass or runtime dependency is required.
+If using the existing pinned JSON library, declare
+its private CLI dependency explicitly and keep implicit conversions disabled.
+The current private dependency of `memoptima_core` does not export a JSON
+interface. The strict input parser cannot establish output correctness.
+
+For each invocation, parse once, execute the existing service once, then
+choose the renderer. Preserve the service's catalog and replay passes.
+Capture the live window once and reuse the same scan for warning and data
+output. Preserve existing stderr diagnostics and warning behavior. Include
+structured warning evidence in the live payload even when no rows survive.
+Do not parse prose to recover metrics or repeat a live scan for serialization.
+
+Use a single traversal routine with a counting/validation sink followed by
+a bounded output sink over the same immutable result. Validate every field,
+size addition and representation before writing. Reserve required scratch
+before emission and avoid fallible per-row heap growth during the second
+pass. Avoid a full report DOM, a second result collection and a complete
+serialized buffer. A per-row DOM also needs a measured allocation strategy
+before adoption. Never truncate or drop rows to fit a limit.
+
+| Outcome | stdout | stderr and process outcome |
+|---|---|---|
+| Valid result, including empty or ineligible | One complete document | Exit 0. Live warnings may accompany success. |
+| Usage failure | Empty | Text diagnostic and exit 2. |
+| Service, validation or size failure before emission | Empty | Text diagnostic and exit 1. |
+| Detected write or flush failure | Possibly a prefix | Text diagnostic and exit 1. Consumers discard stdout. |
+
+Check writes and final flush for every JSON command. Never append a JSON
+error or retry a partial document. Require a successful process exit and a
+complete document before consumption. Account separately for process
+termination by SIGPIPE in the CLI decision. Do not promise transactional
+stdout or alter process-wide signal handling implicitly.
+
+### Resource and verification gates
+
+Keep all existing input and result limits. Define an encoded byte ceiling
+including LF, per-field expansion bounds and a separate scratch budget
+before implementing each writer. Prove the bound for supported results or
+obtain explicit approval for any new rejection. Never inherit a sampling
+record limit by analogy. In the 0.13.0 verification the optional text report
+already reached 40,520,953 bytes. This is a workload reference, not a JSON
+size estimate. Four horizons across 4,096 evaluation epochs can produce
+16,384 rows. Repeated paths and escaping must enter the estimate.
+
+Require the following evidence before release.
+
+1. Compare default stdout, stderr and status against signed v0.13.0 at
+   identical paths. Isolate approved help and usage changes. Use fixed
+   scan results for byte comparisons and test live behavior separately.
+2. Check exact bytes, independent strict decoding, schemas and semantic
+   equality with typed results for all six kinds. Include v1, v2, both
+   mixed orders, incomplete and empty inputs, ID collisions, sparse epochs,
+   resets, unavailable measurements, zero counters, unlimited limits and
+   negative skill. Verify schema provenance for all three manifest report
+   kinds, including sessions that contribute no rows. Compare evaluation
+   counts directly with the service result.
+   Exercise 2^53 boundaries, uint64 maximum, precision,
+   nonfinite injection, hostile paths, invalid UTF-8 and non-default locales.
+3. Exercise literal option-like paths, malformed flags, success with live
+   warnings, late replay failure, allocation and size failures, immediate
+   and deferred write errors, full devices and closed pipes. Verify that
+   the two serialization passes never reread input or rescan containers.
+4. Measure bytes, elapsed time, scratch use and peak RSS for all kinds at
+   their limits. Exercise 128 sessions, 4,096 epochs, long escaped paths,
+   maximum evaluation rows and empty scans with skipped entries. Confirm
+   unchanged default allocation behavior and run the existing quality gates.
+
+### Alternatives and approval sequence
+
+A universal row type would blur identity and measurement semantics.
+A single optional signals field would allow confusing missing signal data
+with a request for legacy trends. Separate kinds permit independent
+validation while sharing one epoch projection. Streaming JSON Lines would
+need a terminal completeness protocol. A buffered document simplifies
+preflight at the cost of retaining the entire output. Two traversals trade
+CPU time for bounded storage and early detection of invalid results.
+
+1. PR #123 records only the owner-approved architecture. Keep the roadmap
+   target provisional and leave the executable at 0.13.0.
+2. Propose the shared wire contract, schema dialect, validation tooling,
+   precise CLI grammar, diagnostics, help and process behavior. Resolve
+   escaping, number formatting and resource ceilings with worked examples.
+3. Approve command-specific schemas and fixtures before their implementation.
+   Start with evidence forecast to exercise the smallest result and status
+   mapping. Follow with inspection, both trend views, evaluation and live
+   assessment. Require a separate decision for missing service data that
+   would change a public type or module boundary.
+4. Implement approved slices sequentially. Document each public change and
+   validate all five commands before preparing the 0.14.0 release decision.
+
 ## Pending decisions
 
 No decisions are pending.
