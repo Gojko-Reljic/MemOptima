@@ -11,6 +11,22 @@
 
 namespace memoptima::cli {
 namespace {
+// A unitbuf flush from an ostream sentry destructor can terminate on older
+// standard libraries. Only flush explicitly, inside the checked operation.
+template <class Operation> bool checked_output(std::ostream &out, Operation operation) noexcept {
+    const auto flags = out.flags();
+    out.unsetf(std::ios::unitbuf);
+    bool success;
+    try {
+        operation();
+        success = out.good();
+    } catch (...) {
+        success = false;
+    }
+    out.flags(flags);
+    return success;
+}
+
 constexpr std::string_view kind_name(ReportKind kind) noexcept {
     switch (kind) {
     case ReportKind::evidence_forecast:
@@ -83,11 +99,7 @@ void JsonWriter::finish() noexcept {
     if (!ok()) {
         return;
     }
-    try {
-        if (!out_->flush()) {
-            reject();
-        }
-    } catch (...) {
+    if (!checked_output(*out_, [this] { out_->flush(); })) {
         reject();
     }
 }
@@ -96,11 +108,8 @@ void JsonWriter::drain() noexcept {
     if (!filled_) {
         return;
     }
-    try {
-        if (!out_->write(chunk_.data(), static_cast<std::streamsize>(filled_))) {
-            reject();
-        }
-    } catch (...) {
+    if (!checked_output(
+            *out_, [this] { out_->write(chunk_.data(), static_cast<std::streamsize>(filled_)); })) {
         reject();
     }
     filled_ = 0;

@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 #include <locale>
 #include <sstream>
@@ -264,6 +265,24 @@ TEST(JsonWriterIntegration, StreamsInBoundedChunksAndFlushesOnce) {
     EXPECT_EQ(buf.largest, 65536);
     EXPECT_GT(buf.writes, 3);
     EXPECT_EQ(buf.flushes, 1);
+}
+
+TEST(JsonWriterIntegration, UnitbufFlushFailureWithExceptionsReturnsOutputError) {
+    EXPECT_EXIT(
+        {
+            CountingBuffer buf;
+            buf.fail_flush = true;
+            std::ostream out(&buf);
+            out << std::unitbuf;
+            out.exceptions(std::ios::badbit);
+            const auto flags = out.flags();
+            const auto result = JsonWriter::write(out, kKind, kLimit, many_rows);
+            const bool handled = result == std::unexpected(JsonError::output) && buf.writes > 1 &&
+                                 buf.flushes == 1 && out.bad() && out.flags() == flags &&
+                                 out.exceptions() == std::ios::badbit;
+            std::_Exit(handled ? EXIT_SUCCESS : EXIT_FAILURE);
+        },
+        ::testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
 TEST(JsonWriterIntegration, LatePreflightRejectionWritesNothing) {
