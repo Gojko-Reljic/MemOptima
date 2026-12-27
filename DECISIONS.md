@@ -3456,8 +3456,8 @@ Use four required top-level members in this order.
 The pair `(report_kind, report_version)` selects a closed schema. A change to
 the envelope affects every kind. A change to one payload affects only that
 kind. Never infer the version from the executable, manifest or evidence.
-Keep a recorded producer version distinct from the reporting version. Do not
-add source metadata that the selected service cannot supply.
+Keep a recorded producer version distinct from the reporting version.
+Only emit source metadata established by the selected service.
 
 | Kind | Existing source | Semantics to preserve |
 |---|---|---|
@@ -3465,7 +3465,7 @@ add source metadata that the selected service cannot supply.
 | `evidence_forecast` | `EvidenceForecastSummary` | Canonical Docker ID alone, sample counts, incompleteness, forecast status and independent optional rate and time estimate. |
 | `trends` | `TrendAnalysis` | Summary, full identity, epoch index, timing, quality, incomplete evidence, rate and time-to-limit statuses. |
 | `trend_signals` | `TrendSignalAnalysis` | Same legacy epoch projection plus replay sessions, endpoint references, all nine measurements, their support and matched current rates. |
-| `forecast_evaluation` | `ForecastEvaluationReport` | Per-horizon summaries, coverage, status counts, skill, row identity, origins, optional horizon, underlying status and closure reason. |
+| `forecast_evaluation` | `ForecastEvaluationReport` | Per-horizon summaries, error metrics, skill, row and evaluated epoch-horizon counts, status counts, row identity, origin count, optional horizon, underlying status and closure reason. |
 | `container_assessment` | `ContainerObservationScanResult` and scan endpoints | Live observation window, retained identities, skipped entries and discovery warnings, boundary and evidence states, current and limit readings and cumulative events. |
 
 Reuse one epoch mapping for both trend kinds. Do not join the two outputs
@@ -3475,6 +3475,29 @@ Never invent a path for a forecast grouped only by ID. An inspection counter
 with no compatible interval has no measurable lower bound. An observed zero
 with interval support is a value. A live cumulative counter is not a delta.
 Do not infer new risks, diagnoses, forecasts or recommended actions.
+
+### Manifest provenance and evaluation counts
+
+Under ADR-069, `trends`, `trend_signals` and `forecast_evaluation` JSON
+reports must identify the artifact schema versions used, including for
+single-version manifests. ADR-084 applies only to the existing text
+reports. Preserve their output. Collect versions from validated session
+starts during the existing analysis replay, including sessions with no
+result rows. Never infer them from the manifest version or reopen files
+after analysis to reconstruct provenance.
+
+`TrendSignalSession::schema_version` already supplies this information for
+`trend_signals`. Neither `TrendAnalysis` nor `ForecastEvaluationReport`
+exposes it. Before implementing either affected JSON report, obtain
+separate owner approval in a follow-up ADR for the service contract that
+will provide these versions. Keep the legacy trend path independent of
+signal accumulation.
+
+Preserve the evaluation counts defined by the service under ADR-048.
+An origin count does not supply an eligible-forecast denominator.
+Do not derive an evaluation coverage ratio from rows or origins.
+Any new metric requires a separate decision defining its mathematics
+and eligibility rules. Inspection signal coverage remains unchanged.
 
 ### Wire rules and compatibility
 
@@ -3520,10 +3543,11 @@ Do not infer new risks, diagnoses, forecasts or recommended actions.
 ### Architecture and failure boundary
 
 Keep command selection, result adapters and serialization private to
-`memoptima_cli_support`. Use existing public result types. Keep JSON types
-out of public headers, analyzers, collectors and evidence readers. No new
-public API, evidence field, manifest version, analysis pass or runtime
-dependency is required. If using the existing pinned JSON library, declare
+`memoptima_cli_support`. Reuse existing public results for measurements.
+Keep JSON types out of public headers, analyzers, collectors and evidence
+readers. This decision authorizes no public API changes. No new evidence
+field, manifest version, analysis pass or runtime dependency is required.
+If using the existing pinned JSON library, declare
 its private CLI dependency explicitly and keep implicit conversions disabled.
 The current private dependency of `memoptima_core` does not export a JSON
 interface. The strict input parser cannot establish output correctness.
@@ -3576,7 +3600,10 @@ Require the following evidence before release.
    equality with typed results for all six kinds. Include v1, v2, both
    mixed orders, incomplete and empty inputs, ID collisions, sparse epochs,
    resets, unavailable measurements, zero counters, unlimited limits and
-   negative skill. Exercise 2^53 boundaries, uint64 maximum, precision,
+   negative skill. Verify schema provenance for all three manifest report
+   kinds, including sessions that contribute no rows. Compare evaluation
+   counts directly with the service result.
+   Exercise 2^53 boundaries, uint64 maximum, precision,
    nonfinite injection, hostile paths, invalid UTF-8 and non-default locales.
 3. Exercise literal option-like paths, malformed flags, success with live
    warnings, late replay failure, allocation and size failures, immediate
