@@ -42,7 +42,7 @@ execute_process(COMMAND "${MEMOPTIMA_EXECUTABLE}" forecast evaluate
 if(NOT usage_result EQUAL 2 OR NOT usage_output STREQUAL "")
     message(FATAL_ERROR "Forecast evaluation usage error contract failed.")
 endif()
-string(FIND "${usage_error}" "'forecast' requires 'evidence <FILE>' or 'evaluate <MANIFEST>'" usage_position)
+string(FIND "${usage_error}" "'forecast' requires 'evidence <FILE> [--format json]' or 'evaluate <MANIFEST>'" usage_position)
 if(usage_position EQUAL -1)
     message(FATAL_ERROR "Forecast evaluation usage error is unclear: ${usage_error}")
 endif()

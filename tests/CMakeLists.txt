@@ -50,6 +50,7 @@ add_executable(memoptima_core_tests
     cli/containers_formatter_test.cpp
     cli/evidence_inspection_formatter_test.cpp
     cli/forecast_evaluation_formatter_test.cpp
+    cli/evidence_forecast_json_test.cpp
     cli/forecast_formatter_test.cpp
     cli/formatting_test.cpp
     cli/monitor_runner_test.cpp
@@ -246,6 +247,7 @@ add_test(
     NAME MemOptimaCli.Forecast
     COMMAND "${CMAKE_COMMAND}"
         "-DMEMOPTIMA_EXECUTABLE=$<TARGET_FILE:memoptima>"
+        "-DMEMOPTIMA_VERSION=${PROJECT_VERSION}"
         -P "${PROJECT_SOURCE_DIR}/tests/forecast_command_test.cmake"
 )
 
