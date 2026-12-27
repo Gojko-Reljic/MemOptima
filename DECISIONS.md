@@ -3637,6 +3637,354 @@ CPU time for bounded storage and early detection of invalid results.
 4. Implement approved slices sequentially. Document each public change and
    validate all five commands before preparing the 0.14.0 release decision.
 
+## ADR-094: Specify the shared JSON report and CLI contract
+
+- **Status:** Approved
+- **Baseline:** `fbda1aba5d6fbb6140d2e60a45984fcdc6741831`, following ADR-093.
+- **Scope:** Shared rules for the first report versions targeted for 0.14.0.
+  The executable remains at 0.13.0. No implementation, release, service
+  change or command-specific payload is authorized by this decision.
+
+### Decision boundary
+
+ADR-093 selects six report kinds. This decision specifies how a caller
+requests one, how a producer encodes it and how to verify it. Each kind
+still needs an approved field table, closed schema, examples, invariants
+and size proof before implementation. Keep the existing evidence and
+manifest contracts independent under ADR-069. Reporting does not change
+sampling, identity, eligibility, forecast mathematics or live policy.
+
+### Command selection and compatibility
+
+Match exact argv tokens within the selected command handler. The following
+are the replacement lines in the shared help, in existing order.
+Keep the intervening singular assessment line unchanged.
+
+```text
+  memoptima assess containers [--format json]
+  memoptima assess container <FULL_ID>
+  memoptima inspect evidence <FILE> [--format json]
+  memoptima forecast evidence <FILE> [--format json]
+  memoptima forecast evaluate <MANIFEST> [--format json]
+  memoptima trends analyze <MANIFEST> [--signals] [--format json]
+```
+
+Append this line after the last existing option description.
+
+```text
+  --format json    Write one JSON report for the commands marked above.
+```
+
+Omission selects text. Each bracketed group is optional as a whole,
+appears at most once and must occupy the indicated position. Match the
+entire argument list before any filesystem access or scan. Preserve the
+positional path verbatim. No global option stripping, `--` separator,
+equals form, case folding, explicit `text` value or automatic selection
+from a pipe or environment variable. Keep every other command unchanged.
+
+| Arguments after `memoptima` | Selected action |
+|---|---|
+| `forecast evidence --format` | Text, file named `--format` |
+| `forecast evidence --format json` | Usage error, no complete suffix after the path |
+| `forecast evidence --format --format json` | JSON, file named `--format` |
+| `trends analyze --signals --format json` | `trends` JSON, manifest named `--signals` |
+| `trends analyze --format --signals` | Signal text, manifest named `--format` |
+| `trends analyze m --signals --format json` | `trend_signals` JSON |
+| `trends analyze m --format json --signals` | Usage error |
+| `assess containers --format json` | `container_assessment` JSON |
+| `assess container ID --format json` | Usage error |
+
+Preserve existing error routing for invocations that do not match a
+new form. Retain the current command-specific prefixes and replace
+only their usage descriptions as shown below. Each line ends with two
+LF bytes followed by the updated shared help on stderr.
+
+```text
+Error: 'assess' requires 'containers [--format json]' or 'container <FULL_ID>'.
+Error: 'inspect' requires 'evidence <FILE> [--format json]'.
+Error: 'forecast' requires 'evidence <FILE> [--format json]' or 'evaluate <MANIFEST> [--format json]'.
+Error: 'trends' requires 'analyze <MANIFEST> [--signals] [--format json]'.
+```
+
+For an invalid tail after `assess containers` or `inspect evidence`,
+use the corresponding command-specific message above in place of
+`Error: expected at most one option.`. Preserve the existing generic
+fallback for unrelated forms. Preserve validation of a singular container
+ID in its existing argument position. Golden tests must account for shared
+help wherever printed, including no arguments, help aliases and errors
+from unrelated commands. No changes to successful text reports.
+
+### Envelope and schema registry
+
+Emit one compact UTF-8 object with no BOM, exactly one final LF and no
+other framing. In producer order the only top-level members follow.
+
+| Member | Required representation |
+|---|---|
+| `report_kind` | Exact string from the registry |
+| `report_version` | JSON integer token `1` for every initial schema |
+| `application_version` | Reporting executable's version from `memoptima::version()`, without the program name or tag prefix |
+| `data` | Closed object defined by the selected payload decision |
+
+| Kind | Source command | Additional decision dependency |
+|---|---|---|
+| `evidence_forecast` | `forecast evidence` | Prove aggregate ID bound across the entire artifact |
+| `evidence_inspection` | `inspect evidence` | Specify v1 and v2 coverage and event lower bounds |
+| `trends` | `trends analyze` | Approve replay provenance service contract |
+| `trend_signals` | `trends analyze --signals` | Reuse the legacy epoch mapping and existing session metadata |
+| `forecast_evaluation` | `forecast evaluate` | Approve replay provenance service contract and row invariants |
+| `container_assessment` | `assess containers` | Specify scan endpoints, warning order and byte-valued paths |
+
+Use one self-contained JSON Schema Draft 2020-12 document per pair
+at `docs/schemas/reports/<report_kind>/v<report_version>.schema.json`.
+Declare the dialect and use local `$defs` references only. Pin the kind
+and version with `const`. Require every member, including nullable ones.
+Close each object with `additionalProperties: false` using complete object
+branches. For alternatives, use mutually exclusive branches with explicit
+discriminators. No remote resolution or unconstrained extension object.
+Ship the exact same schema files with the CLI documentation and compare
+installed bytes with the sources. The runtime never reads these schemas.
+
+Dispatch on the exact pair. Reject unknown pairs even if the remaining
+shape appears familiar. A released pair is immutable. A changed field,
+unit, nullability rule, ordering contract or enum domain needs a new
+version and a migration decision. A shared envelope change advances every
+affected kind. A producer version bump alone does not. No negotiation,
+fallback to text or automatic up-conversion.
+
+### Scalar and ordering rules
+
+1. Encode Boolean values as `true` and `false`. Preserve measured zero.
+   On absence, use `null` with a source-backed state or documented
+   contextual reason. A finite limit, unlimited limit and failed read
+   must remain distinguishable. Use `[]` for an empty collection.
+   Require explicit enum mappings independent of C++ declaration order.
+2. Use bare decimal integers only where the entire approved field domain
+   lies in [−9007199254740991, 9007199254740991]. No leading plus, exponent,
+   fractional part, extra leading zero or negative zero. For wider exact
+   domains use decimal strings throughout, including `"0"`. Apply the same
+   lexical rules and check the actual signed or unsigned bounds. For
+   uint64 the last accepted value is `"18446744073709551615"`. Reject
+   `"18446744073709551616"`. Never change type at a value threshold.
+3. For finite binary64 metrics use the shortest round-tripping general
+   representation from `std::to_chars` with `std::chars_format::general`
+   and no precision argument. Use lowercase `e` for exponents. Normalize
+   both zero signs to `0`. Integral-looking numbers are valid metrics.
+   Keep formatting independent of caller locale.
+   Reject NaN and infinity in a populated metric during preflight.
+   Preserve unavailable statuses already produced by the service.
+4. Put units in field names, for example `_bytes`, `_ms`, `_us`,
+   `_bytes_per_second` and `_percent`. No binary unit scaling or display
+   rounding. Keep ratios distinct from percentages. Encode artifact and
+   trend UTC instants as `YYYY-MM-DDTHH:MM:SS.sssZ`. Validate calendar
+   values. Keep both live scan endpoints even if equal. Their precision
+   requires approval with the live payload. Never parse formatted text.
+5. The producer follows the specified object order with no insignificant
+   whitespace. Consumers select members by name. Fix array order in each
+   payload decision, including ties. Use service order where contractual,
+   numeric horizon order, replay order for sessions and ascending unsigned
+   original bytes for path tie-breaks. Never order by escaped text, host
+   locale, hash iteration or shortened IDs. Freeze map order explicitly.
+   Require byte equality for identical results from the same build.
+   Across toolchains check decoded numerical equality and field semantics.
+
+### Lossless strings
+
+Emit ASCII-safe JSON strings. Escape double quote and backslash as `\"`
+and `\\`. Leave other printable ASCII, including slash, unchanged. Escape
+all remaining scalar values as `\uXXXX` with uppercase hex digits and
+surrogate pairs for supplementary scalars. Thus LF becomes `\u000A`
+and the two literal bytes backslash and n become `\\n`. Preserve spaces,
+normalization form and embedded NUL when allowed by the source domain.
+Never emit lone surrogates or apply terminal escaping first.
+
+Use ordinary strings for guaranteed Unicode. For any field that permits
+arbitrary bytes, always use the same two-member object. Choose the first
+form for well-formed UTF-8 and the second only for invalid UTF-8. Encode
+the entire original byte sequence, including valid portions, in the latter.
+
+```json
+{"encoding":"utf8","value":"/docker/a\u000Ab"}
+```
+
+```json
+{"encoding":"hex","value":"2f646f636b65722fff"}
+```
+
+Hex must contain an even number of lowercase digits. Round-trip the
+original bytes in tests. No replacement characters for malformed input.
+Do not add raw host paths just to populate metadata. Consumers displaying
+decoded strings must still protect their terminals.
+
+### Provenance and semantics
+
+For all three manifest report kinds reserve `data.artifact_schema_versions`
+as the sorted unique array of positive schema integers actually consumed
+during validated replay. Current examples are `[1]`, `[2]` and `[1,2]`.
+Include sessions without rows. Never synthesize a default for an empty
+result. An empty set represents zero replayed sessions only if that input
+is valid under the manifest contract. Preserve per-session versions and
+manifest indices for `trend_signals` in addition to this set.
+
+Check the set against replayed session starts. Catalog metadata, the
+writer default, the manifest version and a later inspection cannot replace
+this evidence. ADR-084 still applies only to the existing text reports.
+A separate approved service decision must expose the needed metadata for
+`trends` and `forecast_evaluation` before either JSON implementation.
+Do not invoke signal analysis to supply metadata for legacy trends.
+Preserve existing evaluation counts without inventing a coverage ratio.
+Keep the single-artifact producer and schema fields limited to information
+available to each source service. Live assessment has no artifact version.
+
+### Output lifecycle and errors
+
+Keep a private CLI renderer for each kind and shared scalar encoders.
+The service completes first. Run the same traversal against a checked
+counting sink and then a bounded output sink over the same immutable
+result. Prepare any ordering indexes and reserve scratch before output.
+Preflight validates states, ranges, timestamps, text and total bytes.
+During emission require the counted length, including LF, to match.
+Check writes and final flush even where the existing text path does not.
+No result-sized DOM, output-sized temporary, file spooling, input reread,
+second scan or second analysis. If a library is used privately, retain
+disabled implicit conversions and verify its exact escaping and numeric
+behavior. Do not equate its default dump policy with this contract.
+
+| Condition | Exit | stdout |
+|---|---:|---|
+| Valid, empty, incomplete or ineligible report accepted by the service | 0 | One complete document |
+| Usage failure | 2 | Empty |
+| Input, service or preflight failure | 1 | Empty |
+| Detected write, flush or emission consistency failure | 1 | May contain bytes, including a complete-looking document |
+
+Use existing text diagnostics for input, service and allocation failures.
+Use the following fixed stderr lines for new failures, each followed by LF.
+Do not include untrusted field contents.
+
+```text
+Error: unable to encode JSON report.
+Error: JSON report exceeds the encoded byte limit.
+Error: unable to write JSON report to standard output.
+```
+
+Report the first detected error in traversal order. Invalid values use
+the first line. Checked size overflow or limit excess uses the second.
+Output failure uses the third. Stop on failure and never append a second
+document. Preserve live scan warnings on stderr, including on successful
+empty scans, and carry structured warning evidence in the live payload.
+Diagnostics are best effort when stderr itself fails.
+
+Leave inherited SIGPIPE behavior unchanged. The default disposition can
+terminate a process before a diagnostic or normal exit. If the caller
+ignores SIGPIPE, check the resulting stream failure and return 1. Test
+both dispositions in child processes. Require a successful producer exit
+and a complete valid document. Consumers must discard output otherwise.
+Do not promise recovery from external termination or Linux OOM kill.
+
+### Resource accounting and gates
+
+Use a checked 64-bit byte count including keys, delimiters, escaping,
+object tags and LF. Before adding `n` require `n <= limit - used` with
+`used <= limit`. Check multiplication before evaluating products.
+Do not narrow the total to `size_t` or a stream write length.
+Emit in bounded chunks. A ceiling is a validation bound, never a request
+to allocate that many bytes.
+
+Shared writer limits are a 64 KiB output chunk and 256 KiB
+total additional workspace per invocation, including the chunk, indices,
+temporary conversions and writer-owned buffers on stack and heap.
+Existing typed results, service state and standard stream internals are
+outside this allowance. Measure peak RSS separately. An array of 16,384
+eight-byte indices alone costs 128 KiB. Prefer existing deterministic
+order where possible. If a payload needs more workspace, revisit the
+decision before implementation.
+
+For each kind require a documented maximum encoded length derived from
+its closed fields and cardinalities. Count a UTF-8 string of B bytes as
+at most `2 + 6*B` bytes including quotes. Hex needs `2 + 2*B` plus wrapper
+syntax. A 4,096-byte path may therefore cost 24,578 bytes in the first
+case. Repeating it 16,384 times costs 402,685,952 bytes before other
+fields. A blanket 32 MiB record cap would reject legitimate workloads.
+
+| Kind | Inputs to the required size proof |
+|---|---|
+| `evidence_inspection` | 4,096 identities, event summaries, 37 coverage entries for v2, metadata and source path |
+| `evidence_forecast` | Distinct canonical IDs over the whole artifact, status tokens, optionals and source path |
+| `trends` | 4,096 epochs, identities and summary |
+| `trend_signals` | Legacy projection, up to 128 sessions, nine measurements and endpoint references per epoch |
+| `forecast_evaluation` | Up to 16,384 rows for four CLI horizons, repeated identities and horizon summaries |
+| `container_assessment` | Up to 4,096 retained containers and 4,096 warnings, live byte fields and scan endpoints |
+
+Inspection's identity limit cannot be applied to artifact forecasts.
+With the existing 512 MiB input budget, every distinct forecast ID
+requires at least 64 physical bytes in a validated container record.
+This gives a deliberately loose upper bound of 8,388,608 IDs before
+accounting for other mandatory fields. It is not a new service limit.
+Tighten it in the forecast decision. Budget live paths and warnings from
+scanner contracts separately from artifact field limits.
+
+Freeze each numeric output ceiling with its payload decision. In addition
+to fixed fields, account for every repeated member and enclosing object.
+If no defensible bound exists, resolve that gap before approval. Do not
+silently reject a previously supported result, truncate data or weaken a
+reader limit. Test exact limits and one-byte excess with a counting sink
+and reduced test limits, without allocating giant documents.
+
+### Verification contract
+
+Use a separate test-only Python environment with `jsonschema` 4.23.0
+and Draft 2020-12 as the validation baseline. Pin transitive
+dependencies and hashes before introducing the CI job. No Python or
+schema validator dependency in the installed executable. Keep validation
+offline once dependencies are provisioned.
+
+1. Check raw bytes first. Verify exact framing, escape spelling, numeric
+   tokens, member order and repeated output against golden files. Reject
+   duplicate keys after unescaping, invalid Unicode, nonfinite constants
+   and trailing data before conversion to a normal dictionary. Do not
+   silently accept `1.0` or `1e0` as a version token.
+2. Validate each schema against its dialect and each valid fixture against
+   exactly one registered pair. Reject wrong kinds, unknown versions and
+   keys, missing nullable fields, invalid tags, conflicting branches and
+   unsupported enums. Apply explicit range, calendar and semantic checks
+   independently of optional validator format assertions.
+3. Compare decoded fields to typed results. Include integers around 2^53
+   and the uint64 maximum, subnormal and extreme finite binary64 values,
+   negative zero, nonfinite injection, missing versus zero, resets,
+   incomplete sessions, schema mixtures, reordered manifests, hostile
+   Unicode, invalid byte paths, warnings and zero retained rows.
+   Verify that the optional trend projection agrees with ordinary trends.
+4. Compare text against signed v0.13.0 at identical paths. Freeze the help
+   and usage deltas explicitly. Exercise empty argv, malformed tails,
+   option-like filenames and unsupported commands. Verify zero scans and
+   zero input opens on usage errors, one execution on success, empty
+   stdout on late replay failure and correct handling of full devices,
+   closed pipes, short writes and deferred flush failures.
+5. Measure bytes, elapsed time, scratch and RSS separately. Use bounded
+   fixtures for full schema validation and streaming or counting checks
+   for worst-case expansion. Keep the existing unfiltered quality gates.
+
+### Alternatives and consequences
+
+A single extensible object would make accidental additions hard to detect.
+Closed per-kind documents make evolution explicit at the cost of more
+fixtures. ASCII escaping expands some paths but gives a simple length
+bound and keeps controls off the terminal. Universal decimal strings
+would burden consumers of small indices. A field-specific rule keeps
+large exact values portable. A full DOM simplifies serialization but
+duplicates large results. Two traversals add CPU work to protect the
+pre-output failure boundary. A separate validator adds a CI dependency
+and checks assumptions the producer could otherwise share with its tests.
+
+### Next decisions
+
+Approve payload contracts sequentially, starting with `evidence_forecast`.
+For each, specify all keys in order, ranges, states, maximum lengths,
+examples, fixtures and the encoded byte proof. Approve the manifest
+provenance service contract before implementing either affected service
+consumer. Keep changes to API boundaries, new dependencies, implementation
+and publication subject to the owner's separate approvals.
+
 ## Pending decisions
 
 No decisions are pending.
