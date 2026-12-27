@@ -3,8 +3,10 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <bit>
 #include <limits>
 #include <sstream>
+#include <type_traits>
 #include <utility>
 
 namespace memoptima::cli {
@@ -100,7 +102,8 @@ TEST(EvidenceForecastJson, RejectsInvalidStatesAndMetricsBeforeOutput) {
     row.growth_bytes_per_second = 1.0;
     expect_invalid(summary);
     row.growth_bytes_per_second.reset();
-    row.status = static_cast<Status>(99);
+    // Inject an unrecognized status representation into an otherwise valid row.
+    row.status = std::bit_cast<Status>(std::underlying_type_t<Status>{99});
     expect_invalid(summary);
 }
 
