@@ -115,6 +115,8 @@ function(memoptima_label_core_tests)
     set(labels_EvidenceInspectionFormatter unit terminal evidence)
     set(labels_ForecastEvaluationFormatter unit terminal forecast evaluation)
     set(labels_ForecastFormatter unit terminal forecast)
+    set(labels_JsonWriter unit)
+    set(labels_JsonWriterIntegration integration)
     set(labels_TrendsFormatter unit terminal trends)
 
     # Cross-version projection, identity, continuity and eligibility checks.

@@ -80,6 +80,7 @@ add_library(memoptima_cli_support STATIC
     cli/forecast_evaluation_formatter.cpp
     cli/forecast_formatter.cpp
     cli/formatting.cpp
+    cli/json_writer.cpp
     cli/monitor_runner.cpp
     cli/processes_formatter.cpp
     cli/status_formatter.cpp
