@@ -3985,6 +3985,404 @@ provenance service contract before implementing either affected service
 consumer. Keep changes to API boundaries, new dependencies, implementation
 and publication subject to the owner's separate approvals.
 
+## ADR-095: Specify version 1 of the evidence forecast JSON report
+
+- **Status:** Approved
+- **Baseline:** `e1d76e2f1839486c80c72baf36c2371ebbe8227e`, following ADR-094.
+- **Scope:** Specify the first command-specific payload for the 0.14.0
+  target. This decision covers documentation only. Schema installation,
+  production code, test fixtures and a version change require later work.
+
+### Decision
+
+Apply ADR-093 and ADR-094 to `memoptima forecast evidence <FILE> --format json`.
+Use `report_kind` equal to `evidence_forecast` and `report_version` equal
+to the integer token `1`. Keep `memoptima forecast evidence <FILE>` on the
+existing text path. Keep help, usage, output errors and SIGPIPE behavior
+within ADR-094. Exclude manifest evaluation and live assessment.
+
+Run `forecast::forecast_evidence_artifact` once. Render the completed
+`EvidenceForecastSummary` through a private CLI adapter. Do not retain
+the samples, refit the model, infer a status from a diagnostic or reopen
+the file. Reuse the public service without new public declarations or
+changes to the input grammar, evidence schemas or forecast mathematics.
+
+### Report semantics
+
+This report estimates the time from the latest observation to a stable
+finite `memory.max` using `memory.current`. It includes potentially
+reclaimable file cache. A crossing estimate cannot establish that an OOM
+event will occur or that a leak exists. Retain the existing text caveat
+and publish this interpretation with the schema. Do not add a diagnostic
+classification, confidence score or recommendation.
+
+The report version, reporting executable version and evidence producer
+version are distinct. Use `memoptima::version()` verbatim for the envelope.
+For this version require 1 to 64 ASCII characters forming three or four
+dot-separated nonnegative decimal components. The project version must
+satisfy this at build/test time. No tag prefix or program name.
+
+The service returns neither producer version nor input schema. Omit both.
+The ADR-094 manifest provenance array applies to manifest analyses only.
+This command takes one file. Use `inspect evidence` for source metadata,
+bearing in mind that a later inspection may observe a changed file.
+
+### Closed field contract
+
+Emit the ADR-094 envelope in order, then the following members of `data`
+in table order. Require every member, including nullable ones.
+
+| Member | Source | Meaning |
+|---|---|---|
+| `artifact_path` | `summary.artifact_path.native()` | The supplied Linux pathname bytes in the ADR-094 tagged object, with `encoding` before `value`. |
+| `incomplete` | `summary.incomplete` | True when the accepted traversal lacked a terminal record. |
+| `sample_count` | `summary.sample_count` | Number of consumed sample records, including samples without containers. Unsigned 32-bit JSON integer. |
+| `containers` | `summary.containers` | Ordered array. Empty is valid. |
+
+Preserve the exact argument, including relative spelling, repeated separators
+and trailing spaces. No expansion, resolution or normalization. The path
+must contain 1 through 4,095 bytes without NUL. Use `utf8` for valid UTF-8
+and `hex` for the entire byte sequence otherwise. Validate these conditions
+on the original bytes. Document that absolute paths and full container IDs
+may be sensitive. The CLI passes the path directly to Linux `open`.
+Revisit the bound if the opening strategy or supported platform changes.
+
+Each container object has exactly five members in this order.
+
+| Member | Source and representation |
+|---|---|
+| `container_id` | Full canonical 64-character lowercase hexadecimal Docker ID. |
+| `observed_sample_count` | Unsigned JSON integer from 1 through `sample_count`. |
+| `status` | Explicit stable token from the status table. |
+| `growth_bytes_per_second` | Positive finite binary64 as an ADR-094 JSON number when available, otherwise null. |
+| `estimated_time_to_memory_max_ms` | Exact millisecond count from `estimated_time_to_memory_max->count()` as a canonical decimal string when available, otherwise null. |
+
+Duration ranges from `"0"` through `"9223372036854775807"` on the
+supported signed 64-bit millisecond representation. Freeze this range
+independently of ABI. Require a compatibility decision before shipping
+a producer capable of returning wider durations. An estimate below one
+millisecond can floor to zero. Do not round it up or substitute null.
+Do not derive duration from a formatted slope. Rates such as `20` are
+JSON numbers even when their spelling has no decimal point.
+
+Use the existing map-derived ID order. Validate strict ascending order
+with a previous-ID view, without sorting or allocating another collection.
+One ID can occur across paths. No path, session or epoch is part of a row
+key. Equal current and maximum projections for one canonical ID within
+a sample count once. Conflicting projections reject the entire artifact
+under ADR-072 and ADR-081. Preserve the existing line-numbered diagnostic.
+
+### Status mapping and invariants
+
+The tokens below exactly match the current `EvidenceForecastStatus` names.
+Map each enumerator explicitly. Never serialize its ordinal or rely on
+automatic reflection. The wire names remain fixed if C++ names change.
+The last column describes existing behavior without redefining the model.
+
+| Token | Numeric fields | Interpretation |
+|---|---|---|
+| `available` | Both present | The service returned a crossing estimate. |
+| `not_applicable_unlimited_memory_max` | Both null | The projected maximum is unlimited. |
+| `unavailable_container_not_observed_continuously` | Both null | The ID was missing from at least one sample. |
+| `unavailable_current_memory` | Both null | A required current reading was missing. |
+| `unavailable_memory_max` | Both null | A required maximum was unavailable. |
+| `unavailable_invalid_timestamp` | Both null | Reserved mapping for the public enumerator. See below. |
+| `unavailable_insufficient_observations` | Both null | Too few observations for a fit. |
+| `unavailable_insufficient_observation_window` | Both null | The observed interval was too short. |
+| `unavailable_non_increasing_timestamps` | Both null | Valid capture times did not increase strictly. |
+| `unavailable_unstable_memory_max` | Both null | The finite maximum changed. |
+| `unavailable_already_at_or_above_memory_max` | Both null | The last current reading reached or exceeded the maximum. |
+| `unavailable_non_positive_growth` | Both null | Fitted growth did not support a future crossing. |
+| `unavailable_time_to_limit_out_of_range` | Both null | The duration was outside the supported range. |
+| `unavailable_numeric_result` | Both null | The service could not provide a usable numerical result. |
+
+ADR-093 describes two optional members. They are separate C++ optionals
+but the evidence service populates them together. In particular, a lower
+level `MemoryLimitForecast` can retain growth when no duration is available.
+The evidence service discards that growth. Never recover it in the writer.
+Reject an inconsistent typed result before emitting any bytes.
+
+Apply the following cross-field checks in addition to the schema.
+
+- Zero samples imply zero rows. Positive sample counts may also have no rows.
+  Every row's observation count must be at most the report sample count.
+- An observation count below the sample count is equivalent to the
+  discontinuity status. Every other status requires equal counts.
+  The service applies discontinuity after traversal, overriding earlier
+  per-ID failures. A later valid reading cannot clear a latched source
+  failure. Missing current is tested before maximum on the same observation.
+- With the current service, an available row requires at least three
+  observations. The writer does not reconstruct the ten-second window
+  or re-evaluate eligibility. An incomplete report may have available rows.
+  A validated terminal record closes a report even if sampling ended
+  early. Do not reinterpret `incomplete` as the terminal outcome.
+- The current service never assigns `unavailable_invalid_timestamp`.
+  Invalid timestamp syntax fails artifact validation. Keep the enum
+  mapping for typed-result tests only. Never convert a traversal error
+  into a successful report. Test rare numeric states through typed inputs
+  where no reproducible artifact exists.
+
+### Schema specification
+
+The following document specifies the future
+`docs/schemas/reports/evidence_forecast/v1.schema.json`. It is not an
+installed schema in this decision. ADR-094 lexical checks and the semantic
+checks above remain mandatory even when a schema validator accepts a value.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["report_kind", "report_version", "application_version", "data"],
+  "properties": {
+    "report_kind": {"const": "evidence_forecast"},
+    "report_version": {"type": "integer", "const": 1},
+    "application_version": {
+      "type": "string", "maxLength": 64,
+      "pattern": "^[0-9]+(?:\\.[0-9]+){2,3}(?![\\s\\S])"
+    },
+    "data": {"$ref": "#/$defs/data"}
+  },
+  "$defs": {
+    "path": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["encoding", "value"],
+          "properties": {
+            "encoding": {"const": "utf8"},
+            "value": {
+              "type": "string", "minLength": 1, "maxLength": 4095,
+              "not": {"pattern": "\\u0000"}
+            }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["encoding", "value"],
+          "properties": {
+            "encoding": {"const": "hex"},
+            "value": {
+              "type": "string", "minLength": 2, "maxLength": 8190,
+              "pattern": "^(?:(?!00)[0-9a-f]{2}){1,4095}(?![\\s\\S])"
+            }
+          }
+        }
+      ]
+    },
+    "data": {
+      "type": "object", "additionalProperties": false,
+      "required": ["artifact_path", "incomplete", "sample_count", "containers"],
+      "properties": {
+        "artifact_path": {"$ref": "#/$defs/path"},
+        "incomplete": {"type": "boolean"},
+        "sample_count": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "containers": {
+          "type": "array", "maxItems": 2840586, "items": {"$ref": "#/$defs/row"}
+        }
+      },
+      "if": {"properties": {"sample_count": {"const": 0}}},
+      "then": {"properties": {"containers": {"maxItems": 0}}}
+    },
+    "row": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "container_id", "observed_sample_count", "status",
+        "growth_bytes_per_second", "estimated_time_to_memory_max_ms"
+      ],
+      "properties": {
+        "container_id": {
+          "type": "string", "minLength": 64, "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "observed_sample_count": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "status": {
+          "enum": [
+            "available",
+            "not_applicable_unlimited_memory_max",
+            "unavailable_container_not_observed_continuously",
+            "unavailable_current_memory",
+            "unavailable_memory_max",
+            "unavailable_invalid_timestamp",
+            "unavailable_insufficient_observations",
+            "unavailable_insufficient_observation_window",
+            "unavailable_non_increasing_timestamps",
+            "unavailable_unstable_memory_max",
+            "unavailable_already_at_or_above_memory_max",
+            "unavailable_non_positive_growth",
+            "unavailable_time_to_limit_out_of_range",
+            "unavailable_numeric_result"
+          ]
+        },
+        "growth_bytes_per_second": {"type": ["number", "null"]},
+        "estimated_time_to_memory_max_ms": {"type": ["string", "null"]}
+      },
+      "if": {"properties": {"status": {"const": "available"}}},
+      "then": {
+        "properties": {
+          "observed_sample_count": {"minimum": 3},
+          "growth_bytes_per_second": {"type": "number", "exclusiveMinimum": 0},
+          "estimated_time_to_memory_max_ms": {
+            "type": "string", "maxLength": 19,
+            "pattern": "^(?:0|[1-9][0-9]{0,18})(?![\\s\\S])"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "growth_bytes_per_second": {"type": "null"},
+          "estimated_time_to_memory_max_ms": {"type": "null"}
+        }
+      }
+    }
+  }
+}
+```
+
+After decoding, validate the UTF-8 byte limit, canonical choice of path
+tag, scalar validity, field order for producer fixtures, exact token types,
+binary64 finiteness and signed duration maximum separately. JSON Schema
+integer validation alone can accept `1.0`. A 19-digit duration can exceed
+the operational limit. Neither case is valid on the wire.
+
+### Worked fixtures
+
+These examples use an illustrative reporting version of 0.14.0.
+Each line is a separate document ending in one LF. Run the existing
+`forecast_v1.jsonl` and `forecast_v2.jsonl` fixtures at the same path
+`f` in turn. Both project the same eligible series.
+
+```json
+{"report_kind":"evidence_forecast","report_version":1,"application_version":"0.14.0","data":{"artifact_path":{"encoding":"utf8","value":"f"},"incomplete":false,"sample_count":3,"containers":[{"container_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","observed_sample_count":3,"status":"available","growth_bytes_per_second":20,"estimated_time_to_memory_max_ms":"5000"}]}}
+```
+
+Remove the middle observation of the ID while keeping the sample record.
+The record count remains three.
+
+```json
+{"report_kind":"evidence_forecast","report_version":1,"application_version":"0.14.0","data":{"artifact_path":{"encoding":"utf8","value":"f"},"incomplete":false,"sample_count":3,"containers":[{"container_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","observed_sample_count":2,"status":"unavailable_container_not_observed_continuously","growth_bytes_per_second":null,"estimated_time_to_memory_max_ms":null}]}}
+```
+
+Retain only the valid start record at the path consisting of byte FF.
+
+```json
+{"report_kind":"evidence_forecast","report_version":1,"application_version":"0.14.0","data":{"artifact_path":{"encoding":"hex","value":"ff"},"incomplete":true,"sample_count":0,"containers":[]}}
+```
+
+### Encoded byte proof
+
+The following bounds apply to results of the CLI service under current
+reader limits. They do not impose new artifact acceptance rules.
+
+1. The input reader admits at most 536,870,912 physical bytes. Each distinct
+   ID requires at least one separate container object. For either evidence
+   version, retain only the object punctuation, required ID and path,
+   memory object and six required fields below. Replace scalar values
+   with one byte, the path with an empty string and groups with empty
+   objects. This 189-byte lower-bound witness is deliberately **not**
+   a valid observation.
+
+```text
+{"container_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cgroup_path":"","memory":{"current_bytes":0,"high_bytes":0,"max_bytes":0,"events":{},"stat":{},"psi":{}}}
+```
+
+   The parser requires these ASCII keys and a 64-digit hexadecimal ID.
+   Escaped spellings cannot shorten them. No two observations share
+   physical bytes. Ignoring every other byte gives at most
+   `floor(536870912 / 189) = 2840586` rows. The inspection limit of
+   4,096 identities and the per-sample writer limit do not bound this map.
+2. With the specified compact spelling, a 64-byte version, empty UTF-8
+   path value, `false`, ten-digit sample count, empty array and final LF
+   take 261 bytes. This counts both array brackets. Add at most
+   `4095 * 6 = 24570` path bytes. A hex path needs fewer bytes and a
+   shorter tag. The fixed allowance is 24,831 bytes.
+3. An available row with a 64-byte ID, ten-digit count, `available`,
+   a one-byte rate and a quoted 19-digit duration occupies 223 bytes.
+   Allow 32 bytes for the positive general-format rate. Binary64 needs
+   at most 17 significant digits for round trip. Scientific notation
+   adds a point, exponent marker, sign and at most three exponent digits.
+   General fixed notation near zero also fits the allowance. This gives
+   at most 254 bytes. The longest other token is the 47-byte
+   `unavailable_container_not_observed_continuously`. With two nulls
+   that row occupies 247 bytes. Allow 256 bytes per row including one
+   separator and one spare byte.
+4. Set the inclusive version-1 encoded limit to
+   `24831 + 2840586 * 256 = 727214847` bytes, including LF.
+   This is a conservative ceiling, not a target allocation or a claim
+   that any input can attain it. Reopen this proof before supporting an
+   input schema that invalidates the lower bound. Keep checked 64-bit
+   accounting even though this ceiling fits in 32 bits.
+
+### Workspace and output failure
+
+Traverse the existing result vector twice under ADR-094. The first pass
+checks every invariant and accounts for the complete encoded length.
+Use a constant-size row view and compare IDs to the preceding row.
+Stream the tagged path directly without materializing its escaped form.
+The second pass uses the same encoders over the immutable result.
+No extra row collection, output-sized string or per-row allocation.
+
+The maximum writer-owned workspace is 80 KiB within the ADR-094
+256 KiB allowance. Charge 64 KiB for the output chunk and at most
+16 KiB combined for scalar conversion, validation, counters, sink
+state and stack temporaries. Use fixed token views and reuse conversion
+space. This is a design budget. Before merging a writer require measured
+stack and heap evidence, no per-row allocation growth and separate RSS
+measurements covering the pre-existing service map and result vector.
+The byte proof alone cannot establish peak process memory.
+
+Use ADR-094 diagnostics and exit behavior. Malformed input, conflicting
+duplicates, invalid typed results and limit failures before emission
+produce no stdout. Empty and ineligible reports succeed. Detect final
+flush failures even though the current text forecast path lacks an
+explicit flush check. Preserve the existing text path. On an output
+failure the caller must discard any prefix.
+
+### Acceptance matrix for a later implementation
+
+- Check the three complete examples, all 14 typed mappings, v1/v2
+  projection parity, optional v2 source failures and hand-authored
+  required metrics marked not exposed. Check present zero, missing,
+  unlimited, invalid time syntax and equal valid timestamps separately.
+- At 0, 5 and 10 seconds use 0, 10000 and 20000 bytes against 20001.
+  Expect 2000 B/s and `"0"` ms. Check the duration strings
+  `"9007199254740991"`, `"9007199254740992"` and the signed maximum
+  through typed results. Reject `"9223372036854775808"`, `"01"`,
+  `"-1"`, a bare number and a nonfinite or nonpositive available rate.
+- Reject any missing or extra member, duplicate key, unknown status,
+  uppercase ID, duplicate or unsorted row, discontinuity/count mismatch,
+  inconsistent null pair, zero observations on a row, hex for valid
+  UTF-8, odd hex, embedded path NUL and overlong decoded path.
+  Distinguish invalid wire fixtures from invalid artifact inputs.
+- Include start-only input, no containers, a complete series without
+  a terminal record and a valid failed terminal record. Verify that
+  changing paths does not split a canonical ID. Exercise 4,097 IDs
+  across three samples and late failures. Do not silently drop IDs.
+- Compare default stdout, stderr and status with signed v0.13.0 under
+  ADR-094. Exercise option-like paths, invalid suffixes, both pipe
+  dispositions, full devices, immediate and deferred output errors.
+  Validate installed schema bytes and golden documents offline.
+- Use arithmetic boundary tests for the ceiling and one-byte excess.
+  Use reduced test limits for end-to-end overflow checks. Measure the
+  largest feasible valid inputs separately from synthetic sink tests.
+  Do not claim a maximum-size production run from the arithmetic proof.
+
+### Alternatives and consequences
+
+A numeric duration would lose exactness in common consumers. A decimal
+string keeps milliseconds exact. Reconstructing growth from the lower
+layer would change the public meaning of unavailable rows. Encoding only
+available rows would conceal missing observations and unlimited limits.
+Adding schema metadata would require extending the current service.
+Keeping the existing source restricts provenance but avoids a second
+read and preserves ADR-081 equivalence.
+
+The first payload can exercise the shared writer without waiting for
+the manifest provenance extension. This decision freezes the v1 contract
+for implementation planning. Shipping the schema, implementing the
+writer and changing the application version require separate approval.
+
 ## Pending decisions
 
 No decisions are pending.
