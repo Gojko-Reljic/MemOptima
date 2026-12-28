@@ -159,7 +159,10 @@ def check_cli(exe, directory, validator):
     run(records[:2], failure=True)
 
     records = fixture("forecast_v1")
-    for sample, value in zip(records[1:4], ("8", "2", "5"), strict=True):
+    samples = records[1:-1]
+    values = ("8", "2", "5")
+    assert len(samples) == len(values)
+    for sample, value in zip(samples, values):
         sample["containers"][0]["memory"]["events"].update(high=value, oom=value)
     row = run(records)["containers"][0]
     assert row["reset_observation_count"] == 1
