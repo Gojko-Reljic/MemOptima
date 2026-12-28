@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -51,6 +52,7 @@ def validate(raw, validator):
     for field in ("requested_interval_ms", "discovery_warning_count", "skipped_container_count"):
         decimal(data[field])
     count = data["completed_sample_count"]
+    assert type(data["requested_sample_count"]) is int
     assert type(count) is int and count <= data["requested_sample_count"]
     if data["terminal_outcome"] == "completed":
         assert count == data["requested_sample_count"]
@@ -60,6 +62,9 @@ def validate(raw, validator):
         identity = row["container_id"], row["cgroup_path"].encode()
         assert len(identity[1]) <= 4096 and (previous is None or previous < identity)
         previous = identity
+        for field in ("samples_seen", "unavailable_samples", "complete_event_interval_count",
+                      "reset_observation_count"):
+            assert type(row[field]) is int
         seen = row["samples_seen"]
         observations += seen
         assert row["unavailable_samples"] <= seen <= count
@@ -67,6 +72,7 @@ def validate(raw, validator):
         for field in ("oom_kills", "oom_events", "max_events", "high_events"):
             counter = row[field]
             support = counter["compatible_interval_count"]
+            assert type(support) is int
             assert row["complete_event_interval_count"] <= support < seen
             if support:
                 decimal(counter["lower_bound"])
@@ -86,7 +92,11 @@ def validate(raw, validator):
 
 def invalid_reports():
     raw = golden("complete")
-    yield raw.replace(b'"report_version":1', b'"report_version":1.0')
+    # Change one integer token at a time without changing its numerical value.
+    for token in re.finditer(rb'"[a-z_]+":([0-9]+)(?=[,}])', raw):
+        end = token.end(1)
+        for suffix in (b".0", b"e0"):
+            yield raw[:end] + suffix + raw[end:]
     yield raw.replace(b'"incomplete":false', b'"incomplete":false,"incomplete":false')
     for key, value in [("requested_interval_ms", "01"), ("discovery_warning_count", str(MAX+1)),
                        ("extra", True), ("incomplete", True), ("artifact_schema_version", 2)]:
