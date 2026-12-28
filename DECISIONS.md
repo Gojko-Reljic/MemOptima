@@ -4383,6 +4383,703 @@ the manifest provenance extension. This decision freezes the v1 contract
 for implementation planning. Shipping the schema, implementing the
 writer and changing the application version require separate approval.
 
+## ADR-096: Specify version 1 of the evidence inspection JSON report
+
+- **Status:** Approved
+- **Baseline:** `9d0b29eea8f1c4cd9a8afca4f86960ddc3fa4cb7` after PR #127.
+- **Scope:** Documentation only. No CLI, schema installation, service,
+  public API, input grammar, release or implementation change.
+
+### Decision
+
+Apply ADR-093 and ADR-094 to `memoptima inspect evidence <FILE> --format json`.
+Only the exact trailing pair selects JSON. Match the complete invocation
+before opening the file. Preserve option-like file names. Keep the existing
+text report by default. Update only the inspect usage and help entries per
+ADR-094, retaining the existing shared option description and forecast form.
+
+Call `inspect_evidence_artifact` exactly once. Use its completed immutable
+`EvidenceInspectionSummary`. Never replay, infer omitted records or scrape
+terminal output. The ordered envelope is `report_kind` = `evidence_inspection`,
+`report_version` = integer 1, `application_version` from the reporting CLI
+(same version grammar as ADR-095), then `data`. Use the same report version
+for both input schemas. Do not copy the forecast's ID-only grouping.
+
+### Closed field contract
+
+Every object is closed. Every listed key is required in producer order.
+U32 means a JSON integer token from 0 to 4294967295. U64 means a canonical
+decimal string from `"0"` to `"18446744073709551615"`. No sign or leading
+zero except zero itself. UTC means a calendar-valid `YYYY-MM-DDTHH:MM:SS.sssZ`.
+Keep capture order, even when timestamps repeat or go backwards.
+
+| Ordered data member | Source and constraints |
+|---|---|
+| `artifact_path` | Original Linux argument, ADR-094 encoding/value object as in ADR-095, 1–4095 bytes excluding NUL. |
+| `artifact_schema_version` | `schema_version`, integer 1 or 2. |
+| `producer_application_version` | Summary `application_version`, 1–64 printable ASCII bytes. Preserve arbitrary producer spelling. |
+| `requested_sample_count` | Positive U32. |
+| `requested_interval_ms` | U64. Preserve the normalized summary string, including zero. |
+| `completed_sample_count` | U32, at most requested, including samples without containers. |
+| `first_capture_at_utc`, `last_capture_at_utc` | UTC, both null exactly when no samples were consumed. Map empty service sentinels only in that case. |
+| `discovery_warning_count`, `skipped_container_count` | U64 totals. No extrapolation to unobserved identities. |
+| `incomplete` | Boolean, true exactly when the terminal record is absent. |
+| `terminal_outcome` | Null for the empty sentinel when incomplete. Otherwise `completed`, `interrupted` or `failed`. Completed requires all requested samples. |
+| `containers` | Array of 0–4096 identity rows. No samples implies no rows. |
+| `schema_v2` | Null for v1. Required object for v2, even with no observations. |
+
+A failed terminal record is a valid observation of session termination.
+It is distinct from failure to inspect the artifact. Never synthesize
+failure details, session start or end instants absent from the summary.
+
+### Identity rows and interval support
+
+In order, emit `container_id` (64 lowercase hexadecimal characters),
+`cgroup_path` (Unicode string, 0–4096 UTF-8 bytes), `samples_seen` (positive
+U32 at most completed), `first_seen_at_utc`, `last_seen_at_utc` (UTC),
+`unavailable_samples` (U32 at most seen), `oom_kills`, `oom_events`,
+`max_events`, `high_events` (counter objects), `complete_event_interval_count`
+and `reset_observation_count` (U32). Single observations have equal endpoints.
+Validate strict ascending pairs by full ID then unsigned original path bytes.
+Keep multiple paths for one ID. Duplicate pairs within a sample fail inspection.
+
+The artifact path is an OS byte sequence. The cgroup path is bounded JSON
+text from the artifact. Preserve empty text, repeated separators, embedded
+NUL as `\u0000`, controls and normalization form. Do not use the Linux
+pathname encoder for this member. Treat both paths and IDs as sensitive.
+Escape decoded strings again before terminal display.
+
+Each counter has `lower_bound` then `compatible_interval_count` (U32).
+Emit null for the bound exactly when count is zero. Otherwise emit U64,
+including `"0"` for measured zero. Use the service's `has_interval_evidence()`.
+No evidence means the underlying accumulator has no reportable value.
+
+The counters map respectively to hierarchical `memory.events` keys
+`oom_kill`, `oom`, `max` and `high`. Only consecutive samples of the same
+identity with strictly increasing capture times and both readings support
+a counter. A decrease contributes the later reading. Count a reset once
+per affected interval even when multiple counters decreased. Complete
+intervals support all four counters. Missing current alone increases
+`unavailable_samples` without invalidating event support. Local counters,
+PSI and swap do not enter this missing-sample count.
+
+Validate each support and reset count against `samples_seen - 1`.
+Complete count cannot exceed any support. Reset count cannot exceed
+the sum of supports. Do not require resets to be limited to complete
+intervals. Validate aggregate constraints without reconstructing individual
+deltas, counter chronology or OOM causality.
+
+### Schema-v2 coverage
+
+Emit `invalid_container_id_entry_count`, `container_limit_omitted_entry_count`
+(U64, checked sum equals `skipped_container_count`), then `signals`.
+Emit exactly 37 objects, each with `metric` then U64 `observed`,
+`not_exposed` and `unavailable`. The three counts per metric must sum
+without overflow to the sum of all `samples_seen` values. This denominator
+counts observations across identities. It excludes skipped entries.
+Use the following fixed metric names in order with explicit mappings.
+A later vocabulary expansion requires a report version decision.
+
+```text
+memory.current_bytes
+memory.min_bytes
+memory.low_bytes
+memory.high_bytes
+memory.max_bytes
+memory.peak_bytes
+memory.events.low
+memory.events.high
+memory.events.max
+memory.events.oom
+memory.events.oom_kill
+memory.events.oom_group_kill
+memory.events_local.low
+memory.events_local.high
+memory.events_local.max
+memory.events_local.oom
+memory.events_local.oom_kill
+memory.events_local.oom_group_kill
+memory.stat.anonymous_bytes
+memory.stat.file_backed_bytes
+memory.stat.inactive_file_bytes
+memory.stat.active_file_bytes
+memory.stat.shmem_bytes
+memory.stat.file_dirty_bytes
+memory.stat.file_writeback_bytes
+memory.stat.workingset_refault_anon
+memory.stat.workingset_refault_file
+memory.stat.pgmajfault
+memory.swap.current_bytes
+memory.swap.high_bytes
+memory.swap.max_bytes
+memory.swap.peak_bytes
+memory.swap.events.high
+memory.swap.events.max
+memory.swap.events.fail
+memory.psi.some
+memory.psi.full
+```
+
+### Encoded size and lifecycle
+
+Use checked 64-bit accounting with an inclusive ceiling of 104899840
+bytes including LF. Reserve 32768 bytes for the envelope, metadata,
+array delimiters and v2 fields outside the rows. The longest encoded
+artifact path uses at most 24570 content bytes plus its wrapper. Both
+versions together need at most 256 content bytes. All remaining fixed
+keys, syntax, totals and timestamps fit in 4096 bytes.
+
+Allow 25600 bytes per identity including a separator. Escaped path content
+costs at most 24576 bytes. The remaining 1024 cover the ID, two timestamps,
+four counters (under 96 bytes each), integer counts, fixed keys and syntax.
+Allow 256 bytes per coverage row including its separator, a metric under
+64 ASCII bytes, three quoted decimals of at most 22 bytes each and keys.
+Thus `32768 + 4096 * 25600 + 37 * 256 = 104899840`. Use this conservative
+bound for validation only. Revisit it if any input domain changes.
+
+Traverse twice with the private shared writer, preserving service order
+and comparing only to the preceding identity. Require at most 80 KiB of
+writer workspace including the 64 KiB chunk. Measure heap, stack and
+service RSS separately. No sorted copy or per-row allocation.
+Apply ADR-094 exit codes, diagnostics, final flush and SIGPIPE rules.
+Usage, service and preflight errors leave stdout empty. Consumers discard
+output on any failure, including a partial write.
+
+### Verification and next gate
+
+The Draft 2020-12 schema and examples follow below.
+The eventual schema destination is
+`docs/schemas/reports/evidence_inspection/v1.schema.json`. Verify token types,
+field order, calendar dates, unsigned bounds, path byte lengths and all
+cross-field invariants beyond schema validation.
+
+- Compare start-only v1 and v2, empty samples, incomplete sessions and
+  each terminal outcome. Check zero interval and distinct producer versions.
+- Exercise a path of byte FF, embedded NUL in cgroup text, empty cgroup
+  text, same ID across two layouts, duplicate identity and 4096 vs 4097 pairs.
+- Distinguish unsupported, zero and positive bounds, gaps, non-increasing
+  time, partial support, simultaneous resets, missing current and overflow.
+- Check every signal in each state, empty coverage, missing or reordered
+  metrics, inconsistent skip totals, invalid U64 tokens and late errors.
+- Freeze unchanged default reports against the pre-change baseline.
+  Verify usage before file access, one read per valid call, deterministic
+  bytes, size boundaries, full devices, closed pipes and installed schema.
+
+### Closed schema and examples
+
+This decision specifies the schema without installing it. The semantic and
+lexical checks above remain mandatory. Implementation and publication
+require separate owner approval.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "report_kind",
+    "report_version",
+    "application_version",
+    "data"
+  ],
+  "properties": {
+    "report_kind": {
+      "const": "evidence_inspection"
+    },
+    "report_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "application_version": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[0-9]+(?:\\.[0-9]+){2,3}(?![\\s\\S])"
+    },
+    "data": {
+      "$ref": "#/$defs/data"
+    }
+  },
+  "$defs": {
+    "path": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "encoding",
+            "value"
+          ],
+          "properties": {
+            "encoding": {
+              "const": "utf8"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4095,
+              "not": {
+                "pattern": "\\u0000"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "encoding",
+            "value"
+          ],
+          "properties": {
+            "encoding": {
+              "const": "hex"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 8190,
+              "pattern": "^(?:(?!00)[0-9a-f]{2}){1,4095}(?![\\s\\S])"
+            }
+          }
+        }
+      ]
+    },
+    "decimal": {
+      "type": "string",
+      "maxLength": 20,
+      "pattern": "^(?:0|[1-9][0-9]{0,19})(?![\\s\\S])"
+    },
+    "utc": {
+      "type": "string",
+      "minLength": 24,
+      "maxLength": 24,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_path",
+        "artifact_schema_version",
+        "producer_application_version",
+        "requested_sample_count",
+        "requested_interval_ms",
+        "completed_sample_count",
+        "first_capture_at_utc",
+        "last_capture_at_utc",
+        "discovery_warning_count",
+        "skipped_container_count",
+        "incomplete",
+        "terminal_outcome",
+        "containers",
+        "schema_v2"
+      ],
+      "properties": {
+        "artifact_path": {
+          "$ref": "#/$defs/path"
+        },
+        "artifact_schema_version": {
+          "type": "integer",
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "producer_application_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[ -~]+(?![\\s\\S])"
+        },
+        "requested_sample_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "requested_interval_ms": {
+          "$ref": "#/$defs/decimal"
+        },
+        "completed_sample_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "first_capture_at_utc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/utc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_capture_at_utc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/utc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "discovery_warning_count": {
+          "$ref": "#/$defs/decimal"
+        },
+        "skipped_container_count": {
+          "$ref": "#/$defs/decimal"
+        },
+        "incomplete": {
+          "type": "boolean"
+        },
+        "terminal_outcome": {
+          "anyOf": [
+            {
+              "enum": [
+                "completed",
+                "interrupted",
+                "failed"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "containers": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {
+            "$ref": "#/$defs/row"
+          }
+        },
+        "schema_v2": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/v2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "artifact_schema_version": {
+                "const": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "schema_v2": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "schema_v2": {
+                "$ref": "#/$defs/v2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "incomplete": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "terminal_outcome": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "terminal_outcome": {
+                "enum": [
+                  "completed",
+                  "interrupted",
+                  "failed"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "completed_sample_count": {
+                "const": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "first_capture_at_utc": {
+                "type": "null"
+              },
+              "last_capture_at_utc": {
+                "type": "null"
+              },
+              "containers": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "first_capture_at_utc": {
+                "$ref": "#/$defs/utc"
+              },
+              "last_capture_at_utc": {
+                "$ref": "#/$defs/utc"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "container_id",
+        "cgroup_path",
+        "samples_seen",
+        "first_seen_at_utc",
+        "last_seen_at_utc",
+        "unavailable_samples",
+        "oom_kills",
+        "oom_events",
+        "max_events",
+        "high_events",
+        "complete_event_interval_count",
+        "reset_observation_count"
+      ],
+      "properties": {
+        "container_id": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "cgroup_path": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "samples_seen": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "first_seen_at_utc": {
+          "$ref": "#/$defs/utc"
+        },
+        "last_seen_at_utc": {
+          "$ref": "#/$defs/utc"
+        },
+        "unavailable_samples": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "oom_kills": {
+          "$ref": "#/$defs/counter"
+        },
+        "oom_events": {
+          "$ref": "#/$defs/counter"
+        },
+        "max_events": {
+          "$ref": "#/$defs/counter"
+        },
+        "high_events": {
+          "$ref": "#/$defs/counter"
+        },
+        "complete_event_interval_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "reset_observation_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "counter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lower_bound",
+        "compatible_interval_count"
+      ],
+      "properties": {
+        "lower_bound": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "compatible_interval_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "if": {
+        "properties": {
+          "compatible_interval_count": {
+            "const": 0
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "lower_bound": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "lower_bound": {
+            "$ref": "#/$defs/decimal"
+          }
+        }
+      }
+    },
+    "v2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "invalid_container_id_entry_count",
+        "container_limit_omitted_entry_count",
+        "signals"
+      ],
+      "properties": {
+        "invalid_container_id_entry_count": {
+          "$ref": "#/$defs/decimal"
+        },
+        "container_limit_omitted_entry_count": {
+          "$ref": "#/$defs/decimal"
+        },
+        "signals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/signal"
+          },
+          "minItems": 37,
+          "maxItems": 37
+        }
+      }
+    },
+    "signal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "observed",
+        "not_exposed",
+        "unavailable"
+      ],
+      "properties": {
+        "metric": {
+          "enum": [
+            "memory.current_bytes",
+            "memory.min_bytes",
+            "memory.low_bytes",
+            "memory.high_bytes",
+            "memory.max_bytes",
+            "memory.peak_bytes",
+            "memory.events.low",
+            "memory.events.high",
+            "memory.events.max",
+            "memory.events.oom",
+            "memory.events.oom_kill",
+            "memory.events.oom_group_kill",
+            "memory.events_local.low",
+            "memory.events_local.high",
+            "memory.events_local.max",
+            "memory.events_local.oom",
+            "memory.events_local.oom_kill",
+            "memory.events_local.oom_group_kill",
+            "memory.stat.anonymous_bytes",
+            "memory.stat.file_backed_bytes",
+            "memory.stat.inactive_file_bytes",
+            "memory.stat.active_file_bytes",
+            "memory.stat.shmem_bytes",
+            "memory.stat.file_dirty_bytes",
+            "memory.stat.file_writeback_bytes",
+            "memory.stat.workingset_refault_anon",
+            "memory.stat.workingset_refault_file",
+            "memory.stat.pgmajfault",
+            "memory.swap.current_bytes",
+            "memory.swap.high_bytes",
+            "memory.swap.max_bytes",
+            "memory.swap.peak_bytes",
+            "memory.swap.events.high",
+            "memory.swap.events.max",
+            "memory.swap.events.fail",
+            "memory.psi.some",
+            "memory.psi.full"
+          ]
+        },
+        "observed": {
+          "$ref": "#/$defs/decimal"
+        },
+        "not_exposed": {
+          "$ref": "#/$defs/decimal"
+        },
+        "unavailable": {
+          "$ref": "#/$defs/decimal"
+        }
+      }
+    }
+  }
+}
+```
+
+Start record only from the v1 fixture at path `f`.
+
+```json
+{"report_kind":"evidence_inspection","report_version":1,"application_version":"0.13.0","data":{"artifact_path":{"encoding":"utf8","value":"f"},"artifact_schema_version":1,"producer_application_version":"0.12.0","requested_sample_count":3,"requested_interval_ms":"5000","completed_sample_count":0,"first_capture_at_utc":null,"last_capture_at_utc":null,"discovery_warning_count":"0","skipped_container_count":"0","incomplete":true,"terminal_outcome":null,"containers":[],"schema_v2":null}}
+```
+
+Start record only from the v2 fixture at the same path.
+
+```json
+{"report_kind":"evidence_inspection","report_version":1,"application_version":"0.13.0","data":{"artifact_path":{"encoding":"utf8","value":"f"},"artifact_schema_version":2,"producer_application_version":"0.12.0","requested_sample_count":3,"requested_interval_ms":"5000","completed_sample_count":0,"first_capture_at_utc":null,"last_capture_at_utc":null,"discovery_warning_count":"0","skipped_container_count":"0","incomplete":true,"terminal_outcome":null,"containers":[],"schema_v2":{"invalid_container_id_entry_count":"0","container_limit_omitted_entry_count":"0","signals":[{"metric":"memory.current_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.min_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.low_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.high_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.max_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.peak_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events.low","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events.high","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events.max","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events.oom","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events.oom_kill","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events.oom_group_kill","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events_local.low","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events_local.high","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events_local.max","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events_local.oom","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events_local.oom_kill","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.events_local.oom_group_kill","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.stat.anonymous_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.stat.file_backed_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.stat.inactive_file_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.stat.active_file_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.stat.shmem_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.stat.file_dirty_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.stat.file_writeback_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.stat.workingset_refault_anon","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.stat.workingset_refault_file","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.stat.pgmajfault","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.swap.current_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.swap.high_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.swap.max_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.swap.peak_bytes","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.swap.events.high","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.swap.events.max","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.swap.events.fail","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.psi.some","observed":"0","not_exposed":"0","unavailable":"0"},{"metric":"memory.psi.full","observed":"0","not_exposed":"0","unavailable":"0"}]}}}
+```
+
+Full `forecast_v1.jsonl` at the same path, with measured zero increments.
+
+```json
+{"report_kind":"evidence_inspection","report_version":1,"application_version":"0.13.0","data":{"artifact_path":{"encoding":"utf8","value":"f"},"artifact_schema_version":1,"producer_application_version":"0.12.0","requested_sample_count":3,"requested_interval_ms":"5000","completed_sample_count":3,"first_capture_at_utc":"2026-01-01T00:00:00.000Z","last_capture_at_utc":"2026-01-01T00:00:10.000Z","discovery_warning_count":"0","skipped_container_count":"0","incomplete":false,"terminal_outcome":"completed","containers":[{"container_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cgroup_path":"/docker/test","samples_seen":3,"first_seen_at_utc":"2026-01-01T00:00:00.000Z","last_seen_at_utc":"2026-01-01T00:00:10.000Z","unavailable_samples":0,"oom_kills":{"lower_bound":"0","compatible_interval_count":2},"oom_events":{"lower_bound":"0","compatible_interval_count":2},"max_events":{"lower_bound":"0","compatible_interval_count":2},"high_events":{"lower_bound":"0","compatible_interval_count":2},"complete_event_interval_count":2,"reset_observation_count":0}],"schema_v2":null}}
+```
+
+### Alternatives
+
+An ID-only report would combine independent paths and misrepresent resets.
+An all-zero v1 coverage object would suggest measurements the source never
+provided. Reporting a numeric zero without support would conflate unknown
+activity with a measured absence of increments.
+
 ## Pending decisions
 
 No decisions are pending.
