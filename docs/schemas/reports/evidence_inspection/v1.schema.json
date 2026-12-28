@@ -1,0 +1,481 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "report_kind",
+    "report_version",
+    "application_version",
+    "data"
+  ],
+  "properties": {
+    "report_kind": {
+      "const": "evidence_inspection"
+    },
+    "report_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "application_version": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[0-9]+(?:\\.[0-9]+){2,3}(?![\\s\\S])"
+    },
+    "data": {
+      "$ref": "#/$defs/data"
+    }
+  },
+  "$defs": {
+    "path": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "encoding",
+            "value"
+          ],
+          "properties": {
+            "encoding": {
+              "const": "utf8"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4095,
+              "not": {
+                "pattern": "\\u0000"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "encoding",
+            "value"
+          ],
+          "properties": {
+            "encoding": {
+              "const": "hex"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 8190,
+              "pattern": "^(?:(?!00)[0-9a-f]{2}){1,4095}(?![\\s\\S])"
+            }
+          }
+        }
+      ]
+    },
+    "decimal": {
+      "type": "string",
+      "maxLength": 20,
+      "pattern": "^(?:0|[1-9][0-9]{0,19})(?![\\s\\S])"
+    },
+    "utc": {
+      "type": "string",
+      "minLength": 24,
+      "maxLength": 24,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_path",
+        "artifact_schema_version",
+        "producer_application_version",
+        "requested_sample_count",
+        "requested_interval_ms",
+        "completed_sample_count",
+        "first_capture_at_utc",
+        "last_capture_at_utc",
+        "discovery_warning_count",
+        "skipped_container_count",
+        "incomplete",
+        "terminal_outcome",
+        "containers",
+        "schema_v2"
+      ],
+      "properties": {
+        "artifact_path": {
+          "$ref": "#/$defs/path"
+        },
+        "artifact_schema_version": {
+          "type": "integer",
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "producer_application_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[ -~]+(?![\\s\\S])"
+        },
+        "requested_sample_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "requested_interval_ms": {
+          "$ref": "#/$defs/decimal"
+        },
+        "completed_sample_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "first_capture_at_utc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/utc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_capture_at_utc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/utc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "discovery_warning_count": {
+          "$ref": "#/$defs/decimal"
+        },
+        "skipped_container_count": {
+          "$ref": "#/$defs/decimal"
+        },
+        "incomplete": {
+          "type": "boolean"
+        },
+        "terminal_outcome": {
+          "anyOf": [
+            {
+              "enum": [
+                "completed",
+                "interrupted",
+                "failed"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "containers": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {
+            "$ref": "#/$defs/row"
+          }
+        },
+        "schema_v2": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/v2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "artifact_schema_version": {
+                "const": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "schema_v2": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "schema_v2": {
+                "$ref": "#/$defs/v2"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "incomplete": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "terminal_outcome": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "terminal_outcome": {
+                "enum": [
+                  "completed",
+                  "interrupted",
+                  "failed"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "completed_sample_count": {
+                "const": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "first_capture_at_utc": {
+                "type": "null"
+              },
+              "last_capture_at_utc": {
+                "type": "null"
+              },
+              "containers": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "first_capture_at_utc": {
+                "$ref": "#/$defs/utc"
+              },
+              "last_capture_at_utc": {
+                "$ref": "#/$defs/utc"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "container_id",
+        "cgroup_path",
+        "samples_seen",
+        "first_seen_at_utc",
+        "last_seen_at_utc",
+        "unavailable_samples",
+        "oom_kills",
+        "oom_events",
+        "max_events",
+        "high_events",
+        "complete_event_interval_count",
+        "reset_observation_count"
+      ],
+      "properties": {
+        "container_id": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "cgroup_path": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "samples_seen": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "first_seen_at_utc": {
+          "$ref": "#/$defs/utc"
+        },
+        "last_seen_at_utc": {
+          "$ref": "#/$defs/utc"
+        },
+        "unavailable_samples": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "oom_kills": {
+          "$ref": "#/$defs/counter"
+        },
+        "oom_events": {
+          "$ref": "#/$defs/counter"
+        },
+        "max_events": {
+          "$ref": "#/$defs/counter"
+        },
+        "high_events": {
+          "$ref": "#/$defs/counter"
+        },
+        "complete_event_interval_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "reset_observation_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "counter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lower_bound",
+        "compatible_interval_count"
+      ],
+      "properties": {
+        "lower_bound": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "compatible_interval_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "if": {
+        "properties": {
+          "compatible_interval_count": {
+            "const": 0
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "lower_bound": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "lower_bound": {
+            "$ref": "#/$defs/decimal"
+          }
+        }
+      }
+    },
+    "v2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "invalid_container_id_entry_count",
+        "container_limit_omitted_entry_count",
+        "signals"
+      ],
+      "properties": {
+        "invalid_container_id_entry_count": {
+          "$ref": "#/$defs/decimal"
+        },
+        "container_limit_omitted_entry_count": {
+          "$ref": "#/$defs/decimal"
+        },
+        "signals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/signal"
+          },
+          "minItems": 37,
+          "maxItems": 37
+        }
+      }
+    },
+    "signal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "observed",
+        "not_exposed",
+        "unavailable"
+      ],
+      "properties": {
+        "metric": {
+          "enum": [
+            "memory.current_bytes",
+            "memory.min_bytes",
+            "memory.low_bytes",
+            "memory.high_bytes",
+            "memory.max_bytes",
+            "memory.peak_bytes",
+            "memory.events.low",
+            "memory.events.high",
+            "memory.events.max",
+            "memory.events.oom",
+            "memory.events.oom_kill",
+            "memory.events.oom_group_kill",
+            "memory.events_local.low",
+            "memory.events_local.high",
+            "memory.events_local.max",
+            "memory.events_local.oom",
+            "memory.events_local.oom_kill",
+            "memory.events_local.oom_group_kill",
+            "memory.stat.anonymous_bytes",
+            "memory.stat.file_backed_bytes",
+            "memory.stat.inactive_file_bytes",
+            "memory.stat.active_file_bytes",
+            "memory.stat.shmem_bytes",
+            "memory.stat.file_dirty_bytes",
+            "memory.stat.file_writeback_bytes",
+            "memory.stat.workingset_refault_anon",
+            "memory.stat.workingset_refault_file",
+            "memory.stat.pgmajfault",
+            "memory.swap.current_bytes",
+            "memory.swap.high_bytes",
+            "memory.swap.max_bytes",
+            "memory.swap.peak_bytes",
+            "memory.swap.events.high",
+            "memory.swap.events.max",
+            "memory.swap.events.fail",
+            "memory.psi.some",
+            "memory.psi.full"
+          ]
+        },
+        "observed": {
+          "$ref": "#/$defs/decimal"
+        },
+        "not_exposed": {
+          "$ref": "#/$defs/decimal"
+        },
+        "unavailable": {
+          "$ref": "#/$defs/decimal"
+        }
+      }
+    }
+  }
+}

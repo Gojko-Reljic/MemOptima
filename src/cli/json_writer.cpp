@@ -45,6 +45,25 @@ constexpr std::string_view kind_name(ReportKind kind) noexcept {
     return {};
 }
 
+bool valid_version(std::string_view value) noexcept {
+    if (value.empty() || value.size() > 64) {
+        return false;
+    }
+    int dots = 0;
+    bool digit = false;
+    for (char c : value) {
+        if (c == '.' && digit) {
+            ++dots;
+            digit = false;
+        } else if (c >= '0' && c <= '9') {
+            digit = true;
+        } else {
+            return false;
+        }
+    }
+    return digit && (dots == 2 || dots == 3);
+}
+
 bool valid_utf8(std::string_view text) noexcept {
     for (std::size_t offset = 0; offset < text.size();) {
         const auto decoded = detail::decode_utf8(text, offset);
@@ -57,7 +76,7 @@ bool valid_utf8(std::string_view text) noexcept {
 }
 } // namespace
 
-// Leave 8 KiB of the 80 KiB forecast budget for call frames and scalar conversions.
+// Leave 8 KiB of the 80 KiB report budget for call frames and scalar conversions.
 static_assert(sizeof(JsonWriter) <= 73728);
 
 void JsonWriter::reject() noexcept {
@@ -68,7 +87,7 @@ void JsonWriter::reject() noexcept {
 
 void JsonWriter::start(ReportKind kind) noexcept {
     const auto name = kind_name(kind);
-    if (name.empty()) {
+    if (name.empty() || !valid_version(version())) {
         return reject();
     }
     begin_object();

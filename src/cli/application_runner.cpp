@@ -20,6 +20,7 @@
 #include "containers_formatter.hpp"
 #include "evidence_forecast_json.hpp"
 #include "evidence_inspection_formatter.hpp"
+#include "evidence_inspection_json.hpp"
 #include "forecast_evaluation_formatter.hpp"
 #include "forecast_formatter.hpp"
 #include "formatting.hpp"
@@ -72,7 +73,7 @@ void print_help(std::ostream &output) {
            << "  memoptima container <FULL_ID>\n\n"
            << "  memoptima assess containers\n"
            << "  memoptima assess container <FULL_ID>\n"
-           << "  memoptima inspect evidence <FILE>\n"
+           << "  memoptima inspect evidence <FILE> [--format json]\n"
            << "  memoptima forecast evidence <FILE> [--format json]\n"
            << "  memoptima forecast evaluate <MANIFEST>\n"
            << "  memoptima trends analyze <MANIFEST> [--signals]\n"
@@ -336,11 +337,32 @@ int run_assess_command(CommandArguments arguments) {
     return report_expected_at_most_one_option();
 }
 
-int run_inspect_evidence_command(std::string_view path_text) {
+int json_exit_code(const JsonWriter::Result &result) {
+    if (result) {
+        return kExitSuccess;
+    }
+    switch (result.error()) {
+    case JsonError::encoding:
+        std::cerr << "Error: unable to encode JSON report.\n";
+        break;
+    case JsonError::size_limit:
+        std::cerr << "Error: JSON report exceeds the encoded byte limit.\n";
+        break;
+    case JsonError::output:
+        std::cerr << "Error: unable to write JSON report to standard output.\n";
+        break;
+    }
+    return kExitRuntimeError;
+}
+
+int run_inspect_evidence_command(std::string_view path_text, bool json) {
     const auto summary = inspect_evidence_artifact(std::filesystem::path{path_text});
     if (!summary.has_value()) {
         report_runtime_error("unable to inspect evidence artifact", summary.error().detail);
         return kExitRuntimeError;
+    }
+    if (json) {
+        return json_exit_code(write_evidence_inspection_json(std::cout, *summary));
     }
     std::cout << format_evidence_inspection(*summary);
     // A buffered stream can report a write failure only when it is flushed.
@@ -353,15 +375,16 @@ int run_inspect_evidence_command(std::string_view path_text) {
 }
 
 int run_inspect_command(CommandArguments arguments) {
-    if (arguments.empty()) {
-        std::cerr << "Error: 'inspect' requires 'evidence <FILE>'.\n\n";
-        print_help(std::cerr);
-        return kExitUsageError;
+    if (!arguments.empty() && arguments.front() != "evidence") {
+        return report_expected_at_most_one_option();
     }
-    if (arguments.front() == "evidence" && arguments.size() == 2) {
-        return run_inspect_evidence_command(arguments[1]);
+    const bool json = arguments.size() == 4 && arguments[2] == "--format" && arguments[3] == "json";
+    if (arguments.size() == 2 || json) {
+        return run_inspect_evidence_command(arguments[1], json);
     }
-    return report_expected_at_most_one_option();
+    std::cerr << "Error: 'inspect' requires 'evidence <FILE> [--format json]'.\n\n";
+    print_help(std::cerr);
+    return kExitUsageError;
 }
 
 int run_forecast_evaluate_command(std::string_view path_text) {
@@ -399,22 +422,7 @@ int run_forecast_command(CommandArguments arguments) {
             return kExitRuntimeError;
         }
         if (json) {
-            const auto result = write_evidence_forecast_json(std::cout, *summary);
-            if (result) {
-                return kExitSuccess;
-            }
-            switch (result.error()) {
-            case JsonError::encoding:
-                std::cerr << "Error: unable to encode JSON report.\n";
-                break;
-            case JsonError::size_limit:
-                std::cerr << "Error: JSON report exceeds the encoded byte limit.\n";
-                break;
-            case JsonError::output:
-                std::cerr << "Error: unable to write JSON report to standard output.\n";
-                break;
-            }
-            return kExitRuntimeError;
+            return json_exit_code(write_evidence_forecast_json(std::cout, *summary));
         }
         std::cout << format_evidence_forecast(*summary);
         return kExitSuccess;

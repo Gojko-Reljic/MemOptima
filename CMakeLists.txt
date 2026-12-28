@@ -204,10 +204,12 @@ function(memoptima_install_guide source)
     install(FILES "${output}" DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 endfunction()
 
-install(
-    FILES "${PROJECT_SOURCE_DIR}/docs/schemas/reports/evidence_forecast/v1.schema.json"
-    DESTINATION "${CMAKE_INSTALL_DOCDIR}/schemas/reports/evidence_forecast"
-)
+foreach(report IN ITEMS evidence_forecast evidence_inspection)
+    install(
+        FILES "${PROJECT_SOURCE_DIR}/docs/schemas/reports/${report}/v1.schema.json"
+        DESTINATION "${CMAKE_INSTALL_DOCDIR}/schemas/reports/${report}"
+    )
+endforeach()
 
 memoptima_install_guide(README.md)
 memoptima_install_guide(docs/user-guide.md)

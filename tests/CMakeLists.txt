@@ -49,6 +49,7 @@ add_executable(memoptima_core_tests
     forecast/memory_limit_forecast_test.cpp
     cli/containers_formatter_test.cpp
     cli/evidence_inspection_formatter_test.cpp
+    cli/evidence_inspection_json_test.cpp
     cli/forecast_evaluation_formatter_test.cpp
     cli/evidence_forecast_json_test.cpp
     cli/forecast_formatter_test.cpp
@@ -301,6 +302,7 @@ add_test(
     NAME MemOptimaCli.InspectVersions
     COMMAND "${CMAKE_COMMAND}"
         "-DMEMOPTIMA_EXECUTABLE=$<TARGET_FILE:memoptima>"
+        "-DMEMOPTIMA_VERSION=${PROJECT_VERSION}"
         -P "${PROJECT_SOURCE_DIR}/tests/inspect_versions_command_test.cmake"
 )
 

@@ -35,12 +35,14 @@ endif()
 set(installed_executable "${MEMOPTIMA_INSTALL_DIRECTORY}/${MEMOPTIMA_INSTALL_BINDIR}/memoptima")
 set(installed_document_directory "${MEMOPTIMA_INSTALL_DIRECTORY}/${MEMOPTIMA_INSTALL_DOCDIR}")
 
-set(schema "schemas/reports/evidence_forecast/v1.schema.json")
-execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E compare_files
-        "${CMAKE_CURRENT_LIST_DIR}/../docs/${schema}" "${installed_document_directory}/${schema}"
-    COMMAND_ERROR_IS_FATAL ANY
-)
+foreach(report IN ITEMS evidence_forecast evidence_inspection)
+    set(schema "schemas/reports/${report}/v1.schema.json")
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" -E compare_files
+            "${CMAKE_CURRENT_LIST_DIR}/../docs/${schema}" "${installed_document_directory}/${schema}"
+        COMMAND_ERROR_IS_FATAL ANY
+    )
+endforeach()
 
 foreach(required_file
     "${installed_executable}"
