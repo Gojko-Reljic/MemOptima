@@ -310,6 +310,32 @@ limit based on the latest observed memory and a linear growth trend. It is not a
 memory-leak diagnosis, health result, recommendation, or action. An unlimited `memory.max` is
 reported as not applicable; incomplete or insufficient evidence receives an explicit reason.
 
+#### Export a forecast as JSON
+
+Append the exact suffix `--format json` after the file name. Omitting it retains the text report.
+Only `forecast evidence` supports this option.
+
+```bash
+memoptima forecast evidence evidence.jsonl --format json > forecast.json
+```
+
+On success stdout contains one compact [evidence_forecast v1 report](schemas/reports/evidence_forecast/v1.schema.json)
+followed by LF. Check the exit status before consuming it. Discard all output on failure,
+including a seemingly complete document. Diagnostics go to stderr. Usage errors return 2
+and detected input or output errors return 1.
+
+Select the schema by `report_kind` and `report_version`. The `application_version` identifies
+the reporting executable. The report omits the input producer and evidence schema versions.
+Treat the original path and full container IDs as sensitive. The path object contains
+a UTF-8 string or, for invalid UTF-8, lowercase hex of every original byte.
+
+Rows follow ascending canonical ID order. Only `available` rows carry a positive growth
+rate and a decimal string of whole milliseconds remaining (0 through 9223372036854775807).
+A sub-millisecond estimate can produce `"0"`. Both fields are null otherwise.
+A lower observation count than the sample count indicates discontinuity.
+An empty array is valid. The `incomplete` flag means the terminal record was absent,
+independent of forecast availability. The same file-cache and OOM caveats apply as for text.
+
 ### Analyze trends across selected sessions
 
 Use a manifest to select the evidence artifacts to analyze. The manifest is one JSON document whose

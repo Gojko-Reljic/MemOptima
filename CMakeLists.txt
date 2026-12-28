@@ -204,6 +204,11 @@ function(memoptima_install_guide source)
     install(FILES "${output}" DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 endfunction()
 
+install(
+    FILES "${PROJECT_SOURCE_DIR}/docs/schemas/reports/evidence_forecast/v1.schema.json"
+    DESTINATION "${CMAKE_INSTALL_DOCDIR}/schemas/reports/evidence_forecast"
+)
+
 memoptima_install_guide(README.md)
 memoptima_install_guide(docs/user-guide.md)
 memoptima_install_guide(docs/evidence-artifact-format.md)

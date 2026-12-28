@@ -17,7 +17,7 @@ evidence without modifying the system automatically.
 - `memoptima assess container <FULL_ID>` explains the findings, evidence, and safe recommendations for one supported rootful Docker container.
 - `memoptima sample containers --count <COUNT> --interval <DURATION> --output <NEW_FILE> [--schema-version 1|2]` creates a bounded local JSONL evidence artifact from repeated Docker cgroup snapshots. Version 1 is the default.
 - `memoptima inspect evidence <FILE>` validates and summarizes a version-1 or version-2 artifact. Version 2 includes session-wide coverage for all 37 signals.
-- `memoptima forecast evidence <FILE>` accepts version 1 or 2 and estimates a cgroup `memory.max` crossing only from sufficient validated evidence.
+- `memoptima forecast evidence <FILE> [--format json]` accepts version 1 or 2 and estimates a cgroup `memory.max` crossing only from sufficient validated evidence. The optional [JSON report](docs/schemas/reports/evidence_forecast/v1.schema.json) contains the supplied path and full container IDs.
 - `memoptima trends analyze <MANIFEST>` analyzes validated memory-current trends across explicitly selected local evidence sessions. A manifest can mix version-1 and version-2 sessions.
 - `memoptima trends analyze <MANIFEST> --signals` adds session provenance, four memory growth rates, two pressure intervals and three counter deltas. See [Trend Report Format](docs/trend-report-format.md).
 - `memoptima forecast evaluate <MANIFEST>` evaluates rolling historical `memory.current` forecasts at 1m, 5m, 15m, and 1h horizons. A manifest can mix version-1 and version-2 sessions. Each session is evaluated separately.
@@ -123,6 +123,14 @@ failures and saved corpora). Register new suites and explicit tests in
 
 Omit filters for the full suite used by CI. Docker integration, Release Valgrind,
 resource benchmarks and active fuzzing remain separate, explicit checks.
+
+For the separate offline forecast JSON checks, use a test environment with
+`jsonschema==4.23.0` and run the following from the source tree after building Release.
+The installed CLI has no Python dependency.
+
+```bash
+python3 tests/forecast_json_contract.py build/release/src/memoptima
+```
 
 ## Run
 

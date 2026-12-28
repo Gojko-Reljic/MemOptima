@@ -18,6 +18,7 @@
 
 #include "container_observations_formatter.hpp"
 #include "containers_formatter.hpp"
+#include "evidence_forecast_json.hpp"
 #include "evidence_inspection_formatter.hpp"
 #include "forecast_evaluation_formatter.hpp"
 #include "forecast_formatter.hpp"
@@ -72,7 +73,7 @@ void print_help(std::ostream &output) {
            << "  memoptima assess containers\n"
            << "  memoptima assess container <FULL_ID>\n"
            << "  memoptima inspect evidence <FILE>\n"
-           << "  memoptima forecast evidence <FILE>\n"
+           << "  memoptima forecast evidence <FILE> [--format json]\n"
            << "  memoptima forecast evaluate <MANIFEST>\n"
            << "  memoptima trends analyze <MANIFEST> [--signals]\n"
            << "  memoptima sample containers --count <COUNT> --interval <DURATION> --output "
@@ -89,7 +90,8 @@ void print_help(std::ostream &output) {
            << "  status           Display current RAM and swap status.\n"
            << "  trends           Analyze memory trends. Add --signals for "
               "per-epoch signal details.\n"
-           << "  -v, --version    Display the application version.\n";
+           << "  -v, --version    Display the application version.\n"
+           << "  --format json    Write one JSON report for the commands marked above.\n";
 }
 
 void report_runtime_error(std::string_view context, std::string_view detail) {
@@ -385,25 +387,40 @@ int run_forecast_evaluate_command(std::string_view path_text) {
 }
 
 int run_forecast_command(CommandArguments arguments) {
-    if (arguments.size() != 2U) {
-        std::cerr << "Error: 'forecast' requires 'evidence <FILE>' or 'evaluate <MANIFEST>'.\n\n";
-        print_help(std::cerr);
-        return kExitUsageError;
-    }
-    if (arguments.front() == "evaluate") {
+    if (arguments.size() == 2 && arguments.front() == "evaluate") {
         return run_forecast_evaluate_command(arguments[1]);
     }
-    if (arguments.front() == "evidence") {
+    const bool json = arguments.size() == 4 && arguments[2] == "--format" && arguments[3] == "json";
+    if ((arguments.size() == 2 || json) && arguments.front() == "evidence") {
         const auto summary =
             forecast::forecast_evidence_artifact(std::filesystem::path{arguments[1]});
         if (!summary.has_value()) {
             report_runtime_error("unable to forecast evidence artifact", summary.error().detail);
             return kExitRuntimeError;
         }
+        if (json) {
+            const auto result = write_evidence_forecast_json(std::cout, *summary);
+            if (result) {
+                return kExitSuccess;
+            }
+            switch (result.error()) {
+            case JsonError::encoding:
+                std::cerr << "Error: unable to encode JSON report.\n";
+                break;
+            case JsonError::size_limit:
+                std::cerr << "Error: JSON report exceeds the encoded byte limit.\n";
+                break;
+            case JsonError::output:
+                std::cerr << "Error: unable to write JSON report to standard output.\n";
+                break;
+            }
+            return kExitRuntimeError;
+        }
         std::cout << format_evidence_forecast(*summary);
         return kExitSuccess;
     }
-    std::cerr << "Error: 'forecast' requires 'evidence <FILE>' or 'evaluate <MANIFEST>'.\n\n";
+    std::cerr << "Error: 'forecast' requires 'evidence <FILE> [--format json]' or 'evaluate "
+                 "<MANIFEST>'.\n\n";
     print_help(std::cerr);
     return kExitUsageError;
 }
