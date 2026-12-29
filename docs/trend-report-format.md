@@ -106,9 +106,10 @@ window. A gauge retains the break reason for its run.
   that run. Its status is independent of the gauge rate. The table covers the
   whole epoch. Do not sum these rates. File accounting includes shared memory.
 - `psi_some` and `psi_full` use the last adjacent pair of cumulative stall
-  totals independently. The percentage is the delta in microseconds divided
-  by elapsed microseconds, multiplied by 100. A small positive delta may
-  display as `0.00%`. Neither interval describes the entire epoch.
+  totals independently. `delta_us` is the exact difference between the
+  recorded totals. `stall` estimates the percentage of the capture interval
+  spent stalled as `100 * delta_us / (elapsed_ms * 1000)`. A small positive
+  delta may display as `0.00%`. Neither interval describes the entire epoch.
 - `refault_anon`, `refault_file` and `major_faults` show exact count changes
   over the last adjacent pair. A decrease in any cumulative counter yields
   `counter_reset` with both timestamps retained. The next pair can use the
@@ -119,6 +120,29 @@ window. A gauge retains the break reason for its run.
 `insufficient_observations`, `insufficient_duration`, `invalid_interval`
 and `numeric_out_of_range`. These measurements alone cannot establish
 reclaimability, swap thrashing or imminent OOM.
+
+### Reading PSI estimates
+
+The sampler records UTC timestamps after scanning containers. The time
+between captures can differ from the time between individual PSI reads.
+Changes in scan duration or clock adjustments can bias the estimate in
+either direction, even when the status is `available`.
+
+The PSI status describes the percentage. For example, a delta one microsecond
+longer than a five-second capture interval produces this line.
+
+```text
+psi_some delta_us=5000001 stall=N/A status=invalid_interval
+```
+
+The excess alone cannot establish its cause. A numeric range failure while
+computing the percentage also preserves the delta (`numeric_out_of_range`).
+Without an eligible pair, including a reset or nonpositive duration, both
+numbers remain `N/A`.
+
+Consumers migrating from 0.13.0 should read the two fields independently.
+In C++, check `TrendPressureResult::stall_percent` before dereferencing it
+even when `delta_us` is present. Code that needs both can require `available`.
 
 ## Exit Codes
 

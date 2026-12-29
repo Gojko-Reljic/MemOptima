@@ -199,13 +199,11 @@ void write_signal(std::ostream &out, std::string_view name, const trends::TrendG
 
 void write_signal(std::ostream &out, std::string_view name,
                   const trends::TrendPressureResult &pressure) {
-    if (pressure.delta_us && pressure.stall_percent) {
-        out << std::format("{} delta_us={} stall={:.2f}% status={}\n", name, *pressure.delta_us,
-                           *pressure.stall_percent, spelling(pressure.status));
-    } else {
-        out << std::format("{} delta_us=N/A stall=N/A status={}\n", name,
-                           spelling(pressure.status));
-    }
+    out << std::format("{} delta_us={} stall={} status={}\n", name,
+                       pressure.delta_us ? std::to_string(*pressure.delta_us) : "N/A",
+                       pressure.stall_percent ? std::format("{:.2f}%", *pressure.stall_percent)
+                                              : "N/A",
+                       spelling(pressure.status));
     write_window(out, pressure.window);
 }
 

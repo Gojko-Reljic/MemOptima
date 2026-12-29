@@ -86,6 +86,34 @@ if(NOT status STREQUAL "0" OR NOT error STREQUAL "" OR table EQUAL -1)
     message(FATAL_ERROR "A sole --signals must remain a literal filename.")
 endif()
 
+# Complete the late session and vary only the final PSI totals. The previous
+# sample has some=21 and full=9. Check each line independently over five seconds.
+function(check_pressure some_delta some_result full_delta full_result)
+    file(READ "${CMAKE_CURRENT_LIST_DIR}/fixtures/trend_signals_late.jsonl" session)
+    math(EXPR some_total "21 + ${some_delta}")
+    math(EXPR full_total "9 + ${full_delta}")
+    string(REPLACE [["total_microseconds":"22"]] "\"total_microseconds\":\"${some_total}\"" session "${session}")
+    string(REPLACE [["total_microseconds":"8"]] "\"total_microseconds\":\"${full_total}\"" session "${session}")
+    file(WRITE "${artifact_path}" "${session}"
+        [=[{"record_type":"session_end","schema_version":2,"outcome":"completed","completed_sample_count":3,"ended_at_utc":"2026-01-01T00:01:10.000Z","failure":null}
+]=])
+    file(READ "${CMAKE_CURRENT_LIST_DIR}/fixtures/trend_signals_pressure.txt.in" golden)
+    string(CONFIGURE "${golden}" expected @ONLY)
+    execute_process(COMMAND "${MEMOPTIMA_EXECUTABLE}" trends analyze --signals --signals
+        WORKING_DIRECTORY "${test_directory}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE report ERROR_VARIABLE error)
+    if(NOT status STREQUAL "0" OR NOT error STREQUAL "" OR NOT report STREQUAL expected)
+        message(FATAL_ERROR "Unexpected PSI report for ${some_delta}/${full_delta}: ${status} ${error} ${report}")
+    endif()
+endfunction()
+
+check_pressure(0 "0.00% status=available" 1 "0.00% status=available")
+check_pressure(1 "0.00% status=available" 0 "0.00% status=available")
+check_pressure(4999000 "99.98% status=available" 5001000 "N/A status=invalid_interval")
+check_pressure(5001000 "N/A status=invalid_interval" 4999000 "99.98% status=available")
+check_pressure(5000000 "100.00% status=available" 5000001 "N/A status=invalid_interval")
+check_pressure(5000001 "N/A status=invalid_interval" 5000000 "100.00% status=available")
+
 configure_file("${CMAKE_CURRENT_LIST_DIR}/fixtures/forecast_v2_not_exposed.jsonl" "${artifact_path}" COPYONLY)
 execute_process(COMMAND "${MEMOPTIMA_EXECUTABLE}" trends analyze --signals --signals
     WORKING_DIRECTORY "${test_directory}"
