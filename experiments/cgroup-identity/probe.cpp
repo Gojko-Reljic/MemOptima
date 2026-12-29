@@ -262,7 +262,7 @@ int main(int argc, char **argv) try {
             ++names[name];
         }
         if (sequence > std::numeric_limits<unsigned>::max() - (repeats - 1) ||
-            (mode == "pause" && names.size() != 1))
+            (mode == "pause" && entries != 1))
             return 2;
         using Clock = std::chrono::steady_clock;
         const auto start = Clock::now();

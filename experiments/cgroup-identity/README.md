@@ -14,9 +14,16 @@ mkdir -p build/verify-135
 d=build/verify-135
 e=experiments/cgroup-identity
 g++ -std=c++23 -O2 -Wall -Wextra -Wpedantic -Werror "$e/probe.cpp" -o "$d/probe"
+python3 -B "$e/check_test.py"
 python3 -B "$e/check.py" "$d/probe"
 python3 -B "$e/check.py" "$d/probe" --scale
 ~~~
+
+The controller sets a single 60-second deadline for each exchange, including
+writes, the optional pause barrier, the Docker callback and the final reply.
+A timeout kills and reaps the probe before container cleanup. Pause mode
+accepts one entry only. Running as root skips the access-denial control
+and prints a warning on stderr.
 
 The scale test creates 4,096 temporary directories with four small files
 each. It lowers and restores only the child process's soft descriptor limit.

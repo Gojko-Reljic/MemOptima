@@ -6,6 +6,7 @@ import errno
 import os
 from pathlib import Path
 import resource
+import signal
 import statistics
 import subprocess
 import sys
@@ -26,7 +27,14 @@ def probe(binary, cwd=None):
                           text=True) as process:
         try:
             yield process
-        finally:
+        except BaseException:
+            process.kill()
+            process.wait()
+            # A blocked write may have left buffered bytes after the child exited.
+            with contextlib.suppress(BrokenPipeError):
+                process.stdin.close()
+            raise
+        else:
             process.stdin.close()
             try:
                 process.wait(timeout=10)
@@ -37,14 +45,32 @@ def probe(binary, cwd=None):
             require(process.returncode == 0, f"probe exited {process.returncode}")
 
 
-def scan(p, seq, names, expected, cap=32, repeat=1, pause=None, abort=False):
+@contextlib.contextmanager
+def deadline(seconds):
+    # This standalone Linux controller runs exchanges on its main thread.
+    def expired(signum, frame):
+        raise TimeoutError(f"probe exchange exceeded {seconds} seconds")
+
+    require(seconds > 0 and not signal.getitimer(signal.ITIMER_REAL)[0],
+            "expected a positive timeout and an idle real-time timer")
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def scan(p, seq, names, expected, cap=32, repeat=1, pause=None, abort=False, timeout=60):
     mode = "pause" if pause else "abort" if abort else "scan"
-    print(mode, seq, cap, repeat, *names, file=p.stdin, flush=True)
-    if pause:
-        require(p.stdout.readline().strip() == "ready", "missing read barrier")
-        pause()
-        print("resume", file=p.stdin, flush=True)
-    response = p.stdout.readline().split()
+    with deadline(timeout):
+        print(mode, seq, cap, repeat, *names, file=p.stdin, flush=True)
+        if pause:
+            require(p.stdout.readline().strip() == "ready", "missing read barrier")
+            pause()
+            print("resume", file=p.stdin, flush=True)
+        response = p.stdout.readline().split()
     require(response[1:] == expected.split(), (seq, expected[:180], response[:10], response[-1:]))
     return int(response[0]) / (1000 * repeat)
 
@@ -118,6 +144,17 @@ def populate(directory):
         (directory / ("memory." + name)).write_text("1\n")
 
 
+def access_control(p, current, name):
+    if os.geteuid() == 0:
+        print("SKIP EACCES control because effective UID is 0", file=sys.stderr)
+        return
+    current.chmod(0)
+    try:
+        scan(p, 23, [name], f"Unknown:errno-{errno.EACCES} held=0")
+    finally:
+        current.chmod(0o600)
+
+
 def controls(binary, root):
     fixture = root / "fixture"
     a, b = "s:" + "a" * 64, "d:" + "b" * 64
@@ -164,12 +201,7 @@ def controls(binary, root):
         current.write_bytes(b"x" * 16385)
         scan(p, 22, [a], f"Unknown:errno-{errno.EFBIG} held=0")
         current.write_text("1")
-        if os.geteuid() != 0:
-            current.chmod(0)
-            try:
-                scan(p, 23, [a], f"Unknown:errno-{errno.EACCES} held=0")
-            finally:
-                current.chmod(0o600)
+        access_control(p, current, a)
         scan(p, 24, [a], "Unknown:first held=1")
         fixture.rename(root / "replaced")
         fixture.mkdir()
@@ -179,6 +211,7 @@ def controls(binary, root):
         (root / "replaced").rename(fixture)
     for command, expected in (
         ("scan 1 32 1 s:../escape", 2),
+        (f"pause 1 32 1 {a} {a}", 2),
         ("scan 1 32 1 " + " ".join([a] * 4097), 2),
         (f"scan 1 32 1 {a}\npause 2 32 1 {a}", 1),
     ):
