@@ -5080,6 +5080,190 @@ An all-zero v1 coverage object would suggest measurements the source never
 provided. Reporting a numeric zero without support would conflate unknown
 activity with a measured absence of increments.
 
+## ADR-097: Preserve PSI counter deltas independently of capture-based stall estimates
+
+- **Status:** Approved
+- **Baseline:** v0.13.0 (`ce715f0`) and `main` after PR #129 (`b6ba14b`).
+- **Target:** Next minor release, provisionally 0.14.0, under ADR-069.
+- **Scope:** Documentation only. This decision specifies future behavior
+  for the two pressure results in optional trend analysis and their
+  presentation by `trends analyze <MANIFEST> --signals`. Implementation and
+  release remain separate work. The v0.13.0 paired-presence rules still
+  describe the current implementation.
+
+### Context and evidence
+
+ADR-056 retained cumulative PSI context for schema 1 because the sample clock
+is read after collection. ADR-089 introduced an interval percentage for
+schema 2. Schema 2 provides cumulative microseconds but still lacks per-read
+timestamps. The sampling runner takes the UTC capture after the Docker scan
+and mapping of the collected snapshots. The pressure pair therefore has
+two sample timestamps and no measured duration between PSI reads.
+
+Let R be the time of a PSI read and C the recorded capture time, expressed
+on a common timeline for this example. With D = C - R, the capture interval
+equals the read interval plus D2 - D1. Constant delay cancels. Changing scan
+duration or position within the scan can bias the ratio in either direction.
+Millisecond resolution and UTC clock adjustments introduce further uncertainty.
+The artifact supplies no general bound on this error.
+
+For a hypothetical 5,000,000 us read interval and 4,999,000 us of stalls,
+the read-based share is 99.98%. A 4,998 ms capture interval would reject the
+ratio. A 5,002 ms capture interval would yield about 99.94% and pass.
+An in-range result alone cannot establish timing accuracy.
+
+A local v0.13.0 CLI replay of complete synthetic schema-2 sessions with
+5,000 ms between captures produced 100.00% for 5,000,000 us. For 5,000,001 us
+both numbers disappeared with `invalid_interval`. This held independently for
+some and full. The replay verifies the rejection boundary. It establishes
+neither the cause of an excess in a real capture nor its production frequency.
+No high-pressure host experiment is claimed.
+
+### Decision
+
+Retain the sample-based estimate to allow comparisons with earlier reports.
+Preserve the exact unsigned difference of eligible cumulative totals even
+when that estimate cannot be reported. An exact difference is arithmetic
+on recorded counters. It does not prove continuity of a kernel object or
+measure the time between reads. Never infer zero pressure from absence,
+classify thrashing, diagnose an OOM, or trigger actions from these results.
+
+This narrowly amends ADR-089's interpretation of stall share, ADR-090's
+joint presence rule and ADR-091's paired N/A rule. ADR-056 remains in force
+for schema 1. No other counter, gauge, epoch or forecast rule changes.
+
+#### Pair selection and calculation
+
+1. Apply ADR-090 independently to some and full. Use the last qualifying
+   adjacent pair and its original support window. Preserve endpoint missing
+   reasons, continuity breaks, required support and precedence. Never bridge
+   a gap, substitute an older successful pair or combine some and full.
+2. Require two observed totals, a nondecreasing counter and positive
+   elapsed capture milliseconds. A decrease is `counter_reset` before
+   testing duration. A non-increasing timestamp normally starts a new
+   epoch. A defensive nonpositive duration within a pair has no usable
+   interval. These cases yield neither number. Retain the existing window.
+3. For an eligible pair compute D = newer total minus older total in
+   uint64 microseconds. Preserve D, including zero, through all remaining
+   checks. No change to the next pair's baseline or the counter history.
+4. Check elapsed_ms against floor(UINT64_MAX / 1000) before forming
+   E = elapsed_ms * 1000. Overflow yields `numeric_out_of_range`.
+   Otherwise compare D and E as exact integers before any conversion.
+   D > E yields `invalid_interval`, even for one microsecond of excess.
+5. For D <= E retain the existing floating calculation of 100 * D / E
+   without integer numerator multiplication. Require a finite result in
+   [0, 100]. A representation failure yields `numeric_out_of_range`.
+   Zero and exactly 100 are valid. Round only in the presentation layer.
+   Do not use the requested period, schedule delay, rolling PSI averages
+   or elapsed time of the full trend fit as a substitute denominator.
+
+#### Public C++ result
+
+Keep the existing `TrendPressureResult` fields, types and declaration order.
+The single `status` describes the stall estimate. `stall_percent` is present
+exactly for `available`. The presence of `delta_us` records successful
+counter differencing on an eligible pair. No new enum or redundant stored
+status is needed. The following table exhausts reachable result shapes.
+
+| First applicable condition | status | delta_us | stall_percent |
+|---|---|---|---|
+| Missing endpoint | absent_in_v1, not_exposed or unavailable | absent | absent |
+| Only one supported observation | insufficient_observations | absent | absent |
+| Decreasing total | counter_reset | absent | absent |
+| Nonpositive elapsed time on attempted pair | invalid_interval | absent | absent |
+| Duration conversion overflow | numeric_out_of_range | D | absent |
+| D exceeds representable E | invalid_interval | D | absent |
+| Percentage representation failure | numeric_out_of_range | D | absent |
+| Valid estimate | available | D | finite estimate |
+
+An engaged percentage always implies an engaged delta. The converse no
+longer holds. No percentage is synthesized for a missing counter.
+No minimum gauge duration applies to a PSI pair. A decrease followed by an
+equal reading can produce an available zero on the following pair.
+
+#### Text and downstream contracts
+
+Keep line names, field order, status spelling, support lines, precision and
+rounding from ADR-091. Render each absent number independently as `N/A`.
+For a five-second capture pair the following are illustrative outputs.
+
+~~~text
+psi_some delta_us=5000000 stall=100.00% status=available
+psi_full delta_us=5000001 stall=N/A status=invalid_interval
+psi_some delta_us=N/A stall=N/A status=counter_reset
+~~~
+
+These are independent examples. Render exact decimal microseconds even if
+the displayed percentage rounds to 0.00%. Preserve default text without
+`--signals`, exit codes, diagnostics and the session and trend tables.
+Update the installed trend guide and public comments to identify `stall`
+as an estimate over UTC captures. An excess alone cannot distinguish
+timing skew, clock movement, counter discontinuity or inconsistent input.
+
+A future trends JSON ADR must preserve independent nullability, exact
+microseconds, estimate status and capture-time provenance under ADR-093/094.
+It must consume typed results directly. This decision defines no JSON keys,
+report version, command option or changes to inspection and forecast JSON.
+
+### Compatibility and migration
+
+The installed header currently promises joint presence. A caller that tests
+only `delta_us` and dereferences `stall_percent` could access an empty
+optional after this change. Check each optional before using its value.
+Callers needing both may continue to require `status == available`.
+Text consumers must accept an integer delta alongside `stall=N/A`.
+Existing available estimates retain their previous numerical meaning and
+formatting, including the risk of undetected timing bias.
+
+ADR-069 treats both changes as public contract changes even with identical
+C++ layout. Implementation requires a minor release,
+migration notes, rebuilt clients and an audit of in-tree callers.
+A 0.13.x documentation clarification may explain the old
+limitations while retaining paired absence. No backport of changed behavior
+is proposed. Existing artifacts require no conversion or resampling.
+
+### Alternatives and limits
+
+- Clamping to 100% or allowing a fixed tolerance fabricates a precision
+  guarantee and can conceal inconsistent inputs. No error bound is recorded.
+- Dropping all estimates avoids denominator bias but loses useful context
+  for every historical session. Retention carries residual uncertainty
+  even for available values. Document this wherever estimates are consumed.
+- A separate delta status would duplicate the existing pair failure reason
+  or optional presence for every reachable state. Revisit if future
+  collection exposes independently qualified counter observations.
+- Per-read monotonic timing could improve the denominator for new evidence.
+  It requires a separate collection and artifact decision covering read
+  boundaries, clock domain, precision, resets, lifecycle and compatibility.
+  Existing samples cannot recover those timestamps.
+- Restart identity, truncated JSONL recovery, new diagnostic classifications
+  and automated control are separate decisions. A counter reset suppresses
+  one pair and does not by itself establish a container restart.
+
+### Verification required before release
+
+1. Test both PSI lines independently with 5,000 ms and deltas 0, 1,
+   4,999,000, 5,000,000, 5,000,001 and 5,001,000 us. Expect respectively
+   0.00%, 0.00%, 99.98%, 100.00%, N/A and N/A with all six deltas intact.
+   Include simultaneous in-range and excess results in both directions.
+2. Hold D at 4,999,000 us and vary elapsed_ms across 4,998, 5,000 and
+   5,002. Verify the rejection and the two distinct available estimates.
+   Verify exact integer comparison near UINT64_MAX where conversion can
+   conceal a one-microsecond excess. Exercise the last safe millisecond
+   and the first overflowing one, including D = 0 on overflow.
+3. Cover missing endpoints, schema 1, mixed sessions, session and epoch
+   boundaries, identity gaps, sequence gaps, sparse gaps, one observation,
+   reset, recovery, zero and negative elapsed time. Assert window and break
+   provenance, precedence, no fallback and unchanged non-PSI counters.
+4. Update joint-presence assumptions in public API tests, consumers and
+   formatter tests. Exercise real CLI replay of complete synthetic artifacts
+   with golden stdout, stderr and exit status. Compare default trends and
+   unaffected signal lines byte for byte with the baseline.
+5. Run the existing quality, sanitizer, Release memory-safety and installed
+   client checks. Record any controlled live timing study separately from
+   deterministic replay. Do not claim a measured accuracy improvement
+   from preserving a delta.
+
 ## Pending decisions
 
 No decisions are pending.
