@@ -5399,6 +5399,201 @@ with independent restart evidence can collect a fresh post-restart
 session and analyze it alone. Splitting a manifest into several sessions
 without isolating the input does not guarantee a fresh trend epoch.
 
+## ADR-099: Define session-local evidence of cgroup directory identity
+
+- **Status:** Approved
+- **Baseline:** `main` at `3e81b9266212362e4129e0b7032ec933bc59c8ca` after PR #133.
+- **Scope:** Collection semantics and feasibility criteria under ADR-098.
+  No implementation, public type, module interface, evidence encoding,
+  CLI behavior, release version or default setting is approved here.
+
+### Problem and evidence
+
+A Docker ID and path can survive directory replacement between samples.
+Conversely, an application worker can restart while its cgroup survives.
+The question for a collector is whether two adjacent observations refer to
+the same cgroup directory at their respective endpoints. This is narrower
+than uninterrupted execution, continuous path binding or process identity.
+
+The [PR #133 experiment](docs/cgroup-instance-experiment.md) observed
+different directory keys in all ten direct restarts and all ten stop/start
+cycles. The keys matched in all twenty controls, including ten worker
+replacements. The old descriptor's own key remained stable even when
+relative reads failed with ENOENT. Comparing a cached key without a
+retained descriptor also distinguished ten direct restarts on that host.
+The experiment establishes neither universal uniqueness nor a performance
+advantage. Its ordinary-filesystem A-B-A control demonstrates that equal
+endpoint keys can conceal an intermediate path change.
+
+### Existing boundaries
+
+- In `src/linux/cgroup_v2/schema_v2_cgroup_memory_collector.cpp`,
+  `OpenatCgroupMemoryV2SourceReader` already walks validated components
+  and opens sources relative to one directory per collection. The final
+  memory.current read helps finalize provisional availability under
+  ADR-074 and ADR-076. It does not resolve the path again.
+- The legacy reader in `cgroup_memory_reader.cpp` uses separate pathname
+  reads. Do not assign retrospective identity evidence to either reader.
+- `docker_container_scanner.cpp` discovers candidates and collects each
+  one separately. `SamplingSessionDependenciesV2::scan_containers` returns
+  a scan per invocation. Neither existing result provides an adjacent
+  directory comparison. The sample UTC capture is not an identity token.
+
+### Decision
+
+Use a fresh directory anchor for each candidate and retain a bounded set
+of previous anchors within one sampling session. Keep descriptors and
+filesystem metadata inside the Linux collection layer. The session owns
+the lifetime of this state. No global cache, Docker socket dependency or
+privileged fallback is allowed. A future adapter must define how the
+session commits or abandons a scan before implementation begins.
+
+#### 1. Establish one observation
+
+1. Select the canonical container ID and exact discovered path. Resolve
+   from the trusted cgroup root using the existing component restrictions,
+   directory checks, close-on-exec and no-follow behavior. Confirm the
+   supported cgroup v2 mount and comparison scope. A retained descriptor
+   from an earlier scan must never replace fresh path resolution.
+2. Keep the newly opened directory alive while reading all sources for
+   this observation, including the final current check. Preserve source
+   limits, order and availability rules. Never fill a failed field from a
+   second pathname lookup. Independently validate the memory observations.
+3. Before accepting this candidate, resolve its path again from the
+   validated root and compare the result with the read anchor while both
+   are live. Recheck scope. A mismatch here invalidates this observation's
+   provenance. It cannot establish a clean between-sample replacement.
+   A failed recheck has the same conservative outcome. Do not admit
+   these values into a verified history or retain them as a baseline.
+4. A successful check establishes an endpoint for this candidate only.
+   It does not make the files atomic or cover the remaining scan. A
+   missing optional source does not by itself invalidate the directory.
+   Conversely, a matched directory cannot supply a missing metric.
+
+Keep the existing directory access mode as the reference for comparison.
+PR #133 used O_PATH. Require permission-equivalence tests before substituting
+it for O_RDONLY. Retain the actual read anchor, never a descriptor acquired
+by reopening the path after the observation.
+
+#### 2. Compare adjacent endpoints
+
+Partition by session, validated mount/root scope, canonical ID and exact
+path. Compare only consecutive sample sequences with one unambiguous
+candidate per key. A change of mount, namespace or root invalidates
+comparability even if the numeric keys agree. If scope cannot be verified,
+return unknown. Never compare across hosts, sessions or a missing sample.
+
+Within a proven common scope, compare the device and inode of the retained
+and freshly validated anchors while both are open. Descriptor integers
+are unsuitable identifiers. Equality is admissible only on supported
+configurations where the implementation has established that a live
+anchor prevents ambiguous key reuse. If that property is unverified,
+equality remains unknown. Reject any inconsistent metadata. These labels
+describe an internal decision table and reserve no serialized values.
+
+| First applicable condition | Relation to previous sample | Next baseline |
+|---|---|---|
+| Invalid current provenance, ambiguous candidate or absent identity | Unknown | None |
+| Valid current endpoint without a comparable predecessor | Unknown | Current if retained |
+| Comparable endpoints with distinct directory keys | Changed | Current if retained |
+| Comparable equal keys with established live-key guarantees | Matched | Current if retained |
+| Comparison unavailable or inconclusive | Unknown | Current only if independently valid and retained |
+
+A first observation has no predecessor. It can start a window. On change
+or uncertainty, never extend the previous verified window. For valid A,
+missing B and valid C, C cannot link back to A. If D matches C, that new
+pair may qualify. If A is replaced by B between observations, B starts a
+new window. If replacement occurs during B's reads and revalidation fails,
+discard B as a baseline. No rule labels a Docker restart.
+
+A non-observed candidate, a skipped entry, an aborted scan or an ambiguous
+duplicate cannot silently preserve a predecessor for a later comparison.
+Advance retained state only for successfully committed sample sequences.
+On failure invalidate affected links, including all links if scope is lost.
+Independent metric eligibility and existing epoch breaks still take priority
+over any attempt to extend a series.
+
+#### 3. Bound descriptor ownership
+
+Use one retained anchor per admitted key and a bounded transient working
+set. Let L be the finite soft descriptor limit, O a conservative count of
+other occupied slots excluding retained anchors, T the peak transient
+requirement including traversal, revalidation, files and output, and R
+explicit headroom for other activity. The upper bound for retained anchors is
+
+    min(4096, configured_cap, max(0, L - O - T - R))
+
+Use checked, saturating arithmetic. A known unlimited limit still obeys
+both caps. If a safe budget cannot be determined, retain nothing. The
+formula is an admission ceiling, not a reservation. Recheck on pressure
+and handle concurrent opens and limit reductions. Never raise host limits.
+
+Remove absent entries before admission where discovery permits. Process
+candidates in deterministic canonical ID and path order. Prefer existing
+eligible keys, then fill free slots in that order. On shrink, retain only
+the first eligible keys within the new cap. Replace one entry at a time
+after comparison. Count any staged descriptors against the same budget.
+Do not allocate two full generations. Logically pending entries cannot
+be used until commit. On abort close staged entries and invalidate links.
+
+If retention alone fails after a valid comparison, preserve that result
+and leave the next predecessor absent. If opening or validating the current
+anchor fails, issue no positive comparison. Distinguish resource pressure,
+access denial and disappearance in future diagnostics. Release all owned
+handles on eviction, interruption, failure and normal session exit.
+Never sacrifice existing bounded collection to enlarge this cache.
+
+### Replay and compatibility
+
+Schema 1 and 2, including mixed catalogs, retain their current semantics.
+Do not add fields, synthesize matches, reinterpret `continuous`, or consult
+the replay host. No raw device, inode, mount ID, descriptor, host identity
+or PID should enter portable evidence. Prefer an explicit adjacent relation
+with its scope and reason over a persistent machine identifier. A separate
+decision must specify encoding, validation and missing-evidence semantics.
+
+For a future explicitly selected verified analysis, apply ADR-098 as follows.
+
+- Trends must separate epoch history, gauge fits, matched current and
+  counter pairs at a boundary. A match cannot override existing breaks.
+- Single-artifact forecasts retain ADR-072 ID-only grouping today. Resolve
+  row cardinality, same-sample duplicates and ADR-095 JSON compatibility
+  before introducing instance-aware results. Do not silently select the
+  newest segment or combine histories across a boundary.
+- Evaluation must isolate training, persistence and pending holdouts.
+  Keep earlier valid pairs under ADR-054. A holdout across a boundary
+  cannot score an origin or count as a zero error.
+
+### Rejected alternatives
+
+A cached inode alone carries no live reference and cannot resolve reuse.
+A retained handle alone can describe a detached directory indefinitely.
+Counter resets and memory drops are ambiguous. A global cache adds lifetime
+and scope hazards. Requiring a Docker API connection would change the
+deployment model and answer a different identity question.
+
+### Evidence required before implementation and release
+
+Before selecting a production mechanism, establish live-key guarantees
+and reliable scope checks on supported kernels, including mount rebinding,
+namespace changes, inode reuse under churn and deletion with held handles.
+Keep equality unknown where proof is missing. Test both supported Docker
+layouts, directory traversal restrictions, permission changes and source
+replacement during a read. Repeat the PR #133 controls on additional hosts.
+
+Measure the complete C++ scan with final revalidation, representative
+distinct cgroups, real descriptor limits and kernel memory accounting.
+Specify configured_cap, T and R from those measurements. The experiment's
+4,096 opens of one directory and Python timings cannot set those values.
+Exercise zero capacity, eviction, EMFILE, ENFILE, cancellation, output
+failure and repeated sessions. Verify cleanup and absence of stale links.
+
+Require separate owner approval for module boundaries, portable evidence,
+analysis and reporting contracts under ADR-069 and ADR-098. Include golden
+legacy replay, A-gap-A, replacement during capture, valid pairs before
+a boundary and post-boundary recovery. This decision alone cannot correct
+historical forecasts or identify a restart hidden in existing artifacts.
+
 ## Pending decisions
 
 No decisions are pending.
