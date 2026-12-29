@@ -5264,6 +5264,141 @@ is proposed. Existing artifacts require no conversion or resampling.
    deterministic replay. Do not claim a measured accuracy improvement
    from preserving a delta.
 
+## ADR-098: Distinguish observation continuity from container lifecycle continuity
+
+- **Status:** Approved
+- **Baseline:** `main` at `a15e8d5` after PR #131.
+- **Scope:** Architecture and evidence requirements only. No implementation,
+  new schema, command, status, public type or release change.
+
+### Context
+
+A Docker restart between two scheduled samples can preserve the canonical
+container ID, exact cgroup path and memory maximum. The sampler can observe
+both endpoints without observing the intervening absence. The previous
+controlled Docker experiment recorded different directory inode numbers
+(22696 and 22790) at the same path. Neither number is in the recorded
+schema-2 samples. The external observation distinguished two cgroup
+instances in that experiment. The offline analyzer cannot recover it.
+
+A single process lifetime, a Docker execution and a cgroup instance are
+different concepts. A process can restart inside an unchanged cgroup.
+A cgroup can be recreated without evidence of the reason. No conclusion
+about a Docker restart follows from a cgroup change alone.
+
+### Reproducible example
+
+Use a complete schema-2 session of eleven samples indexed i = 0 through
+10, ten seconds apart. Keep one canonical ID, one path, a finite maximum
+of 20,000 bytes and uninterrupted observations. Set memory.current to
+10,000 + 100*i bytes for i < 5 and 100 + 100*(i - 5) thereafter. The
+simulated lifecycle boundary immediately before i = 5 is external ground
+truth. The same bytes could describe an application releasing memory.
+
+Local replay using the PR #131 Release binary produced these results.
+
+| Input | trends analyze | forecast evidence | forecast evaluate at 60 s |
+|---|---|---|---|
+| Stable ID and path | One continuous epoch, -131.82 B/s | 11 observations, non-positive growth | 3 origins, MAE 10.16 KiB |
+| Same with both PSI totals reset at i = 5 | Same | Same | Same |
+| Change only the path at i = 5 | Two series, each +10 B/s | Same ID-only group | No qualifying pairs |
+
+The three valid origins by the current rules are at 20, 30 and 40 seconds.
+Their respective holdouts at 80, 90 and 100 seconds all cross the boundary.
+Each absolute error is 10,400 bytes. Neither segment spans one minute.
+The control with two paths demonstrates the effect of separating histories.
+It does not establish that a path change is a reliable restart detector.
+
+### Decision
+
+1. Preserve existing replay semantics for schema 1 and 2, including mixed
+   catalogs. Treat continuity as continuity of observations under the
+   command's existing rules. It provides no guarantee of a single runtime
+   execution. State this limitation in the guides for all three commands
+   before exposing the same interpretation in future trend and evaluation
+   JSON reports. Historical artifacts require no migration.
+2. Do not infer a boundary from a memory drop, rate reversal, counter
+   decrease, unchanged path, elapsed time alone or a combination of those
+   heuristics. Continue to apply existing gap and reset rules. A reset
+   affects its eligible counter pair under ADR-090 and ADR-097. It cannot
+   repair an unrelated gauge history. Never consult the current host to
+   reconstruct an earlier instance during offline replay.
+3. Require explicit evidence before introducing lifecycle-aware analysis.
+   Model cgroup instance continuity separately from Docker execution
+   continuity. Evidence can establish a boundary only within its specified
+   identity domain. Missing, incomparable or ambiguous evidence means
+   unknown. Two unknown observations do not establish a match.
+4. Keep lifecycle-aware results separate from legacy semantics until a
+   follow-up decision specifies collection, versioning, API and CLI
+   behavior. A future result claiming verified continuity must never
+   bridge a proven change or silently treat unknown evidence as verified.
+   No version number or storage representation is reserved here.
+
+### Command boundaries
+
+- **Trends.** Preserve canonical ID and exact path grouping and all existing
+  epoch termination rules. A future proven instance change must terminate
+  the active history before accepting the next observation. Reset the OLS
+  accumulator, limit estimate, optional gauge windows, matched-current
+  windows and pairwise counters together. Preserve completed rows.
+- **Single-artifact forecast.** ADR-072 and ADR-081 group by canonical ID
+  alone. Keep equivalent duplicates counted once and reject conflicting
+  same-sample memory observations as today. Merely changing trend identity
+  cannot fix this consumer. For a future instance-aware report explicitly
+  choose row cardinality, duplicate handling, support counts and status
+  precedence before changing the ID-only contract or ADR-095 JSON.
+- **Forecast evaluation.** Preserve ADR-083 eligibility and the existing
+  session constraints. On a future proven boundary, isolate training
+  history and pending origins before observing the new instance. No
+  holdout or persistence comparison may cross it. Preserve valid earlier
+  pairs under ADR-054. Do not discard an entire session or score missing
+  holdouts as zero error.
+
+### Evidence options and failure modes
+
+A collector could retain an open cgroup directory handle across samples
+and compare it with a freshly resolved directory in the same scope.
+This is a candidate for bounded experiments. Comparing only a persisted
+inode number risks reuse and collisions across hosts, mounts or boots.
+An execution identifier from the runtime would answer a different
+question and would add a dependency and access requirements. Neither
+mechanism is approved here.
+
+Before proposing a wire format, demonstrate stable provenance across the
+reads in a sample, including replacement during collection. Test path
+rebinding, deleted directories, permission failures and unavailable
+identity sources. Specify resource limits for retained handles, cleanup,
+privacy, token reuse and comparison across sessions. A session-scoped
+token cannot establish cross-session continuity. Avoid raw host IDs and
+a requirement for privileged Docker socket access in the default scanner.
+
+### Verification and sequencing
+
+- Preserve byte-for-byte legacy CLI results and current JSON reports for
+  schema 1, schema 2 and mixed inputs. Include the three replay cases
+  above and a same-instance legitimate memory release with identical
+  observed values. Verify that neither gets a fabricated restart label.
+- In an isolated live experiment record independent lifecycle ground
+  truth. Compare uninterrupted use, restart between samples, visible
+  absence, recreation at the same path, path change and restart of a
+  process within a surviving cgroup. Include counter increases, equal
+  totals and resets. Measure descriptor and collection costs.
+- For future verified boundaries test both sides of the split, including
+  insufficient support, zero eligible pairs, earlier completed pairs,
+  missing identity between matching tokens and conflicting evidence.
+- Review collection feasibility first. Require separate owner-approved
+  contracts before implementing a new artifact version, public analysis
+  interface or report. Apply ADR-069 to release classification.
+
+### Consequences
+
+The immediate decision prevents unsupported restart claims and preserves
+historical reproducibility. Existing reports can still span an invisible
+restart and show the wrong direction for the current execution. A user
+with independent restart evidence can collect a fresh post-restart
+session and analyze it alone. Splitting a manifest into several sessions
+without isolating the input does not guarantee a fresh trend epoch.
+
 ## Pending decisions
 
 No decisions are pending.
