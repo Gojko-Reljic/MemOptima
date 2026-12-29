@@ -5415,7 +5415,7 @@ The question for a collector is whether two adjacent observations refer to
 the same cgroup directory at their respective endpoints. This is narrower
 than uninterrupted execution, continuous path binding or process identity.
 
-The [PR #133 experiment](docs/cgroup-instance-experiment.md) observed
+The [PR #133 experiment](https://github.com/Gojko-Reljic/MemOptima/blob/3e81b9266212362e4129e0b7032ec933bc59c8ca/docs/cgroup-instance-experiment.md) observed
 different directory keys in all ten direct restarts and all ten stop/start
 cycles. The keys matched in all twenty controls, including ten worker
 replacements. The old descriptor's own key remained stable even when
