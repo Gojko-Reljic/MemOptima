@@ -43,7 +43,9 @@ python3 -B "$e/check.py" "$d/probe" --local-image alpine:3.24.4
 
 For sanitizer checks rebuild with GCC and Clang using
 `-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer` instead of
-`-O2` and run the first check. Run the scale measurements without instrumentation.
+`-O2`. After each rebuild, run `python3 -B "$e/check.py" "$d/probe"` to
+exercise the instrumented C++ probe. Run the scale measurements without
+instrumentation.
 
 ## What the probe decides
 
