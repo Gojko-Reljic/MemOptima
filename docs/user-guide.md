@@ -290,6 +290,32 @@ observation for each local event counter. Both hierarchical event observations a
 available. The per-container `UNAVAILABLE SAMPLES` column checks only current memory and
 the hierarchical high, max, oom and oom_kill counters. Missing local counters do not increase it.
 
+#### Export an inspection as JSON
+
+```bash
+memoptima inspect evidence evidence.jsonl --format json > inspection.json
+```
+
+Omit the suffix for text. On success stdout contains one compact
+[inspection v1 report](schemas/reports/evidence_inspection/v1.schema.json) and a final LF.
+Check the exit status and discard the entire output on failure. Usage errors return 2.
+Detected input or output failures return 1. Diagnostics go to stderr.
+
+The reporting executable and artifact producer have separate version fields.
+The report version is 1 for both artifact schemas. For v1, `schema_v2` is null.
+For v2, each of the 37 signals has three decimal-string counts summing to
+the total observations across all identities. Skipped entries are excluded.
+
+Each row represents one full container ID and exact cgroup path. Treat these
+and the supplied artifact path as sensitive. The latter uses UTF-8 or lowercase hex
+for the entire byte sequence if UTF-8 decoding fails. The cgroup path is JSON text
+and can contain controls. Escape untrusted text before displaying it.
+
+Each event counter includes its own compatible interval count. A null lower bound
+means no interval supported that counter. The string `"0"` means a measured zero.
+A missing terminal record gives `incomplete: true` and a null terminal outcome.
+A valid failed terminal record can still yield a successful inspection.
+
 ### Forecast a retained artifact
 
 ```bash
@@ -313,7 +339,7 @@ reported as not applicable; incomplete or insufficient evidence receives an expl
 #### Export a forecast as JSON
 
 Append the exact suffix `--format json` after the file name. Omitting it retains the text report.
-Only `forecast evidence` supports this option.
+Both `forecast evidence` and `inspect evidence` support this option.
 
 ```bash
 memoptima forecast evidence evidence.jsonl --format json > forecast.json

@@ -78,6 +78,7 @@ add_library(memoptima_cli_support STATIC
     cli/containers_formatter.cpp
     cli/evidence_forecast_json.cpp
     cli/evidence_inspection_formatter.cpp
+    cli/evidence_inspection_json.cpp
     cli/forecast_evaluation_formatter.cpp
     cli/forecast_formatter.cpp
     cli/formatting.cpp

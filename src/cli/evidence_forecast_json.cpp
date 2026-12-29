@@ -1,7 +1,5 @@
 #include "cli/evidence_forecast_json.hpp"
 
-#include <memoptima/application_info.hpp>
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -44,25 +42,6 @@ std::string_view status_token(Status status) noexcept {
         return "unavailable_numeric_result";
     }
     return {};
-}
-
-bool valid_version(std::string_view value) noexcept {
-    if (value.empty() || value.size() > 64) {
-        return false;
-    }
-    int dots = 0;
-    bool digit = false;
-    for (char c : value) {
-        if (c == '.' && digit) {
-            ++dots;
-            digit = false;
-        } else if (c >= '0' && c <= '9') {
-            digit = true;
-        } else {
-            return false;
-        }
-    }
-    return digit && (dots == 2 || dots == 3);
 }
 
 bool valid_row(const forecast::ContainerEvidenceForecast &row, std::uint32_t samples,
@@ -138,9 +117,6 @@ void render(JsonWriter &writer, const forecast::EvidenceForecastSummary &summary
 JsonWriter::Result write_evidence_forecast_json(std::ostream &out,
                                                 const forecast::EvidenceForecastSummary &summary,
                                                 std::uint64_t limit) noexcept {
-    if (!valid_version(version())) {
-        return std::unexpected(JsonError::encoding);
-    }
     return JsonWriter::write(out, ReportKind::evidence_forecast,
                              std::min(limit, kForecastJsonLimit),
                              [&summary](JsonWriter &writer) noexcept { render(writer, summary); });

@@ -32,5 +32,10 @@ assert_usage_error("Error: 'container' requires a full Docker container ID." con
 assert_usage_error("Error: invalid Docker container ID:" container invalid)
 assert_usage_error("Error: 'assess' requires 'containers' or 'container <FULL_ID>'." assess)
 assert_usage_error("Error: invalid Docker container ID:" assess container invalid)
-assert_usage_error("Error: 'inspect' requires 'evidence <FILE>'." inspect)
+assert_usage_error("Error: 'inspect' requires 'evidence <FILE> [--format json]'." inspect)
 assert_usage_error("Error: 'trends' requires 'analyze <MANIFEST> [--signals]'." trends)
+
+foreach(tail IN ITEMS "--format" "--format=text" "--format;text" "--format;JSON" "--format;json;extra" "--format;json;--format;json")
+    assert_usage_error("Error: 'inspect' requires 'evidence <FILE> [--format json]'." inspect evidence missing ${tail})
+endforeach()
+assert_usage_error("Error: 'inspect' requires 'evidence <FILE> [--format json]'." inspect evidence --format json)

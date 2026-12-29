@@ -57,3 +57,32 @@ file(REMOVE "${path}")
 if(NOT status EQUAL 1 OR NOT report STREQUAL "" OR NOT error MATCHES "Supported schema_version values are 1 and 2")
     message(FATAL_ERROR "Unexpected unsupported-version diagnostic: ${error}")
 endif()
+
+# Compare compact reports byte for byte, including the final LF.
+set(directory "${CMAKE_CURRENT_BINARY_DIR}/inspect-json-${suffix}")
+file(MAKE_DIRECTORY "${directory}")
+function(check_json name)
+    file(READ "${CMAKE_CURRENT_LIST_DIR}/fixtures/inspection_json_${name}.json" expected)
+    string(REPLACE "\"application_version\":\"0.13.0\"" "\"application_version\":\"${MEMOPTIMA_VERSION}\"" expected "${expected}")
+    execute_process(COMMAND "${MEMOPTIMA_EXECUTABLE}" inspect evidence f --format json
+        WORKING_DIRECTORY "${directory}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    if(NOT status EQUAL 0 OR NOT error STREQUAL "" OR NOT output STREQUAL expected)
+        message(FATAL_ERROR "Unexpected ${name} JSON inspection: ${status} ${error}\n${output}")
+    endif()
+endfunction()
+foreach(version IN ITEMS 1 2)
+    file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/fixtures/forecast_v${version}.jsonl" start LIMIT_COUNT 1)
+    file(WRITE "${directory}/f" "${start}\n")
+    check_json(start_v${version})
+endforeach()
+configure_file("${CMAKE_CURRENT_LIST_DIR}/fixtures/forecast_v1.jsonl" "${directory}/f" COPYONLY)
+check_json(complete)
+file(APPEND "${directory}/f" "invalid\n")
+execute_process(COMMAND "${MEMOPTIMA_EXECUTABLE}" inspect evidence f --format json
+    WORKING_DIRECTORY "${directory}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
+if(NOT status EQUAL 1 OR NOT output STREQUAL "" OR NOT error MATCHES "unable to inspect evidence artifact")
+    message(FATAL_ERROR "Inspection failed to reject a late invalid record atomically")
+endif()
+file(REMOVE_RECURSE "${directory}")

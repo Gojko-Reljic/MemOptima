@@ -55,11 +55,13 @@ if(NOT EXISTS "${sample_artifact_path}")
     message(FATAL_ERROR "Valgrind sampling check did not create its artifact.")
 endif()
 run_valgrind_command(inspect-evidence 0 inspect evidence "${sample_artifact_path}")
+run_valgrind_command(inspect-json 0 inspect evidence "${sample_artifact_path}" --format json)
 run_valgrind_command(forecast-evidence 0 forecast evidence "${sample_artifact_path}")
 file(REMOVE "${sample_artifact_path}")
 run_valgrind_command(sample-containers-v2 0 sample containers "--count" 1 "--interval" 100ms
     "--output" "${sample_artifact_path}" "--schema-version" 2)
 run_valgrind_command(inspect-evidence-v2 0 inspect evidence "${sample_artifact_path}")
+run_valgrind_command(inspect-json-v2 0 inspect evidence "${sample_artifact_path}" --format json)
 run_valgrind_command(forecast-evidence-v2 0 forecast evidence "${sample_artifact_path}")
 file(REMOVE "${sample_artifact_path}")
 
