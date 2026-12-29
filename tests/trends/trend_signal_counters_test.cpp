@@ -140,6 +140,33 @@ TEST(TrendSignalTest, RestartsCounterBaselinesAtEveryContinuityBoundary) {
     EXPECT_EQ(state.major_faults.finish().delta_count, 1U);
 }
 
+TEST(TrendSignalTest, KeepsLatestDeltaWhenCaptureSpacingChangesTheEstimate) {
+    for (const auto elapsed : {4998ms, 5000ms, 5002ms}) {
+        SCOPED_TRACE(elapsed.count());
+        TrendSignalState state{};
+        observe(state, 1, 0s, totals(0));
+        observe(state, 2, 5s, totals(10));
+        auto input = totals(11);
+        input.psi_some_us = 4999010U;
+        observe(state, 3, 5s + elapsed, input);
+        const auto some = state.psi_some.finish_pressure();
+        EXPECT_EQ(some.window.first_at, TrendTimePoint{} + 5s);
+        EXPECT_EQ(some.window.last_at, TrendTimePoint{} + 5s + elapsed);
+        EXPECT_EQ(some.window.break_reason, Break::none);
+        EXPECT_EQ(some.delta_us, 4999000U);
+        if (elapsed == 4998ms) {
+            EXPECT_EQ(some.status, Status::invalid_interval);
+            EXPECT_FALSE(some.stall_percent);
+        } else {
+            EXPECT_EQ(some.status, Status::available);
+            ASSERT_TRUE(some.stall_percent);
+            EXPECT_DOUBLE_EQ(*some.stall_percent, 499900.0 / static_cast<double>(elapsed.count()));
+        }
+        EXPECT_EQ(state.psi_full.finish_pressure().status, Status::available);
+        EXPECT_EQ(state.refault_file.finish().delta_count, 1U);
+    }
+}
+
 TEST(TrendSignalTest, RejectsExcessStallBeforeRoundingAndChecksDurationOverflow) {
     constexpr auto maximum = std::numeric_limits<std::uint64_t>::max();
     constexpr auto limit = maximum / 1000U;
@@ -150,12 +177,18 @@ TEST(TrendSignalTest, RejectsExcessStallBeforeRoundingAndChecksDurationOverflow)
     input.psi_full_us = limit * 1000U + 1U;
     observe(state, 2, std::chrono::milliseconds{limit}, input);
     EXPECT_EQ(state.psi_some.finish_pressure().stall_percent, 100.0);
-    expect_no_pressure(state.psi_full.finish_pressure(), Status::invalid_interval);
+    const auto excess = state.psi_full.finish_pressure();
+    EXPECT_EQ(excess.status, Status::invalid_interval);
+    EXPECT_EQ(excess.delta_us, limit * 1000U + 1U);
+    EXPECT_FALSE(excess.stall_percent);
     EXPECT_EQ(state.major_faults.finish().delta_count, maximum);
     observe(state, 3, std::chrono::milliseconds{limit + 1U}, input);
     EXPECT_EQ(state.psi_full.finish_pressure().stall_percent, 0.0);
     observe(state, 4, std::chrono::milliseconds{2U * (limit + 1U)}, input);
-    expect_no_pressure(state.psi_some.finish_pressure(), Status::numeric_out_of_range);
+    const auto overflow = state.psi_some.finish_pressure();
+    EXPECT_EQ(overflow.status, Status::numeric_out_of_range);
+    EXPECT_EQ(overflow.delta_us, 0U);
+    EXPECT_FALSE(overflow.stall_percent);
     EXPECT_EQ(state.refault_file.finish().delta_count, 0U);
 }
 

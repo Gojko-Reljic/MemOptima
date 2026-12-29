@@ -163,16 +163,17 @@ TrendPressureResult CounterState::finish_pressure() const {
     if (!counter.delta_count) {
         return {window, counter.status, std::nullopt, std::nullopt};
     }
+    // A valid counter difference survives failure of the capture-based estimate.
+    const auto delta = *counter.delta_count;
     constexpr std::uint64_t kMicrosecondsPerMillisecond = 1000U;
     if (window.elapsed_ms >
         std::numeric_limits<std::uint64_t>::max() / kMicrosecondsPerMillisecond) {
-        return {window, Status::numeric_out_of_range, std::nullopt, std::nullopt};
+        return {window, Status::numeric_out_of_range, delta, std::nullopt};
     }
     const auto elapsed_us = window.elapsed_ms * kMicrosecondsPerMillisecond;
-    const auto delta = *counter.delta_count;
     // Compare exact integers before conversion. A one-microsecond excess can round away.
     if (delta > elapsed_us) {
-        return {window, Status::invalid_interval, std::nullopt, std::nullopt};
+        return {window, Status::invalid_interval, delta, std::nullopt};
     }
     const auto percent =
         100.0L * static_cast<long double>(delta) / static_cast<long double>(elapsed_us);

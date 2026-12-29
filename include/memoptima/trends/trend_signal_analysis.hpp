@@ -62,7 +62,9 @@ struct TrendGaugeResult {
     std::optional<double> current_bytes_per_second;
 };
 
-// Both values describe the same adjacent pair and are present together.
+// status describes the stall estimate over the adjacent UTC sample captures.
+// stall_percent is present exactly for available. Check delta_us independently:
+// an eligible counter difference survives an invalid or overflowing denominator.
 struct TrendPressureResult {
     TrendSignalWindow window;
     TrendSignalStatus status;
