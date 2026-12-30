@@ -142,6 +142,8 @@ errors and only inherited descriptors open at exit.
 
 ## Remaining questions
 
+See [boundary experiments](BOUNDARIES.md) for follow-up measurements and limitations.
+
 Collect kernel memory costs and full scanner timings across more hosts.
 Test mount rebinding, namespace switches, inode reuse under churn, actual
 ENFILE, and the live docker-directory layout. Establish which supported
