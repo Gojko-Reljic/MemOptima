@@ -22,9 +22,11 @@ The following results describe individual observations on that host.
 | Process descriptor pressure | The original scale controls passed at one and zero available slots and recovered from real EMFILE. Descriptor counts went from 6 to 4,102 for 4,096 fixture directories and back to 6 after eviction. |
 
 The hook intercepts the fourth memory.stat open in a fresh process, during
-the second candidate of the second populated scan. Each abort was checked
-for an empty cache and a return to the baseline descriptor count. ENFILE
-was injected only at this call site. Host-wide exhaustion was not attempted.
+the second candidate of the second populated scan. All aborts reported an empty
+cache. The runner verified a return to the baseline descriptor count
+after injected ENFILE and the first abort for each namespace switch.
+It did not count descriptors after the namespace retries or the bind
+mount abort. Only the hook injected ENFILE. Host-wide exhaustion was not attempted.
 Both GCC and Clang ASan/UBSan builds passed the instrumented controls.
 
 ## Interpretation for ADR-100
@@ -50,7 +52,8 @@ results cannot set production descriptor budgets or repair prior artifacts.
 ## Reproduction
 
 Run from the repository root as an unprivileged user. The boundary runner
-requires user, mount and cgroup namespaces, procfs, mount and umount.
+requires user, mount and cgroup namespaces, procfs, and the
+`unshare`, `mount` and `umount` commands.
 It creates a private mount namespace before binding a temporary directory.
 Churn requires a user systemd manager with DelegateSubgroup and delegated
 memory control. Live tests require Docker access and an existing local
@@ -63,11 +66,13 @@ b=build/verify-136
 mkdir -p "$b"
 g++ -std=c++23 -O2 -Wall -Wextra -Wpedantic -Werror "$d/probe.cpp" -o "$b/probe"
 g++ -std=c++23 -O2 -Wall -Wextra -Wpedantic -Werror "$d/probe.cpp" "$d/boundary_hooks.cpp" -Wl,--wrap=openat -o "$b/instrumented"
+g++ -std=c++23 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all "$d/probe.cpp" "$d/boundary_hooks.cpp" -Wl,--wrap=openat -o "$b/gcc-san"
 clang++ -std=c++23 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all "$d/probe.cpp" "$d/boundary_hooks.cpp" -Wl,--wrap=openat -o "$b/san"
 python3 -B "$d/check_test.py"
 python3 -B "$d/check.py" "$b/probe"
 python3 -B "$d/check.py" "$b/probe" --scale
 python3 -B "$d/boundary_checks.py" "$b/instrumented"
+python3 -B "$d/boundary_checks.py" "$b/gcc-san"
 python3 -B "$d/boundary_checks.py" "$b/san"
 python3 -B "$d/churn.py"
 python3 -B "$d/check.py" "$b/probe" --local-image alpine:3.24.4
