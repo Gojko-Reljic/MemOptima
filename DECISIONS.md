@@ -5594,6 +5594,128 @@ legacy replay, A-gap-A, replacement during capture, valid pairs before
 a boundary and post-boundary recovery. This decision alone cannot correct
 historical forecasts or identify a restart hidden in existing artifacts.
 
+## ADR-100: Defer production use of session-local cgroup identity evidence
+
+- **Status:** Approved
+- **Baseline:** `main` at `6bb05c7971aeabf163bb0f9b493bae98554f32e4` after PR #136.
+- **Scope:** Assess ADR-099 readiness under ADR-098. This decision authorizes
+  no implementation, interface, artifact, analysis, CLI or version change.
+
+### Decision
+
+Keep the retained-directory approach experimental. Preserve the ADR-099
+decision table. No live configuration in the evidence below qualifies for
+`Matched`. Defer production integration, including a change-only mode.
+A change-only mode could identify some boundaries, but leaves every equal
+pair unverified. Applying it to existing trends would either lose usable
+pairs or silently treat uncertainty as continuity. A separate proposal
+would need to explain that trade-off and define the consumer contract.
+
+### What the experiments establish
+
+| Evidence | Supported conclusion | Limit |
+|---|---|---|
+| [PR #133 controls](docs/cgroup-instance-experiment.md) | Keys differed across ten restarts and ten stop/start cycles. All twenty controls retained equal keys, including ten worker replacements. | A directory comparison cannot identify a worker or attribute a change to Docker. Cached keys also distinguished the tested restarts. |
+| [PR #135 C++23 probe](experiments/cgroup-identity/README.md) | Five between-scan Docker restarts yielded Changed. Replacement before final resolution invalidated the candidate. A detached descriptor could not replace a fresh lookup. | Live coverage used systemd scopes. Controlled fixtures supplied the positive identity oracle. |
+| [PR #136 boundaries](experiments/cgroup-identity/BOUNDARIES.md) | Four series of 256 replacements showed no repeated key within a series. In 512 retained cases the old key stayed stable while relative opens failed. | Empty delegated leaves used two synthetic layouts. Repetition on one host cannot prove uniqueness across supported kernels. |
+| PR #136 scope and recovery | Self-bind and separate namespace switches aborted the batch. Real EMFILE and injected ENFILE exercised recovery. | The namespace changes were real but the tree was a fixture. System-wide exhaustion was not induced. |
+
+These observations are consistent with an endpoint comparison. They do
+not establish continuous binding. In the controlled A-B-A case, the same
+A was restored before revalidation. Matching A at both endpoints is
+consistent with ADR-099 even though the path temporarily named B. This
+differs from reuse of A's numeric key by a distinct object, which could
+produce a false endpoint match. More churn can expose a counterexample
+but cannot by itself justify a positive guarantee.
+
+### How to interpret a comparison
+
+Apply the following checks in order. The labels remain internal to the
+experiment. The unit of comparison is one canonical ID and exact path in
+one session and validated root, mount and namespace scope.
+
+1. Loss of common scope invalidates all links in that scope. A new
+   namespace with unchanged numeric keys cannot inherit the old history.
+2. Reject a duplicate, absent candidate or failed final revalidation as a
+   baseline. A mismatch during collection yields `Unknown`, never
+   `Changed`. Earlier valid pairs remain valid. Independent metric
+   availability still governs whether a value may be used.
+3. Without an adjacent committed predecessor, return `Unknown`. An
+   independently validated and retained current endpoint may seed a new
+   window. A gap cannot be bridged by looking up an older key.
+4. Distinct stable keys on comparable live anchors support `Changed`.
+   The current endpoint may start a new window. Equal keys remain
+   `Unknown` without positive evidence for the live-key guarantee.
+   Reserve `Matched` for proven endpoint identity. Even a match cannot
+   override existing epoch breaks or establish atomic metric reads.
+
+For example, if B changes during collection, discard B. C starts fresh.
+Only C-D could then form a verified pair, and only if a match can be
+established. If B instead identifies a clean between-sample change, B-C
+could qualify. Neither sequence proves a restart.
+
+### Why the prototype cannot be promoted directly
+
+In `experiments/cgroup-identity/probe.cpp`, `Session::scan` advances the
+sequence before output is written. In `src/sampling/session_runner.cpp`,
+collection precedes serialization completion, terminal record reservation
+and `write_record`. A successful scan can still yield no accepted sample.
+In particular, writing a failure terminal after a size-limit rejection
+does not commit the rejected sample.
+
+A future design must keep anchors pending until the session acknowledges
+the corresponding sample. Count pending handles against the same budget.
+Discard pending links on abandonment and prevent reuse across sessions.
+The current completed-sample increment after a successful record write
+is a candidate logical boundary. It makes no claim about crash durability.
+Define ownership, cancellation and writer failure behavior in a separate
+interface decision before changing the scanner or session runner.
+
+Keep the ADR-099 admission ceiling and fail closed on an unknown budget.
+The 4,096-directory fixture returned from 4,102 descriptors to six after
+eviction. This measures descriptor release, not kernel memory cost.
+Four transient slots and eight spare slots are probe assumptions. Do not
+derive production defaults from them. A retention failure alone removes
+the next predecessor. A failed current observation cannot support a
+positive comparison. The probe's whole-batch abort on resource failure
+does not authorize changing existing sampling error behavior.
+
+### Evidence needed to reconsider
+
+1. **Identity and scope.** Document a kernel-backed argument for stable
+   keys on simultaneously held, possibly deleted and recreated cgroups,
+   including the filesystem and identifier widths in scope. Test final
+   revalidation as well as inter-sample comparison. Repeat on additional
+   kernels and real Docker hosts covering both layouts. Include scope
+   changes, permission changes and replacement during source reads.
+   Record unsupported configurations explicitly. Any false match rules
+   out that configuration until explained and corrected.
+2. **Session integrity.** In an isolated harness exercise serialization
+   failure, output rejection, interrupted writes, cancellation, successful
+   commit, gap recovery and repeated sessions. Assert no stale predecessor
+   and descriptor return to baseline after every abort and retry, including
+   mount rebinding. Keep ENFILE injection isolated. A simulated failure
+   does not establish host-wide behavior.
+3. **Resource envelope.** Measure full scanner and writer peaks with
+   representative distinct live cgroups, concurrent opens, reduced limits,
+   zero retention and eviction. Include kernel memory and latency against
+   a no-retention control. Justify configured capacity, transient demand
+   and reserve separately before proposing any default.
+4. **Consumer compatibility.** Require separate owner decisions for module
+   contracts and portable evidence before integration. Preserve schema 1
+   and 2 replay, mixed catalogs, ADR-072 grouping and existing text and
+   JSON output. Require golden replay and boundary cases for trends,
+   forecasts and evaluation, including pending holdouts. Never reconstruct
+   missing relations from the replay host or infer them from memory drops.
+
+### Consequences
+
+The existing observation-based results can still span an unobserved
+restart. This decision cannot repair historical artifacts. The next
+useful investigation is the live-key guarantee and its support matrix.
+If no defensible guarantee is available, retain `Unknown` and reassess
+the value of change-only evidence before investing in integration.
+
 ## Pending decisions
 
 No decisions are pending.

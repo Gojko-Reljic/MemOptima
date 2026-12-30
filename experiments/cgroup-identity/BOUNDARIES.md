@@ -1,6 +1,7 @@
 # Cgroup identity boundary experiments
 
-These results inform a possible ADR-100 under ADR-099. The probe from
+These results informed [ADR-100](../../DECISIONS.md#adr-100-defer-production-use-of-session-local-cgroup-identity-evidence)
+under ADR-099. The probe from
 aca521a remains unchanged. The linker hook belongs only in the fixture
 binary. No experiment changes the build, public interfaces or evidence.
 
