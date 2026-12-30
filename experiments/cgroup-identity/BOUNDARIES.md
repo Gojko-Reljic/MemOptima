@@ -56,9 +56,14 @@ requires user, mount and cgroup namespaces, procfs, and the
 `unshare`, `mount` and `umount` commands.
 It creates a private mount namespace before binding a temporary directory.
 Churn requires a user systemd manager with DelegateSubgroup and delegated
-memory control. Live tests require Docker access and an existing local
-Alpine image. They create and remove four temporary containers. The scale
-test needs space for 4,096 fixtures and sufficient descriptor limits.
+memory control. The scale test needs space for 4,096 fixtures and
+sufficient descriptor limits.
+
+Run the live test on the host with access to a local rootful Docker daemon
+through `/var/run/docker.sock`. It requires unified cgroup v2 with the
+`systemd` cgroup driver and container scopes under `/system.slice`.
+The test creates and removes four temporary containers using an existing
+local Alpine image.
 
 ```sh
 d=experiments/cgroup-identity
