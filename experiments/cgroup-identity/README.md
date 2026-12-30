@@ -4,6 +4,9 @@ Manual Linux C++23 experiment for [ADR-099](../../DECISIONS.md#adr-099-define-se
 on baseline `8fa2cb4`. This directory is outside the product build, installation
 and default tests. The probe neither parses nor emits MemOptima artifacts.
 
+See the [kernel identity analysis](KERNEL_IDENTITY.md) for the lifetime
+argument, configuration limits and outstanding checks under ADR-100.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
