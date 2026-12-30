@@ -149,5 +149,6 @@ worker continuity or the absence of a Docker restart.
 4. Review the resulting evidence per configuration under
    [ADR-100](../../DECISIONS.md#adr-100-defer-production-use-of-session-local-cgroup-identity-evidence).
    Session commit, resource limits and consumer compatibility remain
-   separate gates even if the kernel argument holds. No production
-   allowlist or new ADR is proposed by this note.
+   separate gates even if the kernel argument holds. The subsequent
+   [ADR-101](../../DECISIONS.md#adr-101-require-configuration-evidence-before-accepting-cgroup-endpoint-matches)
+   defines qualification criteria. No live configuration is qualified.
