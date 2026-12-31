@@ -87,7 +87,7 @@ and final release, inode acquisition and eviction, and number projection.
 | Wide kernel inode, direct cgroup2 mount | Full ID projection in the reviewed paths. Audit the deployed build and verify scope. | Unknown |
 | 32-bit kernel inode | The low slot suffices during overlap. Generation information can be lost. No native 32-bit run was performed. | Unknown |
 | 32-bit process on a wide kernel | Process width alone does not select the kernel branch. Verify the statx ABI and end-to-end storage independently. | Unknown |
-| Fedora 7.3.11-200.fc44.x86_64 | [Host experiments](BOUNDARIES.md) and local kernel headers agree with the hypothesis. The installed headers expose the projection but lack the allocator and eviction source. | Unknown |
+| Fedora 7.3.11-200.fc44.x86_64 | [Host experiments](BOUNDARIES.md) and local kernel headers agree with the hypothesis. The [Fedora source audit](FEDORA_KERNEL_AUDIT.md) now covers the allocator and eviction path. Runtime qualification remains open. | Unknown |
 | Unreviewed vendor tree, remapped filesystem or missing required metadata | No basis for transferring the argument. Reject unverifiable scope. | No positive comparison |
 
 A 64-bit statx field cannot recover information omitted by the filesystem.
