@@ -7,6 +7,9 @@ and default tests. The probe neither parses nor emits MemOptima artifacts.
 See the [kernel identity analysis](KERNEL_IDENTITY.md) for the lifetime
 argument, configuration limits and outstanding checks under ADR-100.
 
+See the [Fedora live controls](FEDORA_CONTROLS.md) for the build-verified
+Docker experiment and its separate reproduction commands.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
