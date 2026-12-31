@@ -10,6 +10,9 @@ argument, configuration limits and outstanding checks under ADR-100.
 See the [Fedora live controls](FEDORA_CONTROLS.md) for the build-verified
 Docker experiment and its separate reproduction commands.
 
+The [qualification review](QUALIFICATION_REVIEW.md) maps the evidence to
+ADR-101 and separates local failure checks from independent host validation.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
