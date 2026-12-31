@@ -13,8 +13,9 @@ Docker experiment and its separate reproduction commands.
 The [qualification review](QUALIFICATION_REVIEW.md) maps the evidence to
 ADR-101 and separates local failure checks from independent host validation.
 
-The [two-candidate scope experiment](SCOPE_FAULTS.md) reproduces the
-shared-scope invalidation gap in the unchanged fixture probe.
+The [two-candidate scope experiment](SCOPE_FAULTS.md) checks that a
+shared failure discards all history while a local permission failure
+preserves the other candidate.
 
 ## Run
 
@@ -79,7 +80,7 @@ invalidates the observation. It cannot seed a comparison.
 | Same key in controlled fixtures with known stable identity | Matched |
 | Different keys between valid adjacent observations in the same scope | Changed |
 | Rebound during collection, duplicate or unreadable candidate | Unknown, no baseline |
-| Scope mismatch or descriptor exhaustion during collection | Abort batch and clear history |
+| Scope mismatch, unverifiable shared root or namespace, or descriptor exhaustion during collection | Abort batch and clear history |
 
 A live Changed result describes a directory change. Docker execution and
 worker identity come independently from the controller. An equal key never

@@ -65,6 +65,10 @@ struct Anchor {
     explicit Anchor(int raw) : fd(raw), identity(key(fd.value)) {}
 };
 
+struct ScopeError : std::system_error {
+    explicit ScopeError(const std::system_error &cause) : std::system_error(cause) {}
+};
+
 struct Scope {
     bool fixture;
     Anchor root;
@@ -87,11 +91,22 @@ struct Scope {
 
     int open_root() const { return ::open(fixture ? "fixture" : "/sys/fs/cgroup", directory); }
 
+    Anchor validated_root() const {
+        // Failure to establish shared scope invalidates every candidate.
+        // The same errno on a leaf can instead be local to that candidate.
+        try {
+            check_scope();
+            Anchor fresh(open_root());
+            if (fresh.identity != root.identity)
+                fail("root", EXDEV);
+            return fresh;
+        } catch (const std::system_error &error) {
+            throw ScopeError(error);
+        }
+    }
+
     Anchor resolve(const std::string &name) const {
-        check_scope();
-        Anchor fresh(open_root());
-        if (fresh.identity != root.identity)
-            fail("root", EXDEV);
+        auto fresh = validated_root();
         const bool systemd = name.starts_with("s:");
         Anchor parent(::openat(fresh.fd.value, systemd ? "system.slice" : "docker", directory));
         if (parent.identity.mount != root.identity.mount)
@@ -172,6 +187,11 @@ class Session {
     // entry twice: the candidate map contains each key exactly once.
     unsigned previous{};
 
+    std::string abort_batch(int code) {
+        cache.clear();
+        return "aborted" + std::to_string(code) + " held=0";
+    }
+
   public:
     explicit Session(bool fixture) : scope(fixture) {}
     std::string scan(unsigned sequence, const Candidates &names, unsigned cap,
@@ -218,14 +238,14 @@ class Session {
                 report += result;
                 if (cache.size() < capacity)
                     cache.emplace(name, std::move(current));
+            } catch (const ScopeError &error) {
+                return abort_batch(error.code().value());
             } catch (const std::system_error &error) {
-                cache.erase(name);
                 const int code = error.code().value();
+                if (code == EXDEV || code == EMFILE || code == ENFILE)
+                    return abort_batch(code);
+                cache.erase(name);
                 report += " Unknown:errno-" + std::to_string(code);
-                if (code == EXDEV || code == EMFILE || code == ENFILE) {
-                    cache.clear();
-                    return "aborted" + std::to_string(code) + " held=0";
-                }
             }
         }
         if (mode == "abort") {
