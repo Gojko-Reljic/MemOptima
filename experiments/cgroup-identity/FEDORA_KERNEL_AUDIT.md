@@ -112,11 +112,11 @@ hide an intermediate substitution.
 ## Reproduction
 
 Use an unprivileged account, Fedora RPM tools, the matching kernel-devel,
-binutils, cpio, xz and a fresh scratch directory in Bash. The following commands
-target the audited release. Stop on a different build or failed signature
+binutils, Python 3, cpio, xz and curl. Run the entire block as a Bash script
+so a failed check stops execution. Stop on a different build or failed signature
 check. Do not install the source package or execute its build scripts.
 
-```sh
+```bash
 set -euo pipefail
 k=$(uname -r)
 test "$k" = 7.3.11-200.fc44.x86_64
@@ -126,9 +126,35 @@ rpm -q --dump "kernel-core-$k" | grep -E '/(config|vmlinuz) '
 sha256sum "/boot/config-$k" "/boot/vmlinuz-$k"
 cmp "/boot/config-$k" "/usr/src/kernels/$k/.config"
 findmnt -no FSTYPE,TARGET,FSROOT /sys/fs/cgroup
-cd "$(mktemp -d)"
+scratch=$(mktemp -d)
+cd "$scratch"
 bash "/usr/src/kernels/$k/scripts/extract-vmlinux" "/boot/vmlinuz-$k" > vmlinux
-readelf -n vmlinux | grep 'Build ID'
+expected=75be87450e5360c6bd872c6ce335b466ca83f591
+image=$(LC_ALL=C readelf -n vmlinux | awk '/Build ID:/ {print $NF}')
+python3 - "$expected" "$image" <<'PY'
+import struct
+import sys
+from pathlib import Path
+
+expected, image = sys.argv[1:]
+notes = Path("/sys/kernel/notes").read_bytes()
+offset = 0
+running = []
+while offset < len(notes):
+    namesz, descsz, kind = struct.unpack_from("=III", notes, offset)
+    offset += 12
+    desc = offset + ((namesz + 3) & ~3)
+    end = desc + ((descsz + 3) & ~3)
+    if end > len(notes):
+        raise SystemExit("Truncated kernel note")
+    if kind == 3 and notes[offset:offset + namesz] == b"GNU\0":
+        running.append(notes[desc:desc + descsz].hex())
+    offset = end
+
+if image != expected or running != [expected]:
+    raise SystemExit(f"Build ID mismatch: expected {expected}, image {image!r}, running {running}")
+print(f"Verified GNU build ID {expected}")
+PY
 base=https://kojipkgs.fedoraproject.org/packages/kernel/7.3.11/200.fc44
 curl -fsSL "$base/data/signed/6d9f90a6/src/kernel-7.3.11-200.fc44.src.rpm" -o signed.rpm
 rpmkeys -Kv signed.rpm
@@ -139,9 +165,8 @@ tar -xJf linux-7.3.11.tar.xz --no-same-owner
 cmp linux-7.3.11/include/linux/kernfs.h "/usr/src/kernels/$k/include/linux/kernfs.h"
 ```
 
-For the independent runtime checks, parse the GNU build ID note (type 3)
-in `/sys/kernel/notes` using native-endian note headers and four-byte
-alignment. Compare its descriptor with the extracted ELF ID. In
+The script requires exactly one matching GNU build ID from each source
+before downloading the RPM. For the independent runtime width check in
 `/sys/kernel/btf/vmlinux`, resolve each named member's type through
 typedefs and qualifiers to the integer type and inspect its byte size.
 These checks describe this boot. A matching release string alone cannot
