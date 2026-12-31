@@ -94,7 +94,8 @@ match. Continuous ownership must be established separately.
 
 Run in Bash from the repository root as an unprivileged user without
 permission bypass capabilities. Use Linux with procfs, statx mount IDs,
-Python 3.10+, GCC or Clang with C++23, and a linker supporting --wrap.
+Python 3.10+, and a linker supporting `--wrap`. The comparison requires
+both GCC (`g++`) and Clang (`clang++`) with C++23, ASan and UBSan support.
 Use a temporary filesystem that enforces directory permissions. Keep
 the instrumented executable restricted to these fixtures.
 
