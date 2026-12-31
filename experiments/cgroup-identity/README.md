@@ -13,6 +13,9 @@ Docker experiment and its separate reproduction commands.
 The [qualification review](QUALIFICATION_REVIEW.md) maps the evidence to
 ADR-101 and separates local failure checks from independent host validation.
 
+The [two-candidate scope experiment](SCOPE_FAULTS.md) reproduces the
+shared-scope invalidation gap in the unchanged fixture probe.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
