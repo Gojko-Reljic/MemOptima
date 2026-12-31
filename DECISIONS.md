@@ -5716,6 +5716,138 @@ useful investigation is the live-key guarantee and its support matrix.
 If no defensible guarantee is available, retain `Unknown` and reassess
 the value of change-only evidence before investing in integration.
 
+## ADR-101: Require configuration evidence before accepting cgroup endpoint matches
+
+- **Status:** Approved
+- **Baseline:** `main` at `8af865ba35bbc848e70972ca840f8d703df0f3b1` after PR #138.
+- **Scope:** Interpret the live-key requirement in ADR-099 and ADR-100.
+  No live configuration, implementation, interface, artifact, CLI,
+  analysis behavior or release change is approved by this decision.
+
+### Decision
+
+Accept overlapping directory references as a conditional argument for
+endpoint identity. Require both a reviewed configuration and evidence
+from the actual pair before permitting a future live `Matched` result.
+Keep the set of qualified configurations empty today. The probe remains
+unchanged and ADR-100's deferral remains in effect.
+
+A match would mean that two adjacent accepted observations of the same
+canonical ID and exact path in one session refer to the same cgroup
+directory at their checked endpoints. It would say nothing about continuous
+path binding, Docker execution, worker lifetime or atomic metric collection.
+
+### What PR #138 establishes
+
+The [kernel identity analysis](https://github.com/Gojko-Reljic/MemOptima/blob/8af865ba35bbc848e70972ca840f8d703df0f3b1/experiments/cgroup-identity/KERNEL_IDENTITY.md)
+compares kernfs in upstream v5.10, v6.1, v6.12 and v6.18. Only v6.12
+received the full VFS trace. The argument has three premises.
+
+1. Within one kernfs root, distinct published nodes cannot occupy the
+   same allocator slot at the same time.
+2. An open directory retains its inode and the inode retains its node.
+   Removal from lookup does not release the slot while that reference
+   survives. Being unable to open a metric relative to a detached
+   directory is compatible with this lifetime.
+3. The inode number returned to the collector preserves the slot bits.
+   Equal numbers therefore imply equal slots under the reviewed mapping.
+
+With all three premises, a distinct replacement with the same number
+would have to occupy a slot still held by the previous node. Closing
+the old handle before the new open removes that contradiction. The
+argument needs no assumption that a generation counter never wraps.
+It cannot distinguish a temporary A-B-A substitution that restores the
+original A. That case has equal endpoints even with perfect identity.
+
+### Configuration evidence
+
+For each candidate, record the exact kernel build and corresponding
+source revision, downstream patches, relevant build options, kernel and
+process ABI, filesystem and mount topology, namespace access, Docker
+layout, and the collector's open flags and metadata conversion. Keep
+this evidence in the technical review, outside portable sample records.
+
+| Candidate | Evidence missing before qualification |
+|---|---|
+| Reviewed upstream tags | Tie the running build to reviewed sources and verify the full reference and number path on that build. |
+| Fedora 7.3.11-200.fc44.x86_64 | Obtain matching distribution sources and patches. Header projection and one host's churn results cannot establish release behavior. |
+| Native narrow kernel | Verify preservation of all slot bits through the kernel and collector and run native controls. |
+| Compat process on a wide kernel | Check the actual statx ABI and storage separately from kernel inode width. |
+| Other builds, layouts or remapped views | Establish the same premises and scope checks independently before claiming coverage. |
+
+Require an explicit review of how a future collector recognizes a
+qualified configuration at runtime. Reject a release string, architecture,
+successful syscall or collision-free run as sole evidence. A changed
+build or deployment outside reviewed coverage returns to unqualified
+status until reviewed. A confirmed collision between distinct nodes
+under valid overlap disqualifies the affected configuration immediately.
+Do not infer eligibility for neighboring versions.
+
+### Evidence for one pair
+
+Apply ADR-099's ordering and resource bounds. Distinguish the following
+two comparisons even when both use the same device and inode fields.
+
+1. **Validate each observation.** Resolve from the pinned cgroup2 root,
+   collect relative to the fresh read anchor and resolve again with that
+   anchor still open. Check the same mount ID domain and the lookup
+   thread's mount and cgroup namespaces. Validate returned statx masks,
+   stable metadata and scope at both resolutions. A failed or conflicting
+   final resolution invalidates this candidate for verified history.
+2. **Compare adjacent observations.** Keep the previous committed read
+   anchor continuously open through validation and comparison with the
+   current read anchor. Verify ownership and recheck the prior key.
+   A reopened pathname, a cached number or a recycled descriptor cannot
+   supply overlap. Require unambiguous consecutive sample sequences,
+   identical canonical ID and path, and the same validated scope.
+
+The following outcomes describe internal reasoning only. Apply the first
+applicable row. A baseline always requires independent endpoint validity,
+retention within budget and successful sample commit.
+
+| Condition | Relation | Effect on history |
+|---|---|---|
+| Scope lost or unverifiable | Unknown | Invalidate all affected links. Reestablish scope before starting fresh. |
+| Missing, duplicate or invalid current candidate | Unknown | Drop this key's predecessor. Do not retain this candidate. |
+| Gap, eviction, lost prior handle or inconsistent prior metadata | Unknown | A valid current endpoint may start fresh. |
+| Comparable stable keys differ | Changed | Start a new window if the current endpoint qualifies. |
+| Equal keys without configuration evidence or overlap proof | Unknown | Never extend a verified window. |
+| Equal keys with every premise and pair check satisfied | Matched | May link this pair subject to independent metric and epoch rules. |
+
+A failed sample commit discards pending comparisons and invalidates
+affected links. If only retention for the next scan fails, preserve an
+otherwise valid committed comparison and leave no successor baseline.
+A match cannot bridge a missing sample or override a counter reset.
+The experimental probe's equal live keys remain `Unknown`. Fixture
+matches provide controls only. This decision does not introduce a
+change-only production mode.
+
+### Order of further work
+
+1. Audit the exact reference host build first. Document the source of
+   each premise and how to identify that build. Stop qualification if
+   the source or runtime mapping cannot be established.
+2. For configurations that pass review, repeat independent live controls
+   across hosts and both Docker layouts. Keep A open across verified
+   deletion and recreation, confirm distinct objects independently of
+   the key under test, and compare before closing A. Include stable A,
+   worker replacement, post-close reuse controls and restored paths.
+   Exercise rebinds, namespace changes, missing metadata and permission
+   loss at both comparison points. Record failures as well as successes.
+3. Submit the evidence for a separate owner decision on the exact
+   configurations, exclusions and recognition mechanism. An unresolved
+   premise leaves equality unknown. Additional repetitions alone cannot
+   close a source-level gap.
+4. Before production integration, independently satisfy ADR-100's session
+   commit, failure recovery, resource and consumer requirements. Obtain
+   owner approval for module boundaries before implementation and for
+   portable encoding and analysis contracts before exposing results.
+   Preserve schema 1 and 2 replay and all existing reports.
+
+If no configuration qualifies, retain existing observation-based behavior.
+Historical sessions still cannot identify an unobserved restart. No
+host-dependent conclusion may be reconstructed during replay.
+
 ## Pending decisions
 
 No decisions are pending.
