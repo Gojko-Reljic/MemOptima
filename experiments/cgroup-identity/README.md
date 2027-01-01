@@ -23,6 +23,9 @@ lifetimes and proposes tests for slot replacement and reuse.
 The [early replacement experiment](EARLY_REPLACEMENT.md) checks retained
 leaf substitution before either current leaf opens.
 
+The [last-reference experiment](LAST_REFERENCE.md) compares removal and
+recreation with and without a retained leaf descriptor.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
