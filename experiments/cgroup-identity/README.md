@@ -20,6 +20,9 @@ preserves the other candidate.
 The [descriptor ownership review](DESCRIPTOR_OWNERSHIP.md) traces anchor
 lifetimes and proposes tests for slot replacement and reuse.
 
+The [early replacement experiment](EARLY_REPLACEMENT.md) checks retained
+leaf substitution before either current leaf opens.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
