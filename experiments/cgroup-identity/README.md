@@ -29,6 +29,9 @@ recreation with and without a retained leaf descriptor.
 The [active descriptor experiment](CURRENT_SUBSTITUTION.md) checks which
 metric bytes the probe reads when the current directory slot changes.
 
+The [shared descriptor experiment](SHARED_OWNERSHIP.md) checks both
+candidates after session anchor replacement and explicit session renewal.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
