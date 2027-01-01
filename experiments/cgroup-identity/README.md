@@ -17,6 +17,9 @@ The [two-candidate scope experiment](SCOPE_FAULTS.md) checks that a
 shared failure discards all history while a local permission failure
 preserves the other candidate.
 
+The [descriptor ownership review](DESCRIPTOR_OWNERSHIP.md) traces anchor
+lifetimes and proposes tests for slot replacement and reuse.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
