@@ -43,9 +43,12 @@ root or namespace can affect every comparison in the batch. A failure
 limited to one leaf need not invalidate an unrelated leaf. Distinguish
 these by the operation that failed as well as the error number.
 
-### A gap visible in the prototype
+### Historical finding before the shared-scope fix
 
-In [probe.cpp](probe.cpp), `key` raises ENOTSUP for missing STATX_INO
+The [scope regression report](SCOPE_FAULTS.md) records the subsequent
+reproduction and correction. The analysis below describes the earlier probe.
+
+In [probe.cpp](https://github.com/Gojko-Reljic/MemOptima/blob/70a2ca557eb649b1e77c5a914bdc27d1ff043421/experiments/cgroup-identity/probe.cpp), `key` raises ENOTSUP for missing STATX_INO
 or STATX_MNT_ID. `Scope::check_scope` reports EXDEV when successfully
 read namespace identities differ. An open denied before that comparison
 can raise EACCES instead. In the per-candidate catch, `Session::scan`

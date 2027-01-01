@@ -1,17 +1,17 @@
 # Two-candidate scope failure experiment
 
-[Qualification review](QUALIFICATION_REVIEW.md) follow-up at MemOptima
-`98aa3e7`. This experiment characterizes the unchanged [probe](probe.cpp)
-in fixture mode. It uses no Docker daemon or live cgroup. The results
-do not qualify a live configuration or change production behavior.
+The [qualification review](QUALIFICATION_REVIEW.md) identified a risk
+when shared metadata becomes unavailable. PR #143 reproduced it with
+the probe from `98aa3e7`. The current [probe](probe.cpp) aborts all 48
+shared-scope cases. These fixture tests use no Docker daemon or live
+cgroup and do not qualify a live configuration.
 
-**Finding.** In all 48 shared-scope cases the probe kept one anchor and
+**Original finding.** In all 48 shared-scope cases the probe kept one anchor and
 reported a fixture match for the other candidate despite losing the
 ability to verify the shared root or namespace for one lookup. That
 candidate matched again on the next scan. Under
 [ADR-101](../../DECISIONS.md#adr-101-require-configuration-evidence-before-accepting-cgroup-endpoint-matches)
-loss of common scope must invalidate all affected links. This is a
-reproduced discrepancy in the prototype. The fixture tree stayed stable,
+loss of common scope must invalidate all affected links. The fixture tree stayed stable,
 so the experiment demonstrates an unsupported link, not an observed
 collision or an incorrect production forecast.
 
@@ -38,10 +38,11 @@ The shared targets are the fresh root and the mount and cgroup namespace
 handles read during resolution. These injections affect statx on an
 already open descriptor. They do not deny the preceding namespace open
 or actually switch namespaces. Separate [namespace controls](BOUNDARIES.md)
-exercise real switches. Two additional trials use chmod on one temporary
-leaf with the unmodified binary. No host cgroup permissions change.
+exercise real switches. The plain binary also exercises real permission
+loss using chmod on A, B and, since the fix, the shared fixture root
+in separate trials. No host cgroup permissions change.
 
-## Recorded outcomes
+## Before the fix (PR #143)
 
 | Target | Cases per build | Result on scan 3 | Recovery |
 |---|---:|---|---|
@@ -77,6 +78,26 @@ reported retention after each response. It found no excess descriptors.
 A retained link can still be semantically invalid even when its
 descriptor is correctly accounted for.
 
+## Regression results after the fix
+
+At initial and final resolution, `Scope::validated_root` distinguishes
+errors verifying either namespace or reopening and validating the root
+from errors accessing a candidate. `Session::scan` discards the entire
+pending report and clears all anchors on shared failure, preserving the
+original errno. Descriptor exhaustion and detected scope changes still
+abort the batch.
+
+All 48 shared injections returned only `aborted95 held=0` (ENOTSUP)
+or `aborted13 held=0` (EACCES). Denying access to the shared root also
+returned `aborted13 held=0`. Even when B failed after A had been
+processed, scan 3 returned to six descriptors. Scan 4 reported two
+`Unknown:first` results and scan 5 reported two fixture matches.
+The six counts were 6, 8, 6, 8, 8 and 6 on this host.
+
+The 30 remaining injection results and both leaf permission results
+were byte-identical to the baseline. In particular, denying access to
+one leaf preserved the other candidate's match and anchor.
+
 ## Descriptor ownership
 
 The wrapper simulates EBADF to avoid an outstanding owner closing a
@@ -102,7 +123,7 @@ the instrumented executable restricted to these fixtures.
 ```bash
 set -euo pipefail
 d=experiments/cgroup-identity
-b=build/verify-143
+b=build/verify-144
 mkdir -p "$b"
 for compiler in g++ clang++; do
     flags=(-std=c++23 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all)
@@ -114,20 +135,10 @@ done
 cmp "$b/g++.log" "$b/clang++.log"
 ```
 
-GCC at -O2 and both sanitizer builds produced byte-identical result
-logs on this host. Call numbers and baseline counts can vary between
-environments. A successful run confirms reproduction of the recorded
-behavior, including the gap. These expectations are specific to the
-baseline and must be revisited for a corrected prototype.
-
-## Proposed follow-up
-
-In a separately approved prototype change, distinguish failures of
-shared scope from candidate-local errors by operation. Clearing history
-for every EACCES or ENOTSUP would unnecessarily discard unrelated valid
-leaves. On shared uncertainty, discard pending results and anchors for
-the affected scope and prevent links across that scan. Verify a return
-to the empty baseline and two fresh starts on recovery. Preserve the
-local permission control. Keep descriptor ownership checks separate
-from key comparisons. The independent host and production integration
-requirements in ADR-100 and ADR-101 remain open.
+GCC and Clang produced byte-identical logs across optimized (`-O2`)
+and ASan/UBSan builds on this host. To repeat the optimized runs,
+use `flags=(-std=c++23 -O2)` and a separate output directory.
+Call numbers and baseline counts can vary between environments.
+The runner now rejects the original shared-scope behavior. Independent
+host qualification and production integration remain open under
+ADR-100 and ADR-101.

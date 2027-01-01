@@ -1,4 +1,4 @@
-"""Characterize the unchanged fixture probe. A passing run can reproduce a gap."""
+"""Check shared-scope invalidation and candidate-local recovery in the fixture probe."""
 
 import argparse
 import errno
@@ -60,7 +60,7 @@ def targets(root, records, cuts):
         require(len(calls) == 3 and len(prior) == 2, "unexpected leaf trace")
         require(calls[2][1] == prior[0][1] != calls[0][1], "wrong retained descriptor")
         for stage, record in zip(("read", "final", "prior"), calls):
-            yield index, stage, record
+            yield index, stage, record, False
         for label, path in (("root", str(root / "fixture")), ("mnt", "mnt:["),
                             ("cgroup", "cgroup:[")):
             shared = [r for r in batch if (r[5] == path if label == "root" else r[5].startswith(path))]
@@ -69,7 +69,7 @@ def targets(root, records, cuts):
                 record = shared[2 * index + phase]
                 require(int(record[0]) + {"root": 2, "mnt": 4, "cgroup": 3}[label]
                         == int(calls[phase][0]), "shared call order changed")
-                yield index, label + ("-read", "-final")[phase], record
+                yield index, label + ("-read", "-final")[phase], record, True
 
 
 def check_trace(records, expected, action):
@@ -93,6 +93,15 @@ def exercise(root, plain, hooked):
     require(all(row[0] == [MATCH, MATCH, "held=2"] for row in rows[2:5]), rows)
     print("baseline", rows[0][1], "control and pass-through agree")
     require(os.geteuid() != 0, "permission controls require an unprivileged user")
+    fixture = root / "fixture"
+    try:
+        actual, _, _ = run(plain, root, denied=fixture)
+    finally:
+        fixture.chmod(0o700)
+    require(actual[:2] == control[:2]
+            and actual[2] == ([f"aborted{errno.EACCES}", "held=0"], control[0][1])
+            and actual[3] == control[1] and actual[4:] == control[4:], actual)
+    print("root chmod", *actual[2:5])
     for index, ident in enumerate(IDS):
         directory = root / "fixture" / "docker" / ident
         try:
@@ -107,7 +116,7 @@ def exercise(root, plain, hooked):
                 and actual[3][0] == recovery and actual[4:] == control[4:], actual)
         print("AB"[index], "chmod", *actual[2:5])
     count = shared = 0
-    for index, stage, record in targets(root, trace, cuts):
+    for index, stage, record, shared_scope in targets(root, trace, cuts):
         actions = ["ino", "mount", "denied", "unsupported"]
         if stage == "prior":
             actions += ["lost", "reuse", "reopen"]
@@ -116,7 +125,13 @@ def exercise(root, plain, hooked):
             actual, records, _ = run(hooked, root, spec)
             check_trace(records, record, action)
             expected = [(result.copy(), fds) for result, fds in control]
-            if action != "reopen":
+            if shared_scope:
+                # Discard both the pending report and all predecessors, even
+                # when A has already matched before the fault on B.
+                expected[2] = ([f"aborted{ERROR[action]}", "held=0"], control[0][1])
+                expected[3] = control[1]
+                shared += 1
+            elif action != "reopen":
                 expected[2][0][index] = ("Unknown:metadata" if action == "reuse"
                                          else f"Unknown:errno-{ERROR[action]}")
                 if action != "reuse":
@@ -125,10 +140,9 @@ def exercise(root, plain, hooked):
                     expected[3][0][index] = FIRST
             require(actual == expected, (stage, action, actual, expected))
             count += 1
-            shared += int("-" in stage)
             print("AB"[index], stage, spec, *actual[2:5])
     require((count, shared) == (78, 48), (count, shared))
-    print(count, "cases reproduced including", shared, "shared-scope gaps")
+    print(count, "cases passed including", shared, "shared-scope aborts")
 
 
 if __name__ == "__main__":
