@@ -26,6 +26,9 @@ leaf substitution before either current leaf opens.
 The [last-reference experiment](LAST_REFERENCE.md) compares removal and
 recreation with and without a retained leaf descriptor.
 
+The [active descriptor experiment](CURRENT_SUBSTITUTION.md) checks which
+metric bytes the probe reads when the current directory slot changes.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
