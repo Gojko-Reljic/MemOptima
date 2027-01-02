@@ -38,6 +38,9 @@ ordinary slot reuse after candidate removal, capacity changes and abort.
 The [combined ownership findings](OWNERSHIP_RESULTS.md) compare all five
 experiments and identify the remaining decisions under ADR-101.
 
+The [ownership boundary analysis](OWNERSHIP_BOUNDARIES.md) maps current
+collection and session lifetimes to the remaining architecture questions.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
