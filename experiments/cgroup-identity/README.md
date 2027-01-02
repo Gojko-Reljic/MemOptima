@@ -35,6 +35,9 @@ candidates after session anchor replacement and explicit session renewal.
 The [eviction and abort controls](EVICTION_REUSE.md) check history and
 ordinary slot reuse after candidate removal, capacity changes and abort.
 
+The [combined ownership findings](OWNERSHIP_RESULTS.md) compare all five
+experiments and identify the remaining decisions under ADR-101.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
