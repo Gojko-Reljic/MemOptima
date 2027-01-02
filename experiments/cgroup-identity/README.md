@@ -32,6 +32,9 @@ metric bytes the probe reads when the current directory slot changes.
 The [shared descriptor experiment](SHARED_OWNERSHIP.md) checks both
 candidates after session anchor replacement and explicit session renewal.
 
+The [eviction and abort controls](EVICTION_REUSE.md) check history and
+ordinary slot reuse after candidate removal, capacity changes and abort.
+
 ## Run
 
 Use an unprivileged user, Linux with statx mount IDs, procfs, Python 3.10+
